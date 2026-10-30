@@ -1,6 +1,7 @@
 # Unreleased
 
 ### Notable changes
+* Add a tag-based IAM policy for EKS Pod Identity that limits the driver to S3 buckets tagged for its own EKS cluster, recommended as the default. Policies that name specific buckets, for example buckets shared between clusters, can be added alongside it. See [Cluster tag isolation](docs/CLUSTER_TAG_ISOLATION.md).
 
 * Support Mountpoint [version 1.26.0](https://github.com/awslabs/mountpoint-s3/releases/tag/mountpoint-s3-1.26.0)
   * Mountpoint is now built and packaged on AL2023, but still uses glibc 2.17. ([#2045](https://github.com/awslabs/mountpoint-s3/pull/2045))
