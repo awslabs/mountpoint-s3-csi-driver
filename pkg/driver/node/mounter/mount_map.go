@@ -68,10 +68,10 @@ func (existing *MountParams) ValidateCompatibility(incoming *MountParams) error 
 		// Only the role can differ for the same service account: its annotation changed after the volume
 		// was mounted on this node (an empty ARN means EKS Pod Identity).
 		if existing.ServiceAccountEKSRoleARN != incoming.ServiceAccountEKSRoleARN {
-			return fmt.Errorf("serviceAccountEKSRoleARN mismatch: existing=%q, incoming=%q. "+
+			return fmt.Errorf("serviceAccountEKSRoleARN mismatch: existing=%s, incoming=%s. "+
 				"The volume is mounted on this node with the IAM role the service account had then, so it mounts "+
 				"with the new role only after every pod using it on this node is gone",
-				existing.ServiceAccountEKSRoleARN, incoming.ServiceAccountEKSRoleARN)
+				describeRoleARN(existing.ServiceAccountEKSRoleARN), describeRoleARN(incoming.ServiceAccountEKSRoleARN))
 		}
 	}
 
@@ -81,6 +81,15 @@ func (existing *MountParams) ValidateCompatibility(incoming *MountParams) error 
 	}
 
 	return nil
+}
+
+// describeRoleARN renders a pod-level role ARN for an error message: quoted, or "EKS Pod Identity"
+// for an empty one, which is what an empty ARN means for pod-level authentication.
+func describeRoleARN(roleARN string) string {
+	if roleARN == "" {
+		return "EKS Pod Identity"
+	}
+	return fmt.Sprintf("%q", roleARN)
 }
 
 // String returns a human-readable summary of the params for logging.

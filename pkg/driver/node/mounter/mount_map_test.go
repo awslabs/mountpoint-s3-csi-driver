@@ -169,6 +169,29 @@ func TestValidateCompatibility_ServiceAccountEKSRoleARNMismatch(t *testing.T) {
 	assert.Contains(t, err.Error(), "serviceAccountEKSRoleARN mismatch")
 }
 
+// An empty role ARN means EKS Pod Identity, so the mismatch error names it rather than showing "".
+func TestValidateCompatibility_ServiceAccountEKSRoleARNMismatchNamesPodIdentity(t *testing.T) {
+	const roleARN = "arn:aws:iam::111122223333:role/my-role"
+	for _, tc := range []struct {
+		name, existing, incoming, want string
+	}{
+		{name: "Pod Identity, then IRSA", existing: "", incoming: roleARN,
+			want: `serviceAccountEKSRoleARN mismatch: existing=EKS Pod Identity, incoming="` + roleARN + `"`},
+		{name: "IRSA, then Pod Identity", existing: roleARN, incoming: "",
+			want: `serviceAccountEKSRoleARN mismatch: existing="` + roleARN + `", incoming=EKS Pod Identity`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			existing := &MountParams{AuthenticationSource: "pod", ServiceAccountName: "sa-a", ServiceAccountEKSRoleARN: tc.existing}
+			incoming := &MountParams{AuthenticationSource: "pod", ServiceAccountName: "sa-a", ServiceAccountEKSRoleARN: tc.incoming}
+			err := existing.ValidateCompatibility(incoming)
+			if err == nil {
+				t.Fatal("expected a role mismatch error")
+			}
+			assert.Contains(t, err.Error(), tc.want)
+		})
+	}
+}
+
 func TestValidateCompatibility_ServiceAccountEKSRoleARNMatch(t *testing.T) {
 	existing := &MountParams{
 		ServiceAccountName:       "sa-a",
