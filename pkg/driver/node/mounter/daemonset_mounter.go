@@ -998,7 +998,7 @@ const (
 // Callers interpret:
 //   - (TargetAbsent, nil):  target is absent/fresh — proceed with mount.
 //   - (TargetHealthy, nil): target is healthy and mounted (republish/legacy).
-//   - (TargetDead, nil):    target mount is dead/corrupted — do NOT proceed (Mount returns Aborted).
+//   - (TargetDead, nil):    target mount is dead/corrupted — do NOT proceed (Mount warns and returns success).
 //   - (_, err):             UNKNOWN — let kubelet retry.
 func (dm *DaemonsetMounter) CheckTargetState(ctx context.Context, target string) (TargetState, error) {
 	type result struct {

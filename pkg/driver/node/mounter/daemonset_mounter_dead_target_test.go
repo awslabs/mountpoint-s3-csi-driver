@@ -36,8 +36,8 @@ func (testCtx *dmTestCtx) isMounted(path string) bool {
 // TestMount_DeadTargetLifecycle walks the "mounter pod restarted under a live workload" case as it
 // happens in production: the restart kills the shared source and the pod's bind mount alike, the
 // periodic cleanup tears the dead source down and drops the mount map entry, kubelet's republish of
-// the dead target fails with Aborted naming the pod, and NodeUnpublishVolume then unmounts the dead
-// target through the untracked best-effort path.
+// the dead target succeeds and logs a warning naming the pod, and NodeUnpublishVolume then unmounts
+// the dead target through the untracked best-effort path.
 func TestMount_DeadTargetLifecycle(t *testing.T) {
 	testCtx := setupDM(t)
 	target := testCtx.targetPath(testCtx.podUID)
@@ -181,7 +181,7 @@ func TestMount_DeadTargetPodIdentity(t *testing.T) {
 }
 
 // TestMount_UnknownTargetStateIsRetryable checks that a target whose health cannot be determined still
-// fails with the plain retryable error (Internal at the gRPC boundary), not the dead-target Aborted.
+// fails with the plain retryable error (Internal at the gRPC boundary).
 func TestMount_UnknownTargetStateIsRetryable(t *testing.T) {
 	kubeletPath := t.TempDir()
 	const volumeID = "pv-unknown-target"

@@ -234,6 +234,24 @@ Until a mounter runs, the node's volume limit is its pair's `mounter.maxVolumesP
 $ kubectl delete pod -n kube-system -l app=s3-csi-node --field-selector spec.nodeName=<node-name>
 ```
 
+### My workload Pod gets "Transport endpoint is not connected" errors
+
+The Mountpoint process serving the volume on that node has stopped. Usually the node's mounter Pod (`s3-csi-mounter`, or `s3-csi-mounter-<name>` for an `additionalDaemonSets` entry) restarted or was replaced, which stops every volume that mounter serves. During an upgrade from V2, it can also be a V2 Mountpoint Pod (`mp-*` in the `mount-s3` namespace) that still served the volume. The Pod keeps its broken mount, and the CSI driver doesn't mount it again. To confirm, check the node's `s3-csi-node` log:
+
+```bash
+$ kubectl logs -n kube-system <s3-csi-node-pod-name> -c s3-plugin | grep "Mountpoint has stopped"
+```
+
+Each line names the volume and the Pod, usually as `<namespace>/<name> (<uid>)`. Delete and recreate those Pods; when they start again, they get a new mount.
+
+To find out why Mountpoint stopped, check the mounter Pod's logs. The mounter runs Mountpoint in foreground mode, so Mountpoint emits its logs to stdout ([Mountpoint logging](https://github.com/awslabs/mountpoint-s3/blob/main/doc/LOGGING.md)), and the mounter prefixes each line with `[<pv-name>]`. When a volume's Mountpoint exits, the mounter logs `Mountpoint for mount <pv-name> (UID <uid>) exited with code <code>`, or `... exited cleanly` for exit code 0.
+
+```bash
+$ kubectl logs -n kube-system <mounter-pod-name> | grep "<pv-name>"
+```
+
+If the mounter container restarted, add `--previous` to read its logs from before the restart. If the mounter Pod was replaced (for example by `helm upgrade`, an eviction or a node restart), its earlier logs are only in your cluster's log collection, if you have one. For a V2 Mountpoint Pod, check `kubectl logs -n mount-s3 <mp-pod-name>`.
+
 ### My `s3-csi-node` Pod logs "another CSI node on this node holds ... node.lock"
 
 More than one `s3-csi-node` Pod runs on the node, because more than one pair matches it or a second Helm release runs one. Only the first one works on the node; the others wait, serving nothing, until it exits. If more than one pair matches it, see [My node runs more than one `s3-csi-node` Pod](#my-node-runs-more-than-one-s3-csi-node-pod); if a second release runs one, uninstall it. Don't delete `node.lock` in `/var/lib/kubelet/plugins/s3.csi.aws.com/`, since that can let two of them work on the node for a few seconds.
