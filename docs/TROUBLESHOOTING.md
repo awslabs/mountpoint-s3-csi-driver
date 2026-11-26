@@ -236,7 +236,7 @@ $ kubectl delete pod -n kube-system -l app=s3-csi-node --field-selector spec.nod
 
 ### My workload Pod gets "Transport endpoint is not connected" errors
 
-The Mountpoint process serving the volume on that node has stopped. Usually the node's mounter Pod (`s3-csi-mounter`, or `s3-csi-mounter-<name>` for an `additionalDaemonSets` entry) restarted or was replaced, which stops every volume that mounter serves. During an upgrade from V2, it can also be a V2 Mountpoint Pod (`mp-*` in the `mount-s3` namespace) that still served the volume. The Pod keeps its broken mount, and the CSI driver doesn't mount it again. To confirm, check the node's `s3-csi-node` log:
+The Mountpoint process serving the volume on that node has stopped. Usually the node's mounter Pod (`s3-csi-mounter`, or `s3-csi-mounter-<name>` for an `additionalDaemonSets` entry) restarted or was replaced, which stops every volume that mounter serves. During an upgrade from V2, it can also be a V2 Mountpoint Pod (`mp-*` in the `mount-s3` namespace) that still served the volume. The Pod keeps its broken mount, and the CSI driver doesn't mount it again. The driver reports this once per volume of the Pod, as a `FailedMount` Warning event saying "Mountpoint has stopped; delete and recreate this pod to remount the volume" (check `kubectl describe pod`), and once more if `s3-csi-node` restarts. Events expire after the cluster's event TTL, 1 hour by default, but the node's `s3-csi-node` log repeats the message each time kubelet republishes the volume:
 
 ```bash
 $ kubectl logs -n kube-system <s3-csi-node-pod-name> -c s3-plugin | grep "Mountpoint has stopped"
@@ -244,13 +244,14 @@ $ kubectl logs -n kube-system <s3-csi-node-pod-name> -c s3-plugin | grep "Mountp
 
 Each line names the volume and the Pod, usually as `<namespace>/<name> (<uid>)`. Delete and recreate those Pods; when they start again, they get a new mount.
 
-To find out why Mountpoint stopped, check the mounter Pod's logs. The mounter runs Mountpoint in foreground mode, so Mountpoint emits its logs to stdout ([Mountpoint logging](https://github.com/awslabs/mountpoint-s3/blob/main/doc/LOGGING.md)), and the mounter prefixes each line with `[<pv-name>]`. When a volume's Mountpoint exits, the mounter logs `Mountpoint for mount <pv-name> (UID <uid>) exited with code <code>`, or `... exited cleanly` for exit code 0.
+To find out why Mountpoint stopped, check the mounter Pod's logs. The mounter runs Mountpoint in foreground mode, so Mountpoint emits its logs to stdout ([Mountpoint logging](https://github.com/awslabs/mountpoint-s3/blob/main/doc/LOGGING.md)), and the mounter prefixes each line with `[<pv-name>]`. When a volume's Mountpoint exits, the mounter logs `Mountpoint for mount <pv-name> (UID <uid>) exited with code <code>`, or `... exited cleanly` for exit code 0. If there is no such line, the whole mounter container stopped, for example because it ran out of memory; check the mounter Pod's `Last State` and its reason (for example `OOMKilled`):
 
 ```bash
 $ kubectl logs -n kube-system <mounter-pod-name> | grep "<pv-name>"
+$ kubectl describe pod -n kube-system <mounter-pod-name>
 ```
 
-If the mounter container restarted, add `--previous` to read its logs from before the restart. If the mounter Pod was replaced (for example by `helm upgrade`, an eviction or a node restart), its earlier logs are only in your cluster's log collection, if you have one. For a V2 Mountpoint Pod, check `kubectl logs -n mount-s3 <mp-pod-name>`.
+If the mounter container restarted, add `--previous` to read its logs from before the restart. If the mounter Pod was deleted and recreated (for example to finish an upgrade, since the mounter DaemonSet uses the `OnDelete` update strategy, or after its pair stopped matching the node), its earlier logs are only in your cluster's log collection, if you have one. For a V2 Mountpoint Pod, check `kubectl logs -n mount-s3 <mp-pod-name> --previous`.
 
 ### My `s3-csi-node` Pod logs "another CSI node on this node holds ... node.lock"
 

@@ -40,6 +40,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -177,6 +179,10 @@ type DaemonsetMounter struct {
 	// Repopulated from the persisted metadata by RebuildMountMap before any mount is served.
 	uidAllocator *UIDAllocator
 
+	// deadTargets records the dead targets already reported to kubelet with an error (see
+	// deadTargetMessage), so each produces one FailedMount event.
+	deadTargets deadTargets
+
 	// s3paCache is the controller-runtime informer cache for MountpointS3PodAttachment CRs.
 	// Used during the V2->V3 upgrade to resolve the committed IAM role ARN for a legacy
 	// V2 Mountpoint Pod. May be nil when legacy V2 support is disabled.
@@ -216,6 +222,11 @@ func NewDaemonsetMounter(clientset kubernetes.Interface, nodeID string, mount *m
 	}
 }
 
+// DeadTargetsForTesting returns how many dead targets are recorded as already reported.
+func (dm *DaemonsetMounter) DeadTargetsForTesting() int {
+	return dm.deadTargets.len()
+}
+
 // UIDInUseForTesting reports whether the allocator still holds `uid`. Tests outside this package
 // need it to tell a released UID from one that is merely no longer in use by any mount.
 func (dm *DaemonsetMounter) UIDInUseForTesting(uid uint32) bool {
@@ -236,11 +247,16 @@ func (dm *DaemonsetMounter) SetS3PACache(cache client.Reader) {
 // source. A Mountpoint exit kills both.
 //
 // Flow:
-//  1. If the target is still mounted but dead, log a warning and return success before touching any
-//     state (see deadTargetMessage). The pod's containers already hold that bind mount, so remounting
+//  1. If the target is still mounted but dead, return Aborted the first time this target is seen dead,
+//     and log a warning and return success after that, before touching any mount or credential state
+//     (see deadTargetMessage). The pod's containers already hold that bind mount, so remounting
 //     the source would not reach them; the workload pod must be recreated. The dead target is
 //     deliberately left mounted, so a container that restarts in the meantime fails closed ("Transport
 //     endpoint is not connected") instead of seeing an empty node directory.
+//     Do not unmount and remount the target here: between the unmount and the new bind mount the
+//     target is a plain directory on the node's disk, so a container restarting in that window reads
+//     an empty volume and its writes go to the node's root disk, hidden once the new mount lands.
+//     Recovery needs a gap-free target replacement, which isn't available.
 //  2. Acquire per-volume lock via MountMap (serializes concurrent NodePublishVolume for same PV)
 //  3. If source is mounted, check source health:
 //     - Dead source → mark sourceMounted=false (fall through to step 4). Safe to remount: a pod
@@ -281,16 +297,22 @@ func (dm *DaemonsetMounter) Mount(ctx context.Context, bucketName string, target
 	// Check target health
 	//   - (TargetAbsent, nil):  target is absent/fresh — proceed with mount.
 	//   - (TargetHealthy, nil): target is healthy and mounted (republish/legacy).
-	//   - (TargetDead, nil):    target mount is dead/corrupted — warn and return nil (step 1).
+	//   - (TargetDead, nil):    target mount is dead/corrupted — Aborted the first time, then a Warning and nil (step 1).
 	//   - (_, err):             UNKNOWN — let kubelet retry.
 	targetState, targetErr := dm.CheckTargetState(ctx, target)
 	if targetErr != nil {
 		return fmt.Errorf("cannot determine health of target %q for volume %s, will retry: %w", target, credentialCtx.VolumeID, targetErr)
 	}
 	if targetState == TargetDead {
-		klog.Warningf("DaemonsetMounter: %s (target %s)", deadTargetMessage(volumeID, credentialCtx.WorkloadPodID, volumeCtx), target)
+		msg := deadTargetMessage(volumeID, credentialCtx.WorkloadPodID, volumeCtx)
+		if dm.deadTargets.firstReport(target) {
+			// The gRPC interceptor logs the returned error, so there is no separate log line here.
+			return status.Error(codes.Aborted, msg)
+		}
+		klog.Warningf("DaemonsetMounter: %s (target %s)", msg, target)
 		return nil
 	}
+	dm.deadTargets.forget(target)
 
 	// Handle legacy mounts — only for healthy mounted targets that are NOT already tracked
 	// as V3 mounts. A target tracked in the V3 MountMap is a V3 republish and must skip the
@@ -367,12 +389,17 @@ func (dm *DaemonsetMounter) Mount(ctx context.Context, bucketName string, target
 // A running container keeps the dead mount: a new mount at the target is not visible to it, so the
 // workload pod has to be recreated.
 //
-// Mount logs this and returns success instead of an error. kubelet keeps one retry backoff per volume
-// on the node, shared by every pod using it (the CSI plugin is device-mountable, so the operation key
-// has no pod name), so an error here on every republish would double that backoff up to ~2 minutes and
-// delay healthy pods publishing the same volume, including a pod recreated to replace this one. Mount
-// also bails before touching any state, so a republish of a dead target never churns credentials or
-// the shared source.
+// The first time Mount sees a target dead it returns this as an Aborted error, so kubelet records one
+// FailedMount Warning Event on the pod (the gRPC interceptor logs it). Aborted is non-final for kubelet,
+// so the volume stays tracked and NodeUnpublishVolume still runs. Every later republish logs it as a
+// Warning and returns success: kubelet keeps one retry backoff per volume on the node, shared by every
+// pod using it (the CSI plugin is device-mountable, so the operation key has no pod name), so an error
+// on every republish would double that backoff up to ~2 minutes and delay healthy pods publishing the
+// same volume, including a pod recreated to replace this one. Each dead pod still adds one failure;
+// when several dead pods of one volume first retry back to back, their failures compound that backoff
+// until the next success (see deadTargets). Apart from recording the target as reported, Mount bails
+// before touching any mount or credential state, so a republish of a dead target never churns
+// credentials or the shared source.
 func deadTargetMessage(pvName, podUID string, volumeCtx map[string]string) string {
 	namespace, name := volumeCtx[volumecontext.CSIPodNamespace], volumeCtx[volumecontext.CSIPodName]
 	var pod string
@@ -662,6 +689,9 @@ func (dm *DaemonsetMounter) fuseMount(ctx context.Context, bucketName string, mo
 //  1. Unmounts the bind mount at target
 //  2. Decrements refcount in MountMap
 //  3. If refcount reaches 0, unmounts the FUSE source and removes the entry
+//
+// A reported dead target (see deadTargets) is forgotten only once its unmount succeeds: a failed
+// unmount leaves the dead mount, already reported.
 func (dm *DaemonsetMounter) Unmount(ctx context.Context, target string, credentialCtx credentialprovider.CleanupContext) error {
 	// Handle V1 (systemd) legacy mounts
 	// Check IsMountPoint first — if not mounted, isSystemDMountpoint would falsely match
@@ -672,6 +702,7 @@ func (dm *DaemonsetMounter) Unmount(ctx context.Context, target string, credenti
 		if err := dm.unmountIfMounted(target); err != nil {
 			return fmt.Errorf("failed to unmount V1 (systemd) target %q: %w", target, err)
 		}
+		dm.deadTargets.forget(target)
 		credentialCtx.SetAsSystemDMountpoint()
 		credentialCtx.WritePath = hostPluginDirWithDefault()
 		// Best-effort credential cleanup: the unmount above already succeeded, so we
@@ -707,6 +738,8 @@ func (dm *DaemonsetMounter) releaseTarget(target string, volumeID string, creden
 			klog.V(4).Infof("DaemonsetMounter: no mount map entry for volume %s, best-effort unmount of %s", volumeID, target)
 			if err := dm.unmountIfMounted(target); err != nil {
 				klog.Errorf("DaemonsetMounter: best-effort unmount of untracked target %s failed: %v", target, err)
+			} else {
+				dm.deadTargets.forget(target)
 			}
 			return nil
 		}
@@ -722,6 +755,7 @@ func (dm *DaemonsetMounter) releaseTarget(target string, volumeID string, creden
 	if err := dm.unmountIfMounted(target); err != nil {
 		return fmt.Errorf("failed to unmount bind mount at %q: %w", target, err)
 	}
+	dm.deadTargets.forget(target)
 
 	// Remove target from entry.
 	for i, t := range entry.Targets {
@@ -771,6 +805,7 @@ func (dm *DaemonsetMounter) StartPeriodicCleanup(stopCh <-chan struct{}) {
 //   - otherwise reconcile the refcount against the live bind mounts, and if it drops
 //     to zero, tear it down.
 func (dm *DaemonsetMounter) CleanupOrphans() {
+	dm.deadTargets.pruneMissing()
 	dm.mountMap.Range(func(volumeID string, entry *MountEntry) bool {
 		dm.cleanupEntry(volumeID, entry)
 		return true
@@ -998,7 +1033,7 @@ const (
 // Callers interpret:
 //   - (TargetAbsent, nil):  target is absent/fresh — proceed with mount.
 //   - (TargetHealthy, nil): target is healthy and mounted (republish/legacy).
-//   - (TargetDead, nil):    target mount is dead/corrupted — do NOT proceed (Mount warns and returns success).
+//   - (TargetDead, nil):    target mount is dead/corrupted — do NOT proceed (Mount returns Aborted the first time, then a Warning and success).
 //   - (_, err):             UNKNOWN — let kubelet retry.
 func (dm *DaemonsetMounter) CheckTargetState(ctx context.Context, target string) (TargetState, error) {
 	type result struct {
