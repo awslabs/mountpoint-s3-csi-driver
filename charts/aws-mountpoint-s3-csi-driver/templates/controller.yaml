@@ -67,26 +67,5 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           env:
-            - name: MOUNTPOINT_IMAGE
-              value: {{ include "csiDriverImageName" . }}
-            - name: MOUNTPOINT_IMAGE_PULL_POLICY
-              value: {{ .Values.image.pullPolicy }}
             - name: MOUNTPOINT_NAMESPACE
               value: {{ .Values.mountpointPod.namespace }}
-            - name: MOUNTPOINT_PRIORITY_CLASS_NAME
-              value: {{ .Values.mountpointPod.priorityClassName }}
-            - name: MOUNTPOINT_POD_LABELS
-              value: {{ toJson .Values.mountpointPod.podLabels | quote }}
-            # The controller only drains V2 Mountpoint Pods; without this it runs the V2 Reconciler, which creates them.
-            - name: MOUNTER_MODE
-              value: "daemonset"
-            {{- if .Values.experimental.reserveHeadroomForMountpointPods }}
-            - name: MOUNTPOINT_HEADROOM_POD_LABELS
-              value: {{ toJson .Values.experimental.headroomPodLabels | quote }}
-            - name: MOUNTPOINT_PREEMPTING_PRIORITY_CLASS_NAME
-              value: {{ .Values.mountpointPod.preemptingPriorityClassName }}
-            - name: MOUNTPOINT_HEADROOM_PRIORITY_CLASS_NAME
-              value: {{ .Values.mountpointPod.headroomPriorityClassName }}
-            - name: MOUNTPOINT_HEADROOM_IMAGE
-              value: {{ .Values.experimental.headroomPodImage }}
-            {{- end }}
