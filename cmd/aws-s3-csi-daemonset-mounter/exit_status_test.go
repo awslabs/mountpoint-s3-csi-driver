@@ -45,7 +45,7 @@ func TestErrorFile_SIGKILL_ReportsSignalAndOOMHint(t *testing.T) {
 		want   []string
 	}{
 		"equalSplit": {memoryLimit{strategy: memoryLimitEqualSplit, shareMiB: 1008},
-			[]string{"--memory-target to (daemonsetMounters[].resources.requests.memory - 64Mi - in-memory cache) / maxVolumesPerNode; to lower it, raise maxVolumesPerNode or lower the request"}},
+			[]string{"--memory-target to (mounter.resources.requests.memory - 64Mi - in-memory cache) / mounter.maxVolumesPerNode (or the same keys of its additionalDaemonSets entry); to lower it, raise maxVolumesPerNode or lower the request"}},
 		"none": {memoryLimit{strategy: memoryLimitNone},
 			[]string{"set or lower --memory-target in the PV mountOptions"}},
 	} {
@@ -60,7 +60,7 @@ func TestErrorFile_SIGKILL_ReportsSignalAndOOMHint(t *testing.T) {
 				assert.Contains(t, msg, want)
 			}
 			// The chart sets no memory limit, so the hint must not tell users to raise one (docs/MEMORY.md).
-			assertNotContains(t, msg, "raise daemonsetMounters[].resources.limits.memory")
+			assertNotContains(t, msg, "resources.limits.memory")
 			assert.Contains(t, msg, "see docs/MEMORY.md")
 		})
 	}
