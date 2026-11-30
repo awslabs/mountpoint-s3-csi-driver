@@ -2,7 +2,7 @@
 
 By default, every node runs the driver with the same mounter settings: the same `maxVolumesPerNode`, memory request and cache. If your nodes differ in size or hardware, for example a NodePool of large-memory nodes or nodes with local NVMe disks, one set of settings either wastes the large nodes or doesn't fit the small ones. `additionalDaemonSets` lets you give each kind of node its own settings.
 
-This document explains how the driver's DaemonSets are laid out, how to set up and change a mixed fleet, and what to watch for. It applies only when `experimental.mounterMode` is `daemonset`.
+This document explains how the driver's DaemonSets are laid out, how to set up and change a mixed fleet, and what to watch for.
 
 ## How it works
 
@@ -88,8 +88,7 @@ EKS add-on users set the same keys in the add-on's configuration values.
 
 ### Choosing each entry's values
 
-Size each entry for the smallest node it selects. With `memoryLimitStrategy` (`equalSplit` by default) and `cache.limitStrategy` set to `equalSplit`, each volume gets an equal share of the mounter's memory request and cache, so when you raise an entry's `maxVolumesPerNode`, raise its `resources.requests.memory` and cache size with it. See [MEMORY.md](MEMORY.md#sizing-the-mounter-memory-request) and [CACHING.md](CACHING.md).
-<!-- TODO: link the per-entry cache section of CACHING.md once #1041 merges (CACHING.md doesn't cover mounter.cache until then); it documents caches on additionalDaemonSets entries, so they aren't repeated here. -->
+Size each entry for the smallest node it selects. With `memoryLimitStrategy` (`equalSplit` by default) and `cache.limitStrategy` set to `equalSplit`, each volume gets an equal share of the mounter's memory request and cache, so when you raise an entry's `maxVolumesPerNode`, raise its `resources.requests.memory` and cache size with it. See [MEMORY.md](MEMORY.md#sizing-the-mounter-memory-request) and [CACHING.md](CACHING.md#step-2-give-each-node-a-cache-volume).
 
 ## Running workloads on the right nodes
 

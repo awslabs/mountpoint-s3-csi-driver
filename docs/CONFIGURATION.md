@@ -559,7 +559,6 @@ If you use Cluster Autoscaler, only enable this when Cluster Autoscaler runs wit
 - `mounter.maxVolumesPerNode`: how many distinct S3 volumes one node can mount. See [Limit S3 volumes per node](#limit-s3-volumes-per-node-maxvolumespernode).
 - `mounter.memoryLimitStrategy` and `mounter.resources`: memory for the mounter. See [MEMORY.md](MEMORY.md).
 - `mounter.cache`: an optional local cache. See [CACHING.md](CACHING.md).
-  <!-- TODO: CACHING.md covers mounter.cache once #1041 merges. -->
 - `mounter.podLabels` and `mounter.podAnnotations`: extra labels and annotations on the `s3-csi-mounter` Pods.
 
 The mounter uses the `OnDelete` update strategy, so a changed mounter setting reaches a node only when its mounter Pod is replaced. See [Updating the configuration](MIXED_FLEET_CONFIG.md#updating-the-configuration).

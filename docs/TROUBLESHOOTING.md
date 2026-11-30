@@ -240,7 +240,7 @@ $ kubectl delete pod -n kube-system -l app=s3-csi-node --field-selector spec.nod
 The PV requests a local cache (`cache: enabled` in its `volumeAttributes`), but the node's mounter Pod (`s3-csi-mounter`, or `s3-csi-mounter-<name>` for an `additionalDaemonSets` entry) has no cache volume. If the Pod should run on nodes whose pair has a cache, give it a `nodeSelector` or node affinity for them instead. To give this node's mounter a cache:
 
 1. Add `mounter.cache`, or `additionalDaemonSets.<name>.mounter.cache` for the entry whose nodes need it, to the driver's values, and apply the change (`helm upgrade`, or update the EKS add-on's configuration values). See [CACHING.md](CACHING.md).
-   <!-- TODO: CACHING.md covers mounter.cache once #1041 merges; the EKS add-on path is true once its schema accepts additionalDaemonSets. -->
+   <!-- TODO: the EKS add-on path is true once its schema accepts additionalDaemonSets. -->
 2. The mounter uses the `OnDelete` update strategy, so replace the mounter Pod on each node that needs the cache. Replacing it breaks every S3 mount on the node, so drain the node first:
    ```bash
    $ kubectl cordon <node-name>
