@@ -248,6 +248,7 @@ The PV requests a local cache (`cache: enabled` in its `volumeAttributes`), but 
    $ kubectl delete pod -n kube-system -l app=s3-csi-mounter --field-selector spec.nodeName=<node-name>
    $ kubectl uncordon <node-name>
    ```
+   If `kubectl drain` reports "cannot delete Pods with local storage", add `--delete-emptydir-data`.
 
 ### My `s3-csi-node` Pod logs "another CSI node on this node holds ... node.lock"
 

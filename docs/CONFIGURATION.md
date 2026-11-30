@@ -561,7 +561,6 @@ If you use Cluster Autoscaler, only enable this when Cluster Autoscaler runs wit
 - `mounter.cache`: an optional local cache. See [CACHING.md](CACHING.md).
   <!-- TODO: CACHING.md covers mounter.cache once #1041 merges. -->
 - `mounter.podLabels` and `mounter.podAnnotations`: extra labels and annotations on the `s3-csi-mounter` Pods.
-- `mounter.imagePullSecrets`: pull secrets for the mounter image. The top-level `imagePullSecrets` doesn't apply to the mounter.
 
 The mounter uses the `OnDelete` update strategy, so a changed mounter setting reaches a node only when its mounter Pod is replaced. See [Updating the configuration](MIXED_FLEET_CONFIG.md#updating-the-configuration).
 
@@ -581,7 +580,7 @@ If you are using autoscalers or are creating new nodes, use the [node startup ta
 ### Other values
 
 - `podAnnotations`: annotations on every driver Pod. A Pod's own `podAnnotations` (`node`, `mounter`, `controller`) win on the same key.
-- `imagePullSecrets`: pull secrets for the `s3-csi-node` and controller Pods.
+- `imagePullSecrets`: pull secrets for every driver Pod: the `s3-csi-node`, mounter and controller Pods.
 
 For the controller (`controller`) and the other values, see the comments in [values.yaml](../charts/aws-mountpoint-s3-csi-driver/values.yaml).
 

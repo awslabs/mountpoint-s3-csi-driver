@@ -95,7 +95,7 @@ Size each entry for the smallest node it selects. With `memoryLimitStrategy` (`e
 
 Nothing changes in your PVs. To run a workload on one kind of node, give its Pod a `nodeSelector` or node affinity for those nodes, and the node's pair serves its volumes with that pair's settings. See [mixed_fleet.yaml](../examples/kubernetes/static_provisioning/mixed_fleet.yaml) for an example.
 
-A PV that requests a local cache can only mount on nodes whose pair has a cache. If only some entries have one, pin the Pods that use such PVs to those entries' nodes.
+A PV that requests a local cache can only mount on nodes whose pair has a cache. If only some entries have one, pin the Pods that use such PVs to those entries' nodes. See [My Pod fails to mount with "has no cache volume"](TROUBLESHOOTING.md#my-pod-fails-to-mount-with-has-no-cache-volume).
 
 ## Updating the configuration
 
@@ -109,6 +109,7 @@ How a change reaches the nodes depends on which DaemonSet it changes:
   $ kubectl delete pod -n kube-system -l app=s3-csi-mounter --field-selector spec.nodeName=<node-name>
   $ kubectl uncordon <node-name>
   ```
+  If `kubectl drain` reports "cannot delete Pods with local storage", add `--delete-emptydir-data`.
 
 > [!WARNING]
 > When a pair stops matching a node, Kubernetes deletes its mounter Pod there right away, even with `OnDelete`, and every S3 mount it serves breaks. That happens when you remove or rename an entry, change a pair's placement (including narrowing the default pair's), or change a node's labels. Cordon and drain those nodes first, then apply the change, then uncordon them. If no other pair matches those nodes afterwards, S3 volumes can't mount there, so widen another pair's placement to cover them in the same change.
