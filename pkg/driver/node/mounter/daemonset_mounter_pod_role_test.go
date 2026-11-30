@@ -13,6 +13,7 @@ import (
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/credentialprovider"
 	mock_credentialprovider "github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/credentialprovider/mocks"
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/envprovider"
+	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/mounter"
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/mountpoint"
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/util/testutil/assert"
 )
@@ -26,7 +27,7 @@ const (
 // A volume's Mountpoint keeps the credential environment it started with, so the role a pod-level
 // mount uses must stay the one it was mounted with. Changing the service account's IRSA annotation
 // must neither switch a running pod's credential files to the new role nor let a new pod share the
-// mount under the old role.
+// mount under the old role. Once the old pods are gone, a new pod mounts with the new role.
 func TestDaemonsetMounter_PodLevelRoleIsFixedAtMount(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -66,6 +67,25 @@ func TestDaemonsetMounter_PodLevelRoleIsFixedAtMount(t *testing.T) {
 			}
 			assert.Contains(t, err.Error(), "serviceAccountEKSRoleARN mismatch")
 			assert.Equals(t, 4, len(roles.get()))
+
+			// Once the old pod is gone, the rejected pod mounts with the new role.
+			err = testCtx.dm.Unmount(testCtx.ctx, targetA, credentialprovider.CleanupContext{
+				WritePath: testCtx.commDir,
+				PodID:     "pod-a-uid",
+				VolumeID:  testCtx.volumeID,
+				MountKind: credentialprovider.MountKindDaemonset,
+			})
+			assert.NoError(t, err)
+			source := mounter.SourceMountPath(testCtx.kubeletPath, testCtx.volumeID)
+			if mounted, _ := testCtx.dm.IsMountPoint(source); mounted {
+				t.Fatalf("expected the volume's shared mount at %s to be gone once its last pod is unmounted", source)
+			}
+			testCtx.mountPodLevelAndServe("pod-b-uid")
+			// A republish of the new pod keeps the new role.
+			err = testCtx.dm.Mount(testCtx.ctx, testCtx.bucketName, testCtx.targetPath("pod-b-uid"), testCtx.podLevelProvideCtx("pod-b-uid"),
+				nil, mountpoint.ParseArgs(nil), "", nil)
+			assert.NoError(t, err)
+			assert.Equals(t, []string{tc.mountedRole, tc.mountedRole, tc.mountedRole, tc.mountedRole, tc.newRole, tc.newRole}, roles.get())
 		})
 	}
 
