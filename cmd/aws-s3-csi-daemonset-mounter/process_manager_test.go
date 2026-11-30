@@ -310,6 +310,47 @@ func TestProcessManager_Launch_HappyPath(t *testing.T) {
 	assert.Equals(t, true, os.IsNotExist(err))
 }
 
+func TestProcessManager_Launch_FailedExitWritesErrorFile(t *testing.T) {
+	commDir := t.TempDir()
+	fr := &fakeProcessRunner{}
+	pm := NewProcessManager(commDir, "", fr, memoryLimit{strategy: memoryLimitNone}, cacheLimit{strategy: cacheLimitNone})
+	dev := mountertest.OpenDevNull(t)
+
+	// A leftover temp file, as from a mounter that crashed between writing and renaming, is removed on launch.
+	assert.NoError(t, os.WriteFile(filepath.Join(commDir, "mount-123.error.tmp"), []byte("stale"), 0600))
+	err := pm.Launch("mount-123", "/usr/bin/mount-s3", mountoptions.Options{Uid: 65536, Gid: 65536, Fd: int(dev.Fd()), BucketName: "my-bucket"})
+	assert.NoError(t, err)
+	_, err = os.Stat(filepath.Join(commDir, "mount-123.error.tmp"))
+	assert.Equals(t, true, os.IsNotExist(err))
+
+	fr.handles[0].Exit(1, "Error: Failed to create S3 client")
+	pm.Shutdown()
+
+	content, err := os.ReadFile(filepath.Join(commDir, "mount-123.error"))
+	assert.NoError(t, err)
+	assert.Equals(t, "Error: Failed to create S3 client", string(content))
+	_, err = os.Stat(filepath.Join(commDir, "mount-123.error.tmp"))
+	assert.Equals(t, true, os.IsNotExist(err))
+}
+
+func TestProcessManager_Launch_FailedErrorFileWriteLeavesNoTempFile(t *testing.T) {
+	commDir := t.TempDir()
+	fr := &fakeProcessRunner{}
+	pm := NewProcessManager(commDir, "", fr, memoryLimit{strategy: memoryLimitNone}, cacheLimit{strategy: cacheLimitNone})
+	dev := mountertest.OpenDevNull(t)
+
+	err := pm.Launch("mount-123", "/usr/bin/mount-s3", mountoptions.Options{Uid: 65536, Gid: 65536, Fd: int(dev.Fd()), BucketName: "my-bucket"})
+	assert.NoError(t, err)
+
+	// A directory where the error file goes makes the rename fail.
+	assert.NoError(t, os.MkdirAll(filepath.Join(commDir, "mount-123.error", "x"), 0700))
+	fr.handles[0].Exit(1, "Error: Failed to create S3 client")
+	pm.Shutdown()
+
+	_, err = os.Stat(filepath.Join(commDir, "mount-123.error.tmp"))
+	assert.Equals(t, true, os.IsNotExist(err))
+}
+
 func TestProcessManager_Launch_MemoryTarget(t *testing.T) {
 	testCases := []struct {
 		name     string
