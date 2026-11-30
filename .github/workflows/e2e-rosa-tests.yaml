@@ -161,7 +161,8 @@ jobs:
         run: terraform destroy --auto-approve
       - name: Delete orphaned cluster
         # Orphaned: in OCM but missing from Terraform state, e.g. after a cancelled apply.
-        if: steps.check_cluster_age.outputs.cluster_found == 'false'
+        # Skipped on branches that don't have the scripts yet, e.g. feature/daemonset-architecture until it's updated with main.
+        if: steps.check_cluster_age.outputs.cluster_found == 'false' && hashFiles('tests/e2e-kubernetes/rosa/delete-orphaned-cluster.sh') != ''
         working-directory: tests/e2e-kubernetes/rosa/
         run: |
           ./install-rosa-cli.sh
