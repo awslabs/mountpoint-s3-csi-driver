@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -93,17 +94,42 @@ func TestIsV3TrackedTarget(t *testing.T) {
 	target := "/var/lib/kubelet/pods/wl-a/volumes/kubernetes.io~csi/pv-1/mount"
 
 	t.Run("not tracked returns false", func(t *testing.T) {
-		assert.Equals(t, false, dm.isV3TrackedTarget(target))
+		assert.Equals(t, false, dm.isV3TrackedTarget("pv-1", target))
 	})
 
 	t.Run("tracked target returns true", func(t *testing.T) {
 		seedEntry(dm, "pv-1", SourceMountPath("/var/lib/kubelet", "pv-1"), "", []string{target})
-		assert.Equals(t, true, dm.isV3TrackedTarget(target))
+		assert.Equals(t, true, dm.isV3TrackedTarget("pv-1", target))
 	})
 
 	t.Run("different target still not tracked", func(t *testing.T) {
-		assert.Equals(t, false, dm.isV3TrackedTarget("/var/lib/kubelet/pods/wl-b/volumes/kubernetes.io~csi/pv-1/mount"))
+		assert.Equals(t, false, dm.isV3TrackedTarget("pv-1", "/var/lib/kubelet/pods/wl-b/volumes/kubernetes.io~csi/pv-1/mount"))
 	})
+
+	t.Run("does not wait on another volume's lock", func(t *testing.T) {
+		// A first mount holds its volume's lock until Mountpoint serves, up to mountReadyTimeout.
+		other := seedEntry(dm, "pv-2", SourceMountPath("/var/lib/kubelet", "pv-2"), "", nil)
+		other.mu.Lock()
+		defer other.mu.Unlock()
+
+		assert.Equals(t, true, returnsWithin(t, func() bool { return dm.isV3TrackedTarget("pv-1", target) }))
+	})
+}
+
+// returnsWithin runs fn and returns its result, failing the test if fn hasn't returned within 5 seconds.
+// fn takes microseconds, while waiting on the held lock would block until the test ends, so the limit
+// only allows for a slow or loaded machine.
+func returnsWithin(t *testing.T, fn func() bool) bool {
+	t.Helper()
+	done := make(chan bool, 1)
+	go func() { done <- fn() }()
+	select {
+	case got := <-done:
+		return got
+	case <-time.After(5 * time.Second):
+		t.Fatal("waited on another volume's lock")
+		return false
+	}
 }
 
 // --- isLegacyV2Mount ---
