@@ -24,7 +24,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/klog/v2"
 	mountutils "k8s.io/mount-utils"
+	"k8s.io/utils/ptr"
 
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/cluster"
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/credentialprovider"
@@ -115,13 +117,16 @@ func setupDM(t *testing.T) *dmTestCtx {
 	err = os.MkdirAll(commDir, 0750)
 	assert.NoError(t, err)
 
-	// Add s3-csi-daemonset-mounter label for commDir tests
+	// Add s3-csi-mounter label for commDir tests
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "s3-csi-daemonset-mounter-abcde",
+			Name:      "s3-csi-mounter-abcde",
 			Namespace: "kube-system",
 			UID:       types.UID(mounterPodUID),
-			Labels:    map[string]string{"app": "s3-csi-daemonset-mounter"},
+			Labels:    map[string]string{"app": "s3-csi-mounter"},
+			OwnerReferences: []metav1.OwnerReference{
+				{APIVersion: "apps/v1", Kind: "DaemonSet", Name: "s3-csi-mounter-gpu", UID: "mounter-ds-uid", Controller: ptr.To(true)},
+			},
 		},
 		Spec: corev1.PodSpec{
 			NodeName: nodeName,
@@ -235,12 +240,12 @@ func (testCtx *dmTestCtx) replaceMounterPod() string {
 	testCtx.t.Helper()
 
 	pods := testCtx.client.CoreV1().Pods("kube-system")
-	old, err := pods.Get(testCtx.ctx, "s3-csi-daemonset-mounter-abcde", metav1.GetOptions{})
+	old, err := pods.Get(testCtx.ctx, "s3-csi-mounter-abcde", metav1.GetOptions{})
 	assert.NoError(testCtx.t, err)
 	assert.NoError(testCtx.t, pods.Delete(testCtx.ctx, old.Name, metav1.DeleteOptions{}))
 
 	replacement := old.DeepCopy()
-	replacement.Name, replacement.UID, replacement.ResourceVersion = "s3-csi-daemonset-mounter-fghij", types.UID(uuid.New().String()), ""
+	replacement.Name, replacement.UID, replacement.ResourceVersion = "s3-csi-mounter-fghij", types.UID(uuid.New().String()), ""
 	_, err = pods.Create(testCtx.ctx, replacement, metav1.CreateOptions{})
 	assert.NoError(testCtx.t, err)
 
@@ -814,7 +819,7 @@ func TestDaemonsetMounter(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected error when the mounter pod is not discovered")
 			}
-			assert.Contains(t, err.Error(), "no usable s3-csi-daemonset-mounter on node")
+			assert.Contains(t, err.Error(), "no usable mounter on node")
 			if mountSyscallCalled {
 				t.Error("mountSyscall should not be called when the mounter pod is not available")
 			}
@@ -1087,6 +1092,12 @@ func TestDaemonsetMounter_PodSharing(t *testing.T) {
 		testCtx := setupDM(t)
 		target1 := testCtx.targetPath("pod-a-uid")
 		target2 := testCtx.targetPath("pod-b-uid")
+		// Pod-level mounts read the pod's service account for its IAM role.
+		for _, name := range []string{"sa-a", "sa-b"} {
+			_, err := testCtx.client.CoreV1().ServiceAccounts("default").Create(testCtx.ctx,
+				&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"}}, metav1.CreateOptions{})
+			assert.NoError(t, err)
+		}
 
 		// Expect Provide to be called exactly once (for the first pod only).
 		// The second pod should be rejected BEFORE provideCredentials is reached.
@@ -1359,6 +1370,144 @@ func TestDaemonsetMounter_Cache(t *testing.T) {
 		assert.Equals(t, false, testCtx.dm.UIDInUseForTesting(mounter.UIDRangeStart))
 	})
 
+	// v2 PVs
+	t.Run("A v2 PV mounts on this node's cache, with its deprecated settings warned about once", func(t *testing.T) {
+		disk := corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}
+		memory := corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory}}
+		gp3 := corev1.VolumeSource{Ephemeral: &corev1.EphemeralVolumeSource{VolumeClaimTemplate: &corev1.PersistentVolumeClaimTemplate{
+			Spec: corev1.PersistentVolumeClaimSpec{StorageClassName: ptr.To("gp3")},
+		}}}
+
+		for _, testCase := range []struct {
+			name      string
+			nodeCache corev1.VolumeSource
+			volumeCtx map[string]string
+			// wantWarnings holds a part of each warning s3-csi-node logs, in order.
+			wantWarnings []string
+		}{
+			// Another cache type, medium or StorageClass, accepted with what differs named
+			{
+				name:      "an ephemeral PV mounts on a node disk cache",
+				nodeCache: disk,
+				volumeCtx: map[string]string{"cache": "ephemeral", "cacheEphemeralStorageClassName": "gp3"},
+				wantWarnings: []string{
+					`requests cache "ephemeral", but its cache type differs from this node's cache volume, which s3-csi-mounter-gpu uses instead`,
+					`sets the deprecated volume attributes ["cacheEphemeralStorageClassName"]`,
+				},
+			},
+			{
+				name:      "an emptyDir PV in memory mounts on a node disk cache",
+				nodeCache: disk,
+				volumeCtx: map[string]string{"cache": "emptyDir", "cacheEmptyDirMedium": "Memory"},
+				wantWarnings: []string{
+					`requests cache "emptyDir", but its emptyDir medium differs from this node's cache volume`,
+					`sets the deprecated volume attributes ["cacheEmptyDirMedium"]`,
+				},
+			},
+			{
+				name:         "a disk emptyDir PV mounts on a node cache in memory",
+				nodeCache:    memory,
+				volumeCtx:    map[string]string{"cache": "emptyDir"},
+				wantWarnings: []string{`requests cache "emptyDir", but its emptyDir medium differs from this node's cache volume`},
+			},
+			{
+				name:      "an ephemeral PV of another StorageClass mounts on the node's ephemeral cache",
+				nodeCache: gp3,
+				volumeCtx: map[string]string{"cache": "ephemeral", "cacheEphemeralStorageClassName": "gp2", "cacheEphemeralStorageResourceRequest": "1Gi"},
+				wantWarnings: []string{
+					`requests cache "ephemeral", but its ephemeral StorageClass differs from this node's cache volume`,
+					`sets the deprecated volume attributes ["cacheEphemeralStorageClassName" "cacheEphemeralStorageResourceRequest"]`,
+				},
+			},
+			{
+				name:         "a plain emptyDir PV on a node ephemeral cache is warned only about the cache type mismatch",
+				nodeCache:    gp3,
+				volumeCtx:    map[string]string{"cache": "emptyDir"},
+				wantWarnings: []string{`requests cache "emptyDir", but its cache type differs from this node's cache volume`},
+			},
+			// The node's own cache type
+			{
+				name:         "a plain emptyDir PV on a node disk cache is still warned about",
+				nodeCache:    disk,
+				volumeCtx:    map[string]string{"cache": "emptyDir", "cacheEmptyDirMedium": ""},
+				wantWarnings: []string{`sets the deprecated "cache" value "emptyDir". Set it to "enabled"`},
+			},
+			// Sizes
+			{
+				name:         "an emptyDir PV's v2 size is warned about and caps nothing",
+				nodeCache:    disk,
+				volumeCtx:    map[string]string{"cache": "emptyDir", "cacheEmptyDirSizeLimit": "2Gi"},
+				wantWarnings: []string{`sets the deprecated volume attributes ["cacheEmptyDirSizeLimit"]`},
+			},
+			// Misc
+			{
+				name:         "a `cache: enabled` PV is warned about a v2 size it kept",
+				nodeCache:    disk,
+				volumeCtx:    map[string]string{"cache": "enabled", "cacheEmptyDirSizeLimit": "2Gi"},
+				wantWarnings: []string{`sets the deprecated volume attributes ["cacheEmptyDirSizeLimit"]`},
+			},
+			{
+				name:      "a v3 PV is not warned about",
+				nodeCache: disk,
+				volumeCtx: map[string]string{"cache": "enabled"},
+			},
+		} {
+			t.Run(testCase.name, func(t *testing.T) {
+				testCtx := setupDM(t)
+				testCtx.setMounterPodCacheVolume(&corev1.Volume{Name: mounter.CacheVolumeName, VolumeSource: testCase.nodeCache})
+				logs := testutil.CaptureKlog(t)
+
+				got := testCtx.mountAndServe("pod-a-uid", testCase.volumeCtx)
+				gotArgs := mountpoint.ParseArgs(got.Args)
+				assert.Equals(t, true, gotArgs.Has(mountpoint.ArgCache))
+				assert.Equals(t, false, gotArgs.Has(mountpoint.ArgMaxCacheSize))
+
+				klog.Flush()
+				var warnings []string
+				for _, line := range strings.Split(logs.String(), "\n") {
+					if strings.HasPrefix(line, "W") && strings.Contains(line, "NodePublishVolume: volume s3-csi-driver-volume ") {
+						warnings = append(warnings, line)
+					}
+				}
+				if len(warnings) != len(testCase.wantWarnings) {
+					t.Fatalf("expected %d warnings, got %d:\n%s", len(testCase.wantWarnings), len(warnings), strings.Join(warnings, "\n"))
+				}
+				for i, want := range testCase.wantWarnings {
+					assert.Contains(t, warnings[i], want)
+				}
+			})
+		}
+	})
+
+	t.Run("A v2 PV's own max-cache-size reaches the mounter, over its v2 size", func(t *testing.T) {
+		testCtx := setupDMWithCache(t)
+
+		got := testCtx.mountAndServe("pod-a-uid", map[string]string{"cache": "emptyDir", "cacheEmptyDirSizeLimit": "2Gi"}, "max-cache-size 1945")
+
+		gotArgs := mountpoint.ParseArgs(got.Args)
+		maxCacheSize, _ := gotArgs.Value(mountpoint.ArgMaxCacheSize)
+		assert.Equals(t, "1945", maxCacheSize)
+	})
+
+	t.Run("Warns once per new target, not on republishes", func(t *testing.T) {
+		testCtx := setupDMWithCache(t)
+		logs := testutil.CaptureKlog(t)
+		// The deprecated mount option with a v2 size, so the option's and the attributes' warnings both fire.
+		volumeCtx := map[string]string{"cacheEmptyDirSizeLimit": "2Gi"}
+		const mountOption = "cache /tmp/customer-path"
+
+		testCtx.mountAndServe("pod-a-uid", volumeCtx, mountOption)
+		// A republish, then a pod joining the mount: two new targets to one republish, so the counts tell them apart.
+		for _, podUID := range []string{"pod-a-uid", "pod-b-uid"} {
+			assert.NoError(t, testCtx.dm.Mount(testCtx.ctx, testCtx.bucketName, testCtx.targetPath(podUID),
+				testCtx.driverProvideCtx(podUID), volumeCtx, mountpoint.ParseArgs([]string{mountOption}), "", nil))
+		}
+
+		klog.Flush()
+		assert.Equals(t, 2, strings.Count(logs.String(), "deprecated `cache` mount option"))
+		assert.Equals(t, 2, strings.Count(logs.String(), "sets the deprecated volume attributes"))
+	})
+
 	// Rediscovery
 	t.Run("Staleness drops the mounter's cache volume with the comm dir, and next discovery replaces it", func(t *testing.T) {
 		// DiscoverMounter is called to discover the comm dir and the cache volume.
@@ -1376,7 +1525,7 @@ func TestDaemonsetMounter_Cache(t *testing.T) {
 
 		// A cache request now reports the missing mounter rather than reading the dropped cache volume.
 		err = mountWithoutServing(testCtx, testCtx.ctx, "pod-while-stale", cacheRequest)
-		assert.Contains(t, err.Error(), "no usable s3-csi-daemonset-mounter on node")
+		assert.Contains(t, err.Error(), "no usable mounter on node")
 
 		// Simulate mounter is back + rerun discovery, but has no cache volume;
 		// PV accepted above (reached Send before) is now rejected.
@@ -1414,7 +1563,7 @@ func mounterPod(name string, phase corev1.PodPhase) *corev1.Pod {
 		ObjectMeta: metav1.ObjectMeta{
 			Name: name, Namespace: "kube-system",
 			UID:    types.UID(uuid.New().String()),
-			Labels: map[string]string{"app": "s3-csi-daemonset-mounter"},
+			Labels: map[string]string{"app": "s3-csi-mounter"},
 		},
 		Spec:   corev1.PodSpec{NodeName: "test-node"},
 		Status: corev1.PodStatus{Phase: phase},
@@ -1808,7 +1957,7 @@ func TestMount_AbsentTarget_ProceedsToMount(t *testing.T) {
 	err := dm.Mount(ctx, "test-bucket", targetDir, credCtx, nil, mountpoint.Args{}, "", nil)
 
 	// Mount should NOT return nil — it should proceed past the health check and eventually
-	// error out downstream (e.g. "no usable s3-csi-daemonset-mounter on node" since we didn't set up
+	// error out downstream (e.g. "no usable mounter on node" since we didn't set up
 	// the mounter pod). The key assertion is that err != nil (it tried to mount) rather
 	// than err == nil (it bailed like a corrupted target).
 	assert.Equals(t, true, err != nil)

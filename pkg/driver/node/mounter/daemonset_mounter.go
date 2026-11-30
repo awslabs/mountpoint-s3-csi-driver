@@ -1,6 +1,6 @@
 // DaemonsetMounter is the primary side of the two-daemonset architecture: where the primary daemonset
 // (s3-csi-node, privileged) performs FUSE mounts and passes file descriptors (fds) to the secondary
-// daemonset (s3-csi-daemonset-mounter, unprivileged) which runs mount-s3 to serve S3 I/O.
+// daemonset (s3-csi-mounter, unprivileged) which runs mount-s3 to serve S3 I/O.
 //
 // The two daemonsets communicate through the secondary daemonset's emptyDir volume (commDir). The
 // primary daemonset discovers the secondary pod, its comm dir and whether it has a cache volume,
@@ -64,7 +64,7 @@ import (
 )
 
 const (
-	mounterPodLabel  = "app=s3-csi-daemonset-mounter"
+	mounterPodLabel  = "app=s3-csi-mounter"
 	CommVolumeName   = "comm"
 	MountSockName    = "mount.sock"
 	MountErrorSuffix = ".error"
@@ -100,7 +100,7 @@ const (
 	// csiNodeImageEnv carries this CSI node's own image reference. The chart renders it with the same
 	// helper as the s3-plugin and mounter container images, so it equals the CSI node's `image:`.
 	csiNodeImageEnv = "CSI_NODE_IMAGE"
-	// mounterContainerName is the container in the s3-csi-daemonset-mounter pod that runs Mountpoint.
+	// mounterContainerName is the container in the s3-csi-mounter pod that runs Mountpoint.
 	mounterContainerName = "mounter"
 )
 
@@ -115,10 +115,12 @@ var (
 type mounterPod struct {
 	// name is the mounter pod's name, for log hints.
 	name string
+	// daemonSetName is the DaemonSet running the mounter pod: s3-csi-mounter, or s3-csi-mounter-<name> for an additionalDaemonSets entry.
+	daemonSetName string
 	// comm directory for communicating with mounter pod.
 	commDir string
-	// hasCacheVolume is whether the mounter pod mounts a volume named `cache` for its Mountpoints.
-	hasCacheVolume bool
+	// cacheVolume is the volume named `cache` the mounter pod mounts for its Mountpoints, or nil if it has none.
+	cacheVolume *corev1.Volume
 	// image is the mounter container's `image:` ("" if the container is missing). It is fixed for the
 	// pod's lifetime; a new mounter pod gets a new comm dir, which triggers re-discovery.
 	image string
@@ -195,7 +197,7 @@ func NewDaemonsetMounter(clientset kubernetes.Interface, nodeID string, mount *m
 	credProvider credentialprovider.ProviderInterface, mountSyscall mountSyscallFunc, bindMountSyscall bindMountSyscallFunc, mountInfoProvider mountInfoProviderFunc, kubernetesVersion string, variant cluster.Variant) *DaemonsetMounter {
 	ownImage := os.Getenv(csiNodeImageEnv)
 	if ownImage == "" {
-		klog.Warningf("DaemonsetMounter: %s is not set; the s3-csi-node / s3-csi-daemonset-mounter image check is disabled", csiNodeImageEnv)
+		klog.Warningf("DaemonsetMounter: %s is not set; the s3-csi-node / mounter image check is disabled", csiNodeImageEnv)
 	}
 	return &DaemonsetMounter{
 		ownImage:          ownImage,
@@ -332,12 +334,14 @@ func (dm *DaemonsetMounter) Mount(ctx context.Context, bucketName string, target
 	if mounter == nil {
 		// Look again now rather than on the backed-off schedule, since a workload is waiting for it.
 		dm.requestRediscovery()
-		return fmt.Errorf("no usable s3-csi-daemonset-mounter on node %s yet, so it can't mount new S3 volumes. "+
+		return fmt.Errorf("no usable mounter on node %s yet, so it can't mount new S3 volumes. "+
 			"Kubelet retries the mount until it can. %s", dm.nodeID, dm.helpMessageForCheckingMounterPodStatus())
 	}
 
+	newTarget := targetState == TargetAbsent
+
 	// Decide whether this mount caches, rejecting a cache request this node cannot serve.
-	caches, err := validateCacheRequest(args, volumeCtx, volumeID, mounter.hasCacheVolume)
+	caches, err := validateCacheRequest(args, volumeCtx, volumeID, mounter, newTarget)
 	if err != nil {
 		return err
 	}
@@ -349,6 +353,10 @@ func (dm *DaemonsetMounter) Mount(ctx context.Context, bucketName string, target
 	if caches {
 		args.Set(mountpoint.ArgCache, mountpoint.ArgNoValue)
 	}
+	// The kubelet republishes a mounted target periodically, so a PV's deprecated settings are warned about on a new target only.
+	if newTarget {
+		warnDeprecatedCacheSettings(volumeCtx, volumeID, mounter)
+	}
 
 	// All paths (republish, share, new mount) go through mountOrShareSource
 	// which holds the per-volume lock and validates compatibility before any
@@ -357,7 +365,7 @@ func (dm *DaemonsetMounter) Mount(ctx context.Context, bucketName string, target
 }
 
 // deadTargetError reports a target whose bind mount still exists but whose Mountpoint has exited, for
-// example because the mounter pod serving it on this node restarted (the s3-csi-daemonset-mounter pod, or
+// example because the mounter pod serving it on this node restarted (the mounter pod, or
 // a legacy V2 Mountpoint Pod). "Dead" is any errno mount-utils IsCorruptedMnt treats as a corrupted mount
 // (ENOTCONN, ESTALE, EIO, EACCES, EHOSTDOWN, EWOULDBLOCK); IsHealthyMountpoint logs which one at V(2).
 // A running container keeps the dead mount: a new mount at the target is not visible to it, so today the
@@ -399,13 +407,27 @@ func (dm *DaemonsetMounter) mountOrShareSource(ctx context.Context, bucketName s
 
 	// Build mount params for this request — used for validation and stored on first mount.
 	incomingParams := MountParams{
-		MountOptions:             args.SortedList(),
-		AuthenticationSource:     credentialCtx.AuthenticationSource,
-		ServiceAccountName:       credentialCtx.ServiceAccountName,
-		ServiceAccountEKSRoleARN: credentialCtx.ServiceAccountEKSRoleARN,
-		PodNamespace:             credentialCtx.PodNamespace,
-		FSGroup:                  fsGroup,
-		VolumeHandle:             credentialCtx.VolumeID,
+		MountOptions:         args.SortedList(),
+		AuthenticationSource: credentialCtx.AuthenticationSource,
+		ServiceAccountName:   credentialCtx.ServiceAccountName,
+		PodNamespace:         credentialCtx.PodNamespace,
+		FSGroup:              fsGroup,
+		VolumeHandle:         credentialCtx.VolumeID,
+	}
+
+	// The role is the one field read from the cluster rather than the request: the service account's
+	// current one, or for a republish the one the volume was mounted with.
+	if credentialCtx.AuthenticationSource == credentialprovider.AuthenticationSourcePod {
+		roleARN, err := dm.podRoleARN(ctx, entry, credentialCtx, targetIsMounted)
+		if err != nil {
+			// Drop the blank entry GetOrCreate inserted for a first mount, as prepareFreshMount does;
+			// periodic cleanup skips entries with an empty SourcePath.
+			if !entry.sourceMounted && entry.SourcePath == "" {
+				dm.mountMap.Delete(volumeID)
+			}
+			return err
+		}
+		incomingParams.ServiceAccountEKSRoleARN = roleARN
 	}
 
 	if err := dm.resolveExistingSource(ctx, entry, volumeID, &incomingParams); err != nil {
@@ -416,6 +438,12 @@ func (dm *DaemonsetMounter) mountOrShareSource(ctx context.Context, bucketName s
 		if err := dm.prepareFreshMount(entry, volumeID, mounter.commDir, incomingParams, credentialCtx); err != nil {
 			return err
 		}
+	}
+
+	// The Mountpoint process got its credential environment when it started, so keep providing the
+	// role it started with (entry.Params, which matches incomingParams unless this is a republish).
+	if credentialCtx.AuthenticationSource == credentialprovider.AuthenticationSourcePod {
+		credentialCtx.SetServiceAccountEKSRoleARN(entry.Params.ServiceAccountEKSRoleARN)
 	}
 
 	// Lock down the paths every mount shares before writing this mount's credentials, so no
@@ -494,6 +522,22 @@ func (dm *DaemonsetMounter) lockCanonicalEntry(volumeID string) *MountEntry {
 		}
 		entry.mu.Unlock()
 	}
+}
+
+// podRoleARN returns the IAM role ARN a pod-level mount request is for, "" meaning EKS Pod Identity.
+// Caller must hold entry.mu.
+//
+// A volume's Mountpoint keeps the credential environment it started with: for IRSA the role ARN, for EKS
+// Pod Identity the agent's URI. So a republish of an already mounted target keeps the role the source was
+// mounted with, without reading the service account. Any other request uses the service account's current
+// role, so a pod whose role differs from the mounted one is rejected by ValidateCompatibility rather than
+// served by the old role.
+func (dm *DaemonsetMounter) podRoleARN(ctx context.Context, entry *MountEntry,
+	credentialCtx credentialprovider.ProvideContext, targetIsMounted bool) (string, error) {
+	if targetIsMounted && entry.sourceMounted {
+		return entry.Params.ServiceAccountEKSRoleARN, nil
+	}
+	return credentialprovider.ServiceAccountRoleARN(ctx, dm.clientset.CoreV1(), credentialCtx.PodNamespace, credentialCtx.ServiceAccountName)
 }
 
 // resolveExistingSource decides what to do with an entry that believes its source is mounted: share
@@ -966,7 +1010,7 @@ func (dm *DaemonsetMounter) helpMessageForGettingNodeLogs() string {
 func (dm *DaemonsetMounter) helpMessageForCheckingMounterPodStatus() string {
 	return fmt.Sprintf("You can check this node's mounter pod by running: `kubectl get pods %s-l %s --field-selector spec.nodeName=%s`. "+
 		"A Pending one shows why in `kubectl describe pod`, for example not enough free memory or CPU on the node for its resources.requests. "+
-		"More than one on a node means more than one daemonsetMounters entry selects it",
+		"More than one on a node means it matches both the top-level node values and an additionalDaemonSets entry, or two entries",
 		namespaceFlag(), mounterPodLabel, dm.nodeID)
 }
 
@@ -1369,7 +1413,7 @@ func (dm *DaemonsetMounter) DiscoverMounter(ctx context.Context) error {
 		return false, nil
 	})
 	if err != nil {
-		return fmt.Errorf("%w, check that s3-csi-daemonset-mounter is running on this node (last: %w): %w", ErrCommDirDiscoveryFailed, lastErr, err)
+		return fmt.Errorf("%w, check that the mounter is running on this node (last: %w): %w", ErrCommDirDiscoveryFailed, lastErr, err)
 	}
 	return nil
 }
@@ -1447,17 +1491,32 @@ func (dm *DaemonsetMounter) checkCommDir() bool {
 	return true
 }
 
+// How to fix a node that more than one pair matches. Keep the pair whose mounter serves the node's mounts: removing
+// the others needs no drain, since their mounters serve nothing.
+const (
+	keepPairAdvice = "keep the values that place it on this node and change the others' node.nodeSelector or node.affinity " +
+		"(top-level, or additionalDaemonSets.<name>.node), so only those match this node"
+	onePairAdvice = "change node.nodeSelector or node.affinity (top-level, or additionalDaemonSets.<name>.node), " +
+		"so only the top-level values or one entry match it"
+)
+
 // checkForMultipleMounterPods logs an error if more than one mounter pod is running on this node, and keeps the mounter it has.
 func (dm *DaemonsetMounter) checkForMultipleMounterPods() {
 	ctx, cancel := context.WithTimeout(context.Background(), commDirRediscoveryTimeout)
 	defer cancel()
-	if _, err := dm.runningMounterPods(ctx); errors.Is(err, ErrMultipleMounterPods) {
-		effect := "Mounts on this node keep using the first mounter"
-		if dm.mounter.Load() == nil {
-			effect = "None of them holds this node's mounts, so new S3 mounts on it fail until only one runs"
-		}
-		klog.Errorf("DaemonsetMounter: %v. %s; change the entries' nodeSelector or matchExpressions, or this node's labels, so only one mounter entry matches it", err, effect)
+	running, err := dm.runningMounterPods(ctx)
+	if !errors.Is(err, ErrMultipleMounterPods) {
+		return
 	}
+	var inUse *corev1.Pod
+	if m := dm.mounter.Load(); m != nil {
+		inUse = dm.podWithCommDir(running, m.commDir)
+	}
+	if inUse == nil {
+		klog.Errorf("DaemonsetMounter: %v. None of them holds this node's mounts, so new S3 mounts on it fail until only one runs; %s", err, onePairAdvice)
+		return
+	}
+	klog.Errorf("DaemonsetMounter: %v. Mounts on this node keep using %s; %s", err, inUse.Name, keepPairAdvice)
 }
 
 // GetCommDir returns the discovered mounter pod's comm dir, or "" if there is none. Exported for testing.
@@ -1613,7 +1672,7 @@ func (dm *DaemonsetMounter) RebuildMountMap() error {
 }
 
 // tryDiscoverMounter performs a single attempt to find the secondary mounter pod on this node and
-// resolve its comm dir, as seen from the primary daemonset, and whether it has a cache volume.
+// resolve its comm dir, as seen from the primary daemonset, and its cache volume.
 // With more than one running mounter pod, it returns the one in use, or an error if none is.
 func (dm *DaemonsetMounter) tryDiscoverMounter(ctx context.Context) (*mounterPod, error) {
 	running, err := dm.runningMounterPods(ctx)
@@ -1629,7 +1688,7 @@ func (dm *DaemonsetMounter) tryDiscoverMounter(ctx context.Context) (*mounterPod
 			return nil, err
 		}
 		running = []corev1.Pod{*inUse}
-		klog.Errorf("DaemonsetMounter: %v. Using %s; change the entries' nodeSelector or matchExpressions, or this node's labels, so only one mounter entry matches it", err, running[0].Name)
+		klog.Errorf("DaemonsetMounter: %v. Using %s; %s", err, running[0].Name, keepPairAdvice)
 	} else if err != nil {
 		return nil, err
 	}
@@ -1637,24 +1696,23 @@ func (dm *DaemonsetMounter) tryDiscoverMounter(ctx context.Context) (*mounterPod
 		return nil, fmt.Errorf("%w on node %s", ErrNoRunningMounterPod, dm.nodeID)
 	}
 
-	podUID := string(running[0].UID)
-	commDir := dm.commDirOf(running[0])
-	hasCacheVolume := mounterPodHasCacheVolume(running[0])
-	image := mounterPodImage(running[0])
-	maxVolumes := mounterPodMaxVolumes(running[0])
+	mounter := &mounterPod{
+		name:        running[0].Name,
+		commDir:     dm.commDirOf(running[0]),
+		cacheVolume: mounterPodCacheVolume(running[0]),
+		image:       mounterPodImage(running[0]),
+		maxVolumes:  mounterPodMaxVolumes(running[0]),
+	}
+	if owner := metav1.GetControllerOf(&running[0]); owner != nil {
+		mounter.daemonSetName = owner.Name
+	}
 
-	klog.V(4).Infof("DaemonsetMounter: discovered mounter pod %s (uid=%s), comm dir: %s, cache volume: %t, image: %s",
-		running[0].Name, podUID, commDir, hasCacheVolume, image)
-	if msg := dm.imageMismatchWarning(image); msg != "" {
+	klog.V(4).Infof("DaemonsetMounter: discovered mounter pod %s (uid=%s), comm dir: %s, %s, image: %s",
+		running[0].Name, running[0].UID, mounter.commDir, cacheVolumeSummary(mounter.cacheVolume), mounter.image)
+	if msg := dm.imageMismatchWarning(mounter); msg != "" {
 		klog.Warning(msg)
 	}
-	return &mounterPod{
-		name:           running[0].Name,
-		commDir:        commDir,
-		hasCacheVolume: hasCacheVolume,
-		image:          image,
-		maxVolumes:     maxVolumes,
-	}, nil
+	return mounter, nil
 }
 
 // mounterPodMaxVolumes returns pod's MounterMaxVolumesLabel, or -1 if it has no valid one.
@@ -1733,18 +1791,18 @@ func mounterPodImage(pod corev1.Pod) string {
 }
 
 // imageMismatchWarning returns a warning naming both images and how to update the mounter if this CSI node and the
-// mounter (running mounterImage) run different images, or "" if they match.
-func (dm *DaemonsetMounter) imageMismatchWarning(mounterImage string) string {
-	if dm.ownImage == "" || dm.ownImage == mounterImage {
+// mounter run different images, or "" if they match.
+func (dm *DaemonsetMounter) imageMismatchWarning(mounter *mounterPod) string {
+	if dm.ownImage == "" || dm.ownImage == mounter.image {
 		return ""
 	}
-	return fmt.Sprintf("image mismatch on node %[1]s: s3-csi-node runs %[2]q, s3-csi-daemonset-mounter runs %[3]q. "+
+	return fmt.Sprintf("image mismatch on node %[1]s: s3-csi-node runs %[2]q, %[5]s runs %[3]q. "+
 		"Mounts are still served. Recycling the node updates the mounter; if that is not feasible, update it in place: "+
 		"`kubectl cordon %[1]s`, "+
 		"`kubectl drain %[1]s --ignore-daemonsets`, "+
-		"`kubectl delete pod -n %[4]s -l app=s3-csi-daemonset-mounter --field-selector spec.nodeName=%[1]s`, "+
+		"`kubectl delete pod -n %[4]s -l app=s3-csi-mounter --field-selector spec.nodeName=%[1]s`, "+
 		"then `kubectl uncordon %[1]s`. Deleting the mounter pod without draining the node first breaks all active mounts on it.",
-		dm.nodeID, dm.ownImage, mounterImage, mounterNamespace)
+		dm.nodeID, dm.ownImage, mounter.image, mounterNamespace, mounter.daemonSetName)
 }
 
 // waitForMount waits until Mountpoint is serving at target or an error occurs.

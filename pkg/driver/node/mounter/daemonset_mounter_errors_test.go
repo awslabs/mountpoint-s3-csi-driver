@@ -63,9 +63,9 @@ func TestMountError_NamesThisNodesMounterPodAndLogPrefix(t *testing.T) {
 	assert.Contains(t, msg, "Error: Failed to create S3 client")
 	// setupDM's mounter pod on this node, not a label selector spanning every node's mounter.
 	assert.Contains(t, msg, "Logs: `kubectl logs")
-	assert.Contains(t, msg, "s3-csi-daemonset-mounter-abcde -c mounter")
+	assert.Contains(t, msg, "s3-csi-mounter-abcde -c mounter")
 	assert.Contains(t, msg, "grep -F '["+testCtx.volumeID+"]'")
-	assertNotContainsStr(t, msg, "-l app=s3-csi-daemonset-mounter`")
+	assertNotContainsStr(t, msg, "-l app=s3-csi-mounter`")
 }
 
 func TestMountError_MounterNotDiscovered_HintIsNodeScoped(t *testing.T) {
@@ -77,7 +77,7 @@ func TestMountError_MounterNotDiscovered_HintIsNodeScoped(t *testing.T) {
 
 	err := dm.Mount(context.Background(), "bucket", target,
 		credentialprovider.ProvideContext{VolumeID: volumeID, WorkloadPodID: "pod-uid-1"}, nil, mountpoint.Args{}, "", nil)
-	assert.Contains(t, err.Error(), "no usable s3-csi-daemonset-mounter on node node-a")
+	assert.Contains(t, err.Error(), "no usable mounter on node node-a")
 	assert.Contains(t, err.Error(), "--field-selector spec.nodeName=node-a")
 }
 
