@@ -1235,10 +1235,6 @@ func (dm *DaemonsetMounter) isSystemDMountpoint(target string) bool {
 
 // isV3TrackedTarget reports whether the target is already tracked as a V3 mount in its volume's
 // MountMap entry. V3 republishes must skip legacy (V1/V2) detection.
-//
-// Only this volume's entry can hold its target, so it locks only that one: locking every entry would
-// make this republish wait on any other volume's first mount, which holds its lock until Mountpoint
-// serves (up to mountReadyTimeout).
 func (dm *DaemonsetMounter) isV3TrackedTarget(volumeID, target string) bool {
 	entry := dm.mountMap.Get(volumeID)
 	if entry == nil {
