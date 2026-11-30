@@ -689,7 +689,8 @@ func (dm *DaemonsetMounter) fuseMount(ctx context.Context, bucketName string, mo
 			dm.mounter.CompareAndSwap(mounter, nil)
 			dm.requestRediscovery()
 		}
-		return fmt.Errorf("failed to send mount options (mount %s): %w. %s", volumeID, err, dm.helpMessageForGettingMounterLogs(mounter.commDir, volumeID))
+		// The mounter this mount used, which may have just been cleared from dm.mounter above.
+		return fmt.Errorf("failed to send mount options (mount %s): %w. %s", volumeID, err, dm.helpMessageForGettingLogsOf(mounter, volumeID))
 	}
 
 	dm.closeFUSEDevFD(fd)
@@ -989,11 +990,20 @@ func (dm *DaemonsetMounter) mountFailedError(commDir, volumeID, reason string) e
 // when that is the one discovered, as a label selector would span every node's mounter and show only
 // 10 lines of each.
 func (dm *DaemonsetMounter) helpMessageForGettingMounterLogs(commDir, volumeID string) string {
+	if mp := dm.mounter.Load(); mp != nil && mp.commDir == commDir {
+		return dm.helpMessageForGettingLogsOf(mp, volumeID)
+	}
+	return dm.helpMessageForGettingLogsOf(nil, volumeID)
+}
+
+// helpMessageForGettingLogsOf is helpMessageForGettingMounterLogs for a known mounter pod, e.g. the one a
+// failed mount used after it was cleared from dm.mounter. With nil or an unnamed pod it explains how to find it.
+func (dm *DaemonsetMounter) helpMessageForGettingLogsOf(mp *mounterPod, volumeID string) string {
 	logsOf := func(pod string) string {
 		return fmt.Sprintf("`kubectl logs %s%s -c %s | grep -F '[%s]'`", namespaceFlag(), pod, mounterContainerName, volumeID)
 	}
 	const previous = " (--previous after a mounter restart)"
-	if mp := dm.mounter.Load(); mp != nil && mp.name != "" && mp.commDir == commDir {
+	if mp != nil && mp.name != "" {
 		return "Logs: " + logsOf(mp.name) + previous
 	}
 	return dm.helpMessageForCheckingMounterPodStatus() + ", then: " + logsOf("<mounter-pod>") + previous

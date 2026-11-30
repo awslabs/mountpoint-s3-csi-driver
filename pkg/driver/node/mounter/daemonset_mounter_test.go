@@ -849,6 +849,11 @@ func TestDaemonsetMounter(t *testing.T) {
 				t.Fatal("expected error on send timeout")
 			}
 			assert.Contains(t, err.Error(), "failed to send mount options")
+			// The hint names the mounter pod the mount used, though it was just cleared.
+			assert.Contains(t, err.Error(), "Logs: `kubectl logs s3-csi-mounter-abcde -c mounter")
+			if strings.Contains(err.Error(), "<mounter-pod>") {
+				t.Errorf("hint has a placeholder instead of the mounter pod: %q", err.Error())
+			}
 
 			// Verify the mounter pod was nilled by the staleness detection
 			assert.Equals(t, "", testCtx.dm.GetCommDir())
