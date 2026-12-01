@@ -24,6 +24,12 @@ const (
 	drainStaleAttachmentThreshold = 2 * time.Minute
 )
 
+// Reasons the cleaner deletes a MountpointS3PodAttachment, logged as the "reason" field.
+const (
+	cleanerReasonEmptyOnArrival   = "cleaner found the S3PodAttachment already empty (likely an interrupted reconciler teardown)"
+	cleanerReasonEmptiedByCleaner = "cleaner removed the last stale workload"
+)
+
 // DrainStaleAttachmentCleaner is the controller used in daemonset (V3) mounter mode.
 //
 // During a V2 -> V3 upgrade, existing V2 Mountpoint Pods must still be drained cleanly when their
