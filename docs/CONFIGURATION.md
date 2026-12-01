@@ -470,7 +470,7 @@ There are potential race conditions on node startup (especially when a node is f
 This feature is activated by default, and cluster administrators should use the taint `s3.csi.aws.com/agent-not-ready:NoExecute` (any effect will work, but `NoExecute` is recommended). For example, EKS Managed Node Groups [support automatically tainting nodes](https://docs.aws.amazon.com/eks/latest/userguide/node-taints-managed-node-groups.html).
 
 ## Prevent scheduling on nodes without the driver
-On Kubernetes 1.37 and later, the Kubernetes scheduler can keep Pods that use S3 volumes off nodes where the Mountpoint CSI Driver isn't registered, such as nodes that `node.affinity` or `node.nodeSelector` exclude. Otherwise, these Pods can be scheduled on such nodes and get stuck in `ContainerCreating`. To enable it, set `node.preventPodSchedulingIfMissing` to `true`.
+On Kubernetes 1.37 and later, the Kubernetes scheduler can keep Pods that use S3 volumes off nodes where the Mountpoint CSI Driver isn't registered, such as nodes that `node.affinity` or `node.nodeSelector` exclude. Otherwise, these Pods can be scheduled on such nodes and get stuck in `ContainerCreating`. To enable it, set `preventPodSchedulingIfMissing` to `true`.
 
 The chart then sets [`preventPodSchedulingIfMissing`](https://kubernetes.io/docs/concepts/storage/storage-limits/) on the `s3.csi.aws.com` CSIDriver object. If the driver isn't registered on any suitable node, the Pod stays `Pending` with `s3.csi.aws.com CSI driver is not installed on the node`.
 

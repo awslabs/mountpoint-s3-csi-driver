@@ -124,7 +124,7 @@ On Kubernetes 1.37 and later, if the error occurs on nodes the CSI Driver doesn'
 
 ## My Pod is stuck at `Pending` with "s3.csi.aws.com CSI driver is not installed on the node"
 
-With [`node.preventPodSchedulingIfMissing`](./CONFIGURATION.md#prevent-scheduling-on-nodes-without-the-driver) enabled, the scheduler only places Pods that use S3 volumes on nodes where the CSI Driver has registered. If the Pod stays `Pending`:
+With [`preventPodSchedulingIfMissing`](./CONFIGURATION.md#prevent-scheduling-on-nodes-without-the-driver) enabled, the scheduler only places Pods that use S3 volumes on nodes where the CSI Driver has registered. If the Pod stays `Pending`:
 
 - Check that the CSI Driver is running and registered on the nodes you expect:
   ```bash
