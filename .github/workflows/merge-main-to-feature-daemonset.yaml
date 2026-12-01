@@ -122,5 +122,9 @@ jobs:
 
           After pushing, this PR will be ready to merge. Delete the branch after merging.
 
+          > [!WARNING]
+          > This PR must be merged via 'Create a merge commit', not 'Squash and merge'.
+          > This preserves the history of the main branch commits.
+
           ---
           *Created automatically by the merge workflow.*"
