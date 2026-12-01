@@ -33,6 +33,10 @@ on:
         required: false
         type: boolean
         description: "If true, runs on one cluster (x86, AmazonLinux2023, the newest Kubernetes version) instead of the whole matrix."
+      exclude_families:
+        required: false
+        type: string
+        description: "Comma-separated OS families to leave out of the matrix, e.g. AmazonLinux2023."
 
 concurrency:
   group: e2e-cluster-${{ inputs.environment }}
@@ -53,6 +57,7 @@ jobs:
       # Upgrade tests replace the regular ones; the scheduling tests only exist on feature/daemonset-architecture.
       regular_tests_only: ${{ inputs.run_upgrade_tests || github.base_ref != 'feature/daemonset-architecture' }}
       single_cluster: ${{ inputs.single_cluster || false }}
+      exclude_families: ${{ inputs.exclude_families || '' }}
     permissions:
       contents: read
   build:

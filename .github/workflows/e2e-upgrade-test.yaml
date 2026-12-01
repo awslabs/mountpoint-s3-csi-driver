@@ -19,6 +19,10 @@ on:
         description: "Run on one cluster (x86, AmazonLinux2023, the newest Kubernetes version in .github/matrix.yaml) instead of the whole matrix, e.g. to try a change on a fork."
         type: boolean
         default: false
+      exclude_families:
+        description: "Comma-separated OS families from .github/matrix.yaml to leave out of the run, e.g. AmazonLinux2023. Say why in the run's notes: a family left out is untested."
+        type: string
+        default: ""
 
 permissions:
   id-token: write
@@ -37,4 +41,5 @@ jobs:
       upgrade_tests_is_major_version_upgrade: ${{ inputs.is_major_version_upgrade }}
       upgrade_tests_is_v2_to_v3_migration: ${{ inputs.is_v2_to_v3_migration }}
       single_cluster: ${{ inputs.single_cluster }}
+      exclude_families: ${{ inputs.exclude_families }}
     secrets: inherit

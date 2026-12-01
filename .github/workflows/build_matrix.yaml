@@ -11,6 +11,11 @@ on:
         required: false
         type: boolean
         default: false
+      exclude_families:
+        description: "Comma-separated OS families to leave out of the matrix, e.g. AmazonLinux2023"
+        required: false
+        type: string
+        default: ""
     outputs:
       matrix:
         description: "Matrix"
@@ -35,10 +40,24 @@ jobs:
         env:
           REGULAR_TESTS_ONLY: ${{ inputs.regular_tests_only }}
           SINGLE_CLUSTER: ${{ inputs.single_cluster }}
+          EXCLUDE_FAMILIES: ${{ inputs.exclude_families }}
         run: |
             MATRIX=$(yq -P -o=json '.matrix' '.github/matrix.yaml')
             if [[ "${REGULAR_TESTS_ONLY}" == "true" ]]; then
               MATRIX=$(echo "${MATRIX}" | jq '.include |= map(select(has("tests") | not))')
+            fi
+            if [[ -n "${EXCLUDE_FAMILIES}" ]]; then
+              if [[ "${SINGLE_CLUSTER}" == "true" ]]; then
+                echo "::error::single_cluster runs on AmazonLinux2023, so it can't be combined with exclude_families"
+                exit 1
+              fi
+              # Drop the families from the cross product, and the "include" entries that name them: GitHub adds an
+              # "include" entry that matches no cell as a cell of its own.
+              MATRIX=$(echo "${MATRIX}" | jq --arg excluded "${EXCLUDE_FAMILIES}" '
+                ($excluded | split(",") | map(gsub("^ +| +$"; "")) | map(select(. != ""))) as $ex
+                | .family |= map(select(. as $f | $ex | index($f) | not))
+                | .include |= map(select((.family // "") as $f | $ex | index($f) | not))')
+              echo "Left out OS families: ${EXCLUDE_FAMILIES}"
             fi
             if [[ "${SINGLE_CLUSTER}" == "true" ]]; then
               MATRIX=$(echo "${MATRIX}" | jq '{include: [{"cluster-type": .["cluster-type"][0], "cluster-profile": .["cluster-profile"][0], "arch": "x86", "family": "AmazonLinux2023", "kubernetes-version": (.["kubernetes-version"] | last)}]}')
