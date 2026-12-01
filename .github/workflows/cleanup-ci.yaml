@@ -2,8 +2,9 @@ name: Cleanup CI
 
 on:
   schedule:
-    # Run every Wednesday at 6:00 AM UTC (cron: minute hour day-of-month month day-of-week)
-    - cron: '0 6 * * 3'
+    # Run every Sunday at 5:00 AM UTC, when few e2e runs are waiting for the clusters
+    # (cron: minute hour day-of-month month day-of-week)
+    - cron: '0 5 * * 0'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -33,14 +34,15 @@ jobs:
     runs-on: ubuntu-latest
     concurrency:
       group: e2e-cluster-${{ matrix.environment }}
-      cancel-in-progress: false
+      queue: max
     # On scheduled runs, don't run on forked repositories. Manual (workflow_dispatch)
     # runs are allowed on forks so a fork owner can clean up their own account.
-    if: ${{ github.event_name != 'schedule' || ! github.repository.fork }}
+    if: ${{ github.event_name != 'schedule' || github.repository == 'awslabs/mountpoint-s3-csi-driver' }}
     strategy:
       fail-fast: false
       matrix:
-        environment: [trusted, untrusted, rosa-trusted, rosa-untrusted]
+        # The environments the e2e runs use, so each cleanup shares their concurrency group.
+        environment: [trusted, us-east-1-untrusted, rosa-trusted, rosa-untrusted]
     environment: ${{ matrix.environment }}
     permissions:
       id-token: write # Required for OIDC authentication with AWS
