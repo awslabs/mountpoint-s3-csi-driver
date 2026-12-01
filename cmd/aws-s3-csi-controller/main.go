@@ -12,6 +12,7 @@ import (
 
 	"github.com/awslabs/mountpoint-s3-csi-driver/cmd/aws-s3-csi-controller/csicontroller"
 	crdv2 "github.com/awslabs/mountpoint-s3-csi-driver/pkg/api/v2"
+	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/util"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -63,6 +64,15 @@ func main() {
 	if err := cleaner.SetupWithManager(mgr); err != nil {
 		log.Error(err, "Failed to add drain-only stale attachment cleaner to manager")
 		os.Exit(1)
+	}
+
+	// V3 has no Headroom Pods, so it removes V2's headroom scheduling gate from Pods that still carry it while V2 support
+	// is on, for example from Deployments written for V2. Otherwise those Pods would stay SchedulingGated.
+	if util.SupportLegacyPodMounts() {
+		if err := csicontroller.NewHeadroomGateRemover(mgr.GetClient()).SetupWithManager(mgr); err != nil {
+			log.Error(err, "Failed to add headroom scheduling gate remover to manager")
+			os.Exit(1)
+		}
 	}
 
 	if err := mgr.Start(signals.SetupSignalHandler()); err != nil {
