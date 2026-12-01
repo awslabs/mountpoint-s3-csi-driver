@@ -4,15 +4,6 @@ import (
 	"path/filepath"
 )
 
-// KnownPathMountSock is the path of Unix socket thats going to be used during exchange of mount options
-// between Mountpoint Pod and the CSI Driver Node Pod.
-const KnownPathMountSock = "mount.sock"
-
-// KnownPathMountError is the path of error file that's created by `aws-s3-csi-mounter` if Mountpoint fails
-// during mount operation. Existence of this file indicates that Mountpoint failed to start and [PodMounter]
-// will propagate contents of this error file to the Kubernetes and to the operator to resolve any operator error.
-const KnownPathMountError = "mount.err"
-
 // KnownPathMountExit is the path of mount exit file that's created by CSI Driver Node Pod that indicates
 // Mountpoint Pod is no longer needed and can cleany exit.
 const KnownPathMountExit = "mount.exit"

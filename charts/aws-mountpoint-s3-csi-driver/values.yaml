@@ -120,17 +120,13 @@ controller:
   replicaCount: 1
 
 mountpointPod:
-  # NOTE: `namespace` is still required in daemonset (V3) mode — the drain-only controller uses it to
-  # identify leftover V2 Mountpoint/Headroom Pods to clean up.
+  # NOTE: `namespace` is still required: the CSI node and the controller use it to find the V2 Mountpoint Pods left
+  # from before an upgrade.
   namespace: mount-s3
   # If creating the namespace yourself, review the namespace definition in this Helm chart to follow the best practices.
   # For example, this chart enforces that pods in the namespace are bound by the 'restricted' pod security standard.
   # This allows us to restrict the pods that the driver's node daemon has privileges to create.
   createNamespace: true
-  priorityClassName: mount-s3-critical
-  preemptingPriorityClassName: mount-s3-preempting-critical
-  headroomPriorityClassName: mount-s3-headroom
-  podLabels: {}
 
 nameOverride: ""
 fullnameOverride: ""
@@ -164,13 +160,6 @@ supportLegacySystemDMounts: true
 # after upgrading to V3 (daemonset mounter). This ensures V2 Mountpoint Pods
 # receive refreshed credentials during the transition period.
 supportLegacyPodMounts: true
-
-experimental:
-  # Enables support for `s3.csi.aws.com/reserve-headroom-for-mppod` scheduling gate on the Workload Pods.
-  # See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/HEADROOM_FOR_MPPOD.md for more details.
-  reserveHeadroomForMountpointPods: false
-  headroomPodImage: public.ecr.aws/eks-distro/kubernetes/pause:3.10
-  headroomPodLabels: {}
 
 # The default mounter DaemonSet, s3-csi-mounter, which runs every Mountpoint process on the nodes the
 # default CSI node (node above) runs on.

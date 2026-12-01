@@ -10,7 +10,6 @@ set -euo pipefail
 #   - CSI driver images (multi-arch, amd64, arm64)
 #   - Node driver registrar sidecar
 #   - Liveness probe sidecar
-#   - Headroom pod image (pause container)
 #
 # Usage:
 #   ./verify-helm-images.sh                # Full verification (incl. EKS-addon private ECR repo; needs AWS creds)
@@ -128,12 +127,6 @@ if [[ ${PUBLIC_ONLY} -eq 0 ]]; then
   echo "== Verifying EKS Addon images =="
   verify_sidecar_images_in_chart "helm template $CHART_DIR --set isEKSAddon=true --set sidecars.livenessProbe.image.containerRegistry=$EKS_REGISTRY --set sidecars.nodeDriverRegistrar.image.containerRegistry=$EKS_REGISTRY"
 fi
-
-# Verify headroom pod image (used when experimental.reserveHeadroomForMountpointPods is enabled)
-HEADROOM_IMAGE=$(yq eval '.experimental.headroomPodImage' "${VALUES_FILE}")
-
-echo "=== Headroom Pod Image (Pause Container) ==="
-verify_public_ecr_image "${HEADROOM_IMAGE}"
 
 # Summary
 echo "========================================"
