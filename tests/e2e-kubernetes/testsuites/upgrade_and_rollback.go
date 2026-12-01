@@ -22,6 +22,9 @@ import (
 	"helm.sh/helm/v3/pkg/cli"
 	"helm.sh/helm/v3/pkg/repo"
 	v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/errors"
 	yamlutil "k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/kubernetes/test/e2e/framework"
@@ -30,6 +33,9 @@ import (
 	storageframework "k8s.io/kubernetes/test/e2e/storage/framework"
 	admissionapi "k8s.io/pod-security-admission/api"
 	"sigs.k8s.io/yaml"
+
+	crdv2 "github.com/awslabs/mountpoint-s3-csi-driver/pkg/api/v2"
+	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/podmounter/mppod"
 )
 
 // Upgrade/Rollback Test Coverage Summary
@@ -84,6 +90,23 @@ var helmChartContainerTag = os.Getenv("TAG")
 // rollback and must be terminated before it. Defaults to false (same-major upgrade), where
 // Set D is kept through the rollback and monitored to verify existing workloads survive.
 var isMajorVersionUpgrade = os.Getenv("MOUNTPOINT_CSI_DRIVER_IS_MAJOR_VERSION_UPGRADE") == "true"
+
+// isV2ToV3Migration marks an upgrade from V2 (a Mountpoint Pod per volume) to V3 (the mounter DaemonSet). On top of the
+// usual checks, the test then creates two workloads that are stuck on V2 when the driver is upgraded, and checks that
+// V3 recovers both and cleans up after them:
+//   - one whose V2 Mountpoint Pod can't be scheduled, so it's Pending at the upgrade, and
+//   - one carrying V2's headroom scheduling gate, which the V2 controller leaves in place with headroom off.
+//
+// It implies a major-version upgrade, since V2 can't serve V3 mounts after a rollback.
+var isV2ToV3Migration = os.Getenv("MOUNTPOINT_CSI_IS_V2_TO_V3_MIGRATION") == "true"
+
+// v2UnschedulableMemoryRequest is a V2 Mountpoint Pod memory request no test node can fit, so the Pod stays Pending.
+// V3 ignores the volume attribute that sets it.
+const v2UnschedulableMemoryRequest = "1Ti"
+
+// migrationCleanupTimeout bounds the wait for the V3 controller to delete a V2 Mountpoint Pod left Pending: one drain
+// sweep drops it from its MountpointS3PodAttachment, and the next one deletes it, each sweep 2 minutes apart.
+const migrationCleanupTimeout = 10 * time.Minute
 
 // tokenExpirationPostRenderer patches CSIDriver and ServiceAccount to use shorter token expiration for tests
 type tokenExpirationPostRenderer struct {
@@ -311,6 +334,95 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		}
 	}
 
+	// createPodWithoutWaitingForRunning creates a Pod using a new volume, and returns without waiting for it to run.
+	createPodWithoutWaitingForRunning := func(ctx context.Context, serviceAccount string, schedulingGates []string) *v1.Pod {
+		vol := createVolumeResourceWithMountOptions(ctx, l.config, pattern, []string{"debug", "debug-crt", "allow-delete"})
+		deferCleanup(vol.CleanupResource)
+		pod := e2epod.MakePod(f.Namespace.Name, nil, []*v1.PersistentVolumeClaim{vol.Pvc}, admissionapi.LevelBaseline, "")
+		pod.Spec.ServiceAccountName = serviceAccount
+		for _, gate := range schedulingGates {
+			pod.Spec.SchedulingGates = append(pod.Spec.SchedulingGates, v1.PodSchedulingGate{Name: gate})
+		}
+		pod, err := createPodWithoutWaiting(ctx, f.ClientSet, f.Namespace.Name, pod)
+		framework.ExpectNoError(err)
+		deferCleanup(func(ctx context.Context) error { return e2epod.DeletePodWithWait(ctx, f.ClientSet, pod) })
+		return pod
+	}
+
+	// migrationWorkloads are the workloads stuck on V2 when the driver is upgraded to V3.
+	type migrationWorkloads struct {
+		// pendingMountpointPod's V2 Mountpoint Pod can't be scheduled, so its volume never mounts on V2.
+		pendingMountpointPod *v1.Pod
+		v2MountpointPodName  string
+		// gated carries V2's headroom scheduling gate, so it's never scheduled on V2.
+		gated *v1.Pod
+	}
+
+	// createMigrationWorkloads creates the workloads stuck on V2, and checks that they are stuck.
+	createMigrationWorkloads := func(ctx context.Context, sa *v1.ServiceAccount) migrationWorkloads {
+		By("Creating a workload whose V2 Mountpoint Pod stays Pending")
+		pendingCtx := contextWithVolumeAttributes(ctx, map[string]string{
+			"authenticationSource":                       "pod",
+			"mountpointContainerResourcesRequestsMemory": v2UnschedulableMemoryRequest,
+		})
+		w := migrationWorkloads{pendingMountpointPod: createPodWithoutWaitingForRunning(pendingCtx, sa.Name, nil)}
+		w.v2MountpointPodName = waitForV2MountpointPodPending(ctx, f, w.pendingMountpointPod)
+
+		By("Creating a workload carrying V2's headroom scheduling gate")
+		w.gated = createPodWithoutWaitingForRunning(enablePLI(ctx), sa.Name, []string{mppod.SchedulingGateReserveHeadroomForMountpointPod})
+		// With headroom off, the V2 controller leaves the gate in place.
+		gomega.Consistently(ctx, func(ctx context.Context) (string, error) {
+			pod, err := f.ClientSet.CoreV1().Pods(f.Namespace.Name).Get(ctx, w.gated.Name, metav1.GetOptions{})
+			if err != nil {
+				return "", err
+			}
+			return pod.Spec.NodeName, nil
+		}).WithTimeout(30*time.Second).WithPolling(5*time.Second).Should(gomega.BeEmpty(), "expected the gated workload to stay unscheduled on V2")
+		return w
+	}
+
+	// verifyMigrationWorkloadsRecover checks that V3 starts both workloads stuck on V2, and returns them.
+	verifyMigrationWorkloadsRecover := func(ctx context.Context, w migrationWorkloads) []*v1.Pod {
+		By("Checking that V3 removed V2's headroom scheduling gate")
+		gomega.Eventually(ctx, func(ctx context.Context) ([]v1.PodSchedulingGate, error) {
+			pod, err := f.ClientSet.CoreV1().Pods(f.Namespace.Name).Get(ctx, w.gated.Name, metav1.GetOptions{})
+			if err != nil {
+				return nil, err
+			}
+			return pod.Spec.SchedulingGates, nil
+		}).WithTimeout(2*time.Minute).WithPolling(5*time.Second).Should(gomega.BeEmpty(), "expected V3 to remove V2's headroom scheduling gate")
+
+		By("Checking that both workloads stuck on V2 run on V3")
+		var pods []*v1.Pod
+		for _, pod := range []*v1.Pod{w.pendingMountpointPod, w.gated} {
+			framework.ExpectNoError(e2epod.WaitForPodNameRunningInNamespace(ctx, f.ClientSet, pod.Name, f.Namespace.Name))
+			running, err := f.ClientSet.CoreV1().Pods(f.Namespace.Name).Get(ctx, pod.Name, metav1.GetOptions{})
+			framework.ExpectNoError(err)
+			pods = append(pods, running)
+		}
+
+		// The V2 Mountpoint Pod is still Pending, so the volume that just mounted is a V3 mount.
+		mpPod, err := f.ClientSet.CoreV1().Pods(mountpointNamespace).Get(ctx, w.v2MountpointPodName, metav1.GetOptions{})
+		framework.ExpectNoError(err, "getting the V2 Mountpoint Pod while its workload runs")
+		gomega.Expect(mpPod.Status.Phase).To(gomega.Equal(v1.PodPending), "expected the V2 Mountpoint Pod to stay Pending, so the workload's volume is a V3 mount")
+		return pods
+	}
+
+	// verifyPendingMountpointPodCleanedUp deletes the workload whose V2 Mountpoint Pod stayed Pending, and checks that
+	// V3 deletes that Mountpoint Pod.
+	verifyPendingMountpointPodCleanedUp := func(ctx context.Context, w migrationWorkloads) {
+		By("Deleting the workload whose V2 Mountpoint Pod stayed Pending, and waiting for V3 to delete that Pod")
+		framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, w.pendingMountpointPod))
+		gomega.Eventually(ctx, func(ctx context.Context) (bool, error) {
+			_, err := f.ClientSet.CoreV1().Pods(mountpointNamespace).Get(ctx, w.v2MountpointPodName, metav1.GetOptions{})
+			if apierrors.IsNotFound(err) {
+				return true, nil
+			}
+			return false, err
+		}).WithTimeout(migrationCleanupTimeout).WithPolling(15*time.Second).Should(gomega.BeTrue(),
+			"expected V3 to delete the V2 Mountpoint Pod left Pending once its workload was gone")
+	}
+
 	// runUpgradeTest performs the complete upgrade test workflow
 	runUpgradeTest := func(ctx context.Context, fromVersion, toVersion string, useSourceBuild bool) {
 		settings, cfg := setupTestEnvironment(ctx)
@@ -353,6 +465,11 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		testFile, testWriteSize = writeAndVerifyTestFile(ctx, fullAccessPodsSetB, seed)
 		verifyReadOnlyAccess(ctx, readOnlyAccessPodsSetB, testFile, testWriteSize, seed)
 
+		var migration migrationWorkloads
+		if isV2ToV3Migration {
+			migration = createMigrationWorkloads(ctx, pliFullAccessSA)
+		}
+
 		// Upgrade to the new version with token expiration patching
 		if useSourceBuild {
 			chartPath = packageHelmChartFromSource(toVersion)
@@ -376,9 +493,16 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		testFile, testWriteSize = writeAndVerifyTestFile(ctx, fullAccessPodsSetD, seed)
 		verifyReadOnlyAccess(ctx, readOnlyAccessPodsSetD, testFile, testWriteSize, seed)
 
+		var migrationPods []*v1.Pod
+		if isV2ToV3Migration {
+			migrationPods = verifyMigrationWorkloadsRecover(ctx, migration)
+			framework.Logf("Testing the workloads that were stuck on V2...")
+			testFile, testWriteSize = writeAndVerifyTestFile(ctx, migrationPods, seed)
+		}
+
 		// Ensure the workloads are still healthy
-		framework.Logf("Monitoring all 12 workloads (Set A + B + C + D) for %d minutes...", UPGRADE_TEST_DURATION_IN_MINUTES)
-		allFullAccessAfterUpgrade := slices.Concat(fullAccessPodsSetA, fullAccessPodsSetB, fullAccessPodsSetC, fullAccessPodsSetD)
+		framework.Logf("Monitoring all 12 workloads (Set A + B + C + D), and the %d that were stuck on V2, for %d minutes...", len(migrationPods), UPGRADE_TEST_DURATION_IN_MINUTES)
+		allFullAccessAfterUpgrade := slices.Concat(fullAccessPodsSetA, fullAccessPodsSetB, fullAccessPodsSetC, fullAccessPodsSetD, migrationPods)
 		allReadOnlyAfterUpgrade := slices.Concat(readOnlyAccessPodsSetA, readOnlyAccessPodsSetB, readOnlyAccessPodsSetC, readOnlyAccessPodsSetD)
 
 		monitorWorkloadsForDuration(ctx, allFullAccessAfterUpgrade, allReadOnlyAfterUpgrade, testFile, testWriteSize, seed, UPGRADE_TEST_DURATION_IN_MINUTES*time.Minute, "upgrade", verifyWorkloadHealth)
@@ -389,6 +513,12 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 			e2epod.DeletePodWithWait(ctx, f.ClientSet, pod)
 		}
 		framework.Logf("Set B and Set C terminated successfully.")
+
+		if isV2ToV3Migration {
+			verifyPendingMountpointPodCleanedUp(ctx, migration)
+			// V2 can't serve V3 mounts, so the gated workload, which only ran on V3, can't survive the rollback either.
+			framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, migration.gated))
+		}
 		// Set D was created on the new version. On a MAJOR version upgrade, rolling the driver
 		// back to the previous major version cannot serve mounts created by the new major
 		// version, so Set D must be terminated before rollback.
@@ -485,6 +615,9 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 				Fail("Please set the previous and new versions to test using `MOUNTPOINT_CSI_DRIVER_PREVIOUS_VERSION` and `MOUNTPOINT_CSI_DRIVER_NEW_VERSION` environment variables")
 			}
 
+			if isV2ToV3Migration && !isMajorVersionUpgrade {
+				Fail("A V2 -> V3 migration (`MOUNTPOINT_CSI_IS_V2_TO_V3_MIGRATION`) crosses a major version, so also set `MOUNTPOINT_CSI_DRIVER_IS_MAJOR_VERSION_UPGRADE=true`")
+			}
 			_, _ = setupTestEnvironment(ctx)
 			framework.Logf("Testing upgrade from %q to %q...", helmChartPreviousVersion, helmChartNewVersion)
 
@@ -781,4 +914,52 @@ func waitForCSIDriverDaemonSetRollout(ctx context.Context, f *framework.Framewor
 	}
 	framework.Logf("%q is ready", csiDriverDaemonSetName)
 	return nil
+}
+
+// waitForV2MountpointPodPending waits until the V2 controller has created a Mountpoint Pod for the workload's volume
+// and the scheduler has found no node for it, and returns the Mountpoint Pod's name.
+func waitForV2MountpointPodPending(ctx context.Context, f *framework.Framework, workload *v1.Pod) string {
+	var mpPodName string
+	gomega.Eventually(ctx, func(ctx context.Context) error {
+		name, err := v2MountpointPodForWorkload(ctx, f, workload)
+		if err != nil {
+			return err
+		}
+		pod, err := f.ClientSet.CoreV1().Pods(mountpointNamespace).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		for _, cond := range pod.Status.Conditions {
+			if cond.Type == v1.PodScheduled && cond.Status == v1.ConditionFalse && cond.Reason == v1.PodReasonUnschedulable {
+				mpPodName = name
+				return nil
+			}
+		}
+		return fmt.Errorf("V2 Mountpoint Pod %q isn't unschedulable yet (phase %s)", name, pod.Status.Phase)
+	}).WithTimeout(3 * time.Minute).WithPolling(5 * time.Second).Should(gomega.Succeed())
+	framework.Logf("V2 Mountpoint Pod %q for workload %q is Pending: no node fits it", mpPodName, workload.Name)
+	return mpPodName
+}
+
+// v2MountpointPodForWorkload returns the name of the V2 Mountpoint Pod that a MountpointS3PodAttachment assigns to the
+// workload.
+func v2MountpointPodForWorkload(ctx context.Context, f *framework.Framework, workload *v1.Pod) (string, error) {
+	list, err := f.DynamicClient.Resource(s3paGVR).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return "", err
+	}
+	for i := range list.Items {
+		var s3pa crdv2.MountpointS3PodAttachment
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(list.Items[i].Object, &s3pa); err != nil {
+			return "", err
+		}
+		for mpPodName, attachments := range s3pa.Spec.MountpointS3PodAttachments {
+			for _, attachment := range attachments {
+				if attachment.WorkloadPodUID == string(workload.UID) {
+					return mpPodName, nil
+				}
+			}
+		}
+	}
+	return "", fmt.Errorf("no MountpointS3PodAttachment references workload %q yet", workload.Name)
 }
