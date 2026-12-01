@@ -6,6 +6,11 @@ on:
         required: false
         type: boolean
         default: false
+      single_cluster:
+        description: "If true, the matrix is one cell: x86, AmazonLinux2023 and the newest Kubernetes version"
+        required: false
+        type: boolean
+        default: false
     outputs:
       matrix:
         description: "Matrix"
@@ -29,10 +34,14 @@ jobs:
         id: parse_yaml
         env:
           REGULAR_TESTS_ONLY: ${{ inputs.regular_tests_only }}
+          SINGLE_CLUSTER: ${{ inputs.single_cluster }}
         run: |
             MATRIX=$(yq -P -o=json '.matrix' '.github/matrix.yaml')
             if [[ "${REGULAR_TESTS_ONLY}" == "true" ]]; then
               MATRIX=$(echo "${MATRIX}" | jq '.include |= map(select(has("tests") | not))')
+            fi
+            if [[ "${SINGLE_CLUSTER}" == "true" ]]; then
+              MATRIX=$(echo "${MATRIX}" | jq '{include: [{"cluster-type": .["cluster-type"][0], "cluster-profile": .["cluster-profile"][0], "arch": "x86", "family": "AmazonLinux2023", "kubernetes-version": (.["kubernetes-version"] | last)}]}')
             fi
             echo "matrix=$(echo "${MATRIX}" | jq -c)" >> $GITHUB_OUTPUT
             # Only delete-cluster.yaml uses this: each `retired` entry becomes an extra job alongside matrix combinations
