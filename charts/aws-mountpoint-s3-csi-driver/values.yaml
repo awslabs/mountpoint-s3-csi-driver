@@ -81,7 +81,7 @@ sidecars:
   nodeDriverRegistrar:
     image:
       repository: public.ecr.aws/csi-components/csi-node-driver-registrar
-      tag: v2.18.0-eksbuild.4
+      tag: v2.18.0-eksbuild.6
       pullPolicy: IfNotPresent
     env:
       - name: KUBE_NODE_NAME
@@ -97,7 +97,7 @@ sidecars:
   livenessProbe:
     image:
       repository: public.ecr.aws/csi-components/livenessprobe
-      tag: v2.20.0-eksbuild.4
+      tag: v2.20.0-eksbuild.6
       pullPolicy: IfNotPresent
     volumeMounts:
       - mountPath: /csi
@@ -120,17 +120,13 @@ controller:
   replicaCount: 1
 
 mountpointPod:
-  # NOTE: `namespace` is still required in daemonset (V3) mode — the drain-only controller uses it to
-  # identify leftover V2 Mountpoint/Headroom Pods to clean up.
+  # NOTE: `namespace` is still required: the CSI node and the controller use it to find the V2 Mountpoint Pods left
+  # from before an upgrade.
   namespace: mount-s3
   # If creating the namespace yourself, review the namespace definition in this Helm chart to follow the best practices.
   # For example, this chart enforces that pods in the namespace are bound by the 'restricted' pod security standard.
   # This allows us to restrict the pods that the driver's node daemon has privileges to create.
   createNamespace: true
-  priorityClassName: mount-s3-critical
-  preemptingPriorityClassName: mount-s3-preempting-critical
-  headroomPriorityClassName: mount-s3-headroom
-  podLabels: {}
 
 nameOverride: ""
 fullnameOverride: ""
@@ -139,6 +135,7 @@ customLabels: {}
 # Annotations for every driver pod. A pod's own podAnnotations (node, mounter, controller) win on the same key.
 podAnnotations: {}
 
+# Image pull secrets for every driver Pod: the CSI node, mounter and controller Pods.
 imagePullSecrets: []
 
 awsAccessSecret:
@@ -164,22 +161,8 @@ supportLegacySystemDMounts: true
 # receive refreshed credentials during the transition period.
 supportLegacyPodMounts: true
 
-experimental:
-  # Enables support for `s3.csi.aws.com/reserve-headroom-for-mppod` scheduling gate on the Workload Pods.
-  # See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/HEADROOM_FOR_MPPOD.md for more details.
-  reserveHeadroomForMountpointPods: false
-  headroomPodImage: public.ecr.aws/eks-distro/kubernetes/pause:3.10
-  headroomPodLabels: {}
-  # WARNING: daemonset mode implementation is not complete - it is only exposed to allow testing.
-  # In-place updates with daemonset mode may not be supported.
-  # Mounter mode: "pod" (V2 default) or "daemonset" (experimental two-daemonset architecture).
-  # In daemonset mode, one mounter daemonset pod handles all mountpoint processes instead of 
-  # one mountpoint pod per workload in pod mode.
-  mounterMode: "daemonset"
-
-# WARNING: daemonset mode implementation is not complete - it is only exposed to allow testing.
 # The default mounter DaemonSet, s3-csi-mounter, which runs every Mountpoint process on the nodes the
-# default CSI node (node above) runs on. Only used when experimental.mounterMode is "daemonset".
+# default CSI node (node above) runs on.
 mounter:
   # Maximum number of distinct S3 volumes (Mountpoint processes) per node.
   # Advertised to the Kubernetes scheduler via MaxVolumesPerNode.
@@ -254,57 +237,19 @@ mounter:
   podAnnotations: {}
   # The mounter runs on the same nodes as the CSI node: it uses node.nodeSelector, node.affinity and the
   # node tolerations (node.tolerateAllTaints, node.defaultTolerations, node.tolerations).
-  imagePullSecrets: []
 
 
-# Mixed fleet: node and mounter above render the default pair of CSI node and mounter DaemonSets,
-# s3-csi-node and s3-csi-mounter. Each entry renders its own pair, s3-csi-node-<name> and
-# s3-csi-mounter-<name>, copied from node and mounter above, with the entry's values overriding the copy.
-# An entry's mounter.cache replaces the copied cache whole, and cache: null gives the entry no cache.
-# helm upgrade --reuse-values drops that null on Helm 3.20.0 and older, so the entry copies the cache again.
+# Mixed fleet: node and mounter above render the default pair of CSI node and mounter DaemonSets, and each
+# entry adds its own pair, s3-csi-node-<name> and s3-csi-mounter-<name>, copied from node and mounter,
+# with the entry's values overriding the copy. Placement isn't copied, so each entry must set
+# node.nodeSelector or node.affinity. No node may match more than one pair, so also narrow
+# node.nodeSelector or node.affinity above to keep the default pair off the entries' nodes.
 #
-# Placement isn't copied: each entry must set node.nodeSelector, node.affinity or both, and no two
-# pairs may run on the same node, so narrow the default pair's placement to keep it off the
-# entries' nodes. Set node.nodeSelector, as in the example below, or add an expression such as
-# { key: karpenter.sh/nodepool, operator: In, values: [general] } to each node.affinity term.
-# Only used when experimental.mounterMode is "daemonset".
+# WARNING: Removing or renaming an entry, changing a pair's placement, or changing a node's labels deletes
+# the mounter on the nodes a pair stops matching, even with OnDelete, and breaks every S3 mount there.
+# Cordon and drain those nodes first.
 #
-# WARNING: The driver does not support more than one CSI node and mounter on a node. Make sure no node
-# matches more than one pair, including the default pair; otherwise new mounts on that node can fail.
-# To recover, see https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/TROUBLESHOOTING.md#my-node-runs-more-than-one-s3-csi-node-pod
-#
-# When a pair stops matching a node, its mounter there is deleted, even with OnDelete, and every S3 mount
-# it serves breaks. That happens when you remove or rename an entry, change a pair's placement (such as
-# narrowing the default pair's), or change a node's labels. Drain those nodes first, then make the
-# change, then uncordon them. When fixing an overlap, a node that keeps the pair serving its mounts
-# doesn't need draining. See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/TROUBLESHOOTING.md#my-node-runs-more-than-one-s3-csi-node-pod
-#
-# For example, three pairs, one per Karpenter NodePool: the default pair on general nodes (with
-# node.nodeSelector set to { karpenter.sh/nodepool: general }), bigmem on bigmem nodes and gpu on gpu nodes:
-# additionalDaemonSets:
-#   bigmem:
-#     node:
-#       nodeSelector:
-#         karpenter.sh/nodepool: bigmem
-#     mounter:
-#       maxVolumesPerNode: 32
-#       resources:
-#         requests:
-#           memory: "32Gi"
-#           cpu: "2"
-#   gpu:
-#     node:
-#       affinity:
-#         nodeAffinity:
-#           requiredDuringSchedulingIgnoredDuringExecution:
-#             nodeSelectorTerms:
-#               - matchExpressions:
-#                   - key: karpenter.sh/nodepool
-#                     operator: In
-#                     values: ["gpu"]
-#     mounter:
-#       maxVolumesPerNode: 8
-#       resources:
-#         requests:
-#           memory: "8Gi"
+# See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/MIXED_FLEET_CONFIG.md for how to
+# set up and change entries, with an example.
+# TODO: also link the V3 upgrade docs here once they exist.
 additionalDaemonSets: {}

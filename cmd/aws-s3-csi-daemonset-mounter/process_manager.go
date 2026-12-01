@@ -21,6 +21,7 @@ import (
 
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/mountpoint"
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/mountpoint/mountoptions"
+	utillog "github.com/awslabs/mountpoint-s3-csi-driver/pkg/util/log"
 )
 
 const errorFilePerm = fs.FileMode(0600)
@@ -523,32 +524,21 @@ type prefixWriter struct {
 	prefix string
 }
 
-// prefixWriteMu serializes the prefixWriters of all mounts: they share this container's stdout and
-// stderr, and a line must never be split between two mounts' tokens.
-var prefixWriteMu sync.Mutex
-
 func newPrefixWriter(w io.Writer, mountId string) *prefixWriter {
 	return &prefixWriter{w: w, prefix: fmt.Sprintf("[%s] ", mountId)}
 }
 
-// Write prefixes every line of p and writes them with a single Write, so concurrent Mountpoints and klog
-// (whose lines are single writes too) do not interleave within a line. A line that reaches it across two
-// Writes (a partial pipe read) is still prefixed as two lines.
 func (pw *prefixWriter) Write(p []byte) (int, error) {
-	var out bytes.Buffer
 	lines := bytes.Split(p, []byte("\n"))
 	for i, line := range lines {
 		if len(line) == 0 && i == len(lines)-1 {
 			break
 		}
-		out.WriteString(pw.prefix)
-		out.Write(line)
-		out.WriteByte('\n')
-	}
-	prefixWriteMu.Lock()
-	defer prefixWriteMu.Unlock()
-	if _, err := pw.w.Write(out.Bytes()); err != nil {
-		return 0, err
+		// Write the tag, the line with its control characters escaped, and the newline at once, so a line from
+		// another mount writing to the same stderr cannot land inside this one.
+		if _, err := pw.w.Write([]byte(pw.prefix + utillog.EscapeControlChars(string(line)) + "\n")); err != nil {
+			return 0, err
+		}
 	}
 	return len(p), nil
 }
