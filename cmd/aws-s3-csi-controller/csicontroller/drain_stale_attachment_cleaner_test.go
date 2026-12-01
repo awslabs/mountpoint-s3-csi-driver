@@ -9,7 +9,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -17,6 +20,12 @@ import (
 	crdv2 "github.com/awslabs/mountpoint-s3-csi-driver/pkg/api/v2"
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/podmounter/mppod"
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/util/testutil/assert"
+)
+
+const (
+	mountpointNamespace = "mount-s3"
+
+	testNode = "test-node"
 )
 
 // newDrainCleaner builds a DrainStaleAttachmentCleaner backed by a fake client seeded with objs.
@@ -170,6 +179,127 @@ func TestDrainStaleAttachmentCleaner(t *testing.T) {
 
 			assert.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: mountpointNamespace, Name: hrPod.Name}, &corev1.Pod{}))
 		})
+
+		for _, testCase := range []struct {
+			name  string
+			setup func() ([]client.Object, []client.Object)
+		}{
+			{
+				name: "should not delete Headroom Pod when Workload Pod is scheduled but pending",
+				setup: func() ([]client.Object, []client.Object) {
+					workloadPod := newWorkloadPod()
+					workloadPod.Spec.NodeName = testNode
+					workloadPod.Status.Phase = corev1.PodPending
+					hrPod := newHeadroomPod(string(workloadPod.GetUID()))
+					return []client.Object{workloadPod, hrPod}, []client.Object{}
+				},
+			},
+			{
+				name: "should delete Headroom Pod when Workload Pod is scheduled and running",
+				setup: func() ([]client.Object, []client.Object) {
+					workloadPod := newWorkloadPod()
+					workloadPod.Spec.NodeName = testNode
+					workloadPod.Status.Phase = corev1.PodRunning
+					hrPod := newHeadroomPod(string(workloadPod.GetUID()))
+					return []client.Object{workloadPod, hrPod}, []client.Object{hrPod}
+				},
+			},
+			{
+				name: "should delete Headroom Pod when Workload Pod is scheduled and succeeded",
+				setup: func() ([]client.Object, []client.Object) {
+					workloadPod := newWorkloadPod()
+					workloadPod.Spec.NodeName = testNode
+					workloadPod.Status.Phase = corev1.PodSucceeded
+					hrPod := newHeadroomPod(string(workloadPod.GetUID()))
+					return []client.Object{workloadPod, hrPod}, []client.Object{hrPod}
+				},
+			},
+			{
+				name: "should delete Headroom Pod when Workload Pod is scheduled and failed",
+				setup: func() ([]client.Object, []client.Object) {
+					workloadPod := newWorkloadPod()
+					workloadPod.Spec.NodeName = testNode
+					workloadPod.Status.Phase = corev1.PodFailed
+					hrPod := newHeadroomPod(string(workloadPod.GetUID()))
+					return []client.Object{workloadPod, hrPod}, []client.Object{hrPod}
+				},
+			},
+			{
+				name: "should delete Headroom Pod when Workload Pod is terminating",
+				setup: func() ([]client.Object, []client.Object) {
+					workloadPod := newWorkloadPod()
+					workloadPod.DeletionTimestamp = new(metav1.Now())
+					workloadPod.Finalizers = []string{"dummy-finalizer"}
+					hrPod := newHeadroomPod(string(workloadPod.GetUID()))
+					return []client.Object{workloadPod, hrPod}, []client.Object{hrPod}
+				},
+			},
+			{
+				name: "should handle mixed scenarios correctly",
+				setup: func() ([]client.Object, []client.Object) {
+					// Active Workload Pod (unscheduled) - Headroom Pod should stay
+					activeWorkload := newWorkloadPod()
+					activeHrPod := newHeadroomPod(string(activeWorkload.GetUID()))
+
+					// Running Workload Pod - Headroom Pod should be deleted
+					runningWorkload := newWorkloadPod()
+					runningWorkload.Spec.NodeName = testNode
+					runningWorkload.Status.Phase = corev1.PodRunning
+					runningHrPod := newHeadroomPod(string(runningWorkload.GetUID()))
+
+					// Orphaned Headroom Pod - should be deleted
+					orphanedHrPod := newHeadroomPod(uuid.New().String())
+
+					return []client.Object{
+						activeWorkload, activeHrPod,
+						runningWorkload, runningHrPod,
+						orphanedHrPod,
+					}, []client.Object{runningHrPod, orphanedHrPod}
+				},
+			},
+			{
+				name: "should handle multiple Headroom Pods for the same Workload Pod",
+				setup: func() ([]client.Object, []client.Object) {
+					workloadPod := newWorkloadPod()
+					workloadPod.Spec.NodeName = testNode
+					workloadPod.Status.Phase = corev1.PodRunning
+
+					hrPod1 := newHeadroomPod(string(workloadPod.GetUID()))
+					hrPod2 := newHeadroomPod(string(workloadPod.GetUID()))
+
+					return []client.Object{workloadPod, hrPod1, hrPod2}, []client.Object{hrPod1, hrPod2}
+				},
+			},
+			{
+				name: "should ignore Headroom-named Pods in different namespaces",
+				setup: func() ([]client.Object, []client.Object) {
+					orphanedUID := uuid.New().String()
+
+					// Headroom Pod in correct namespace - should be deleted
+					hrPodCorrectNs := newHeadroomPod(orphanedUID)
+
+					// Headroom-named Pod in different namespace - should be ignored
+					hrPodDiffNs := newHeadroomPod(orphanedUID)
+					hrPodDiffNs.Namespace = "some-other-namespace"
+
+					return []client.Object{hrPodCorrectNs, hrPodDiffNs}, []client.Object{hrPodCorrectNs}
+				},
+			},
+			{
+				name: "should handle empty cluster gracefully",
+				setup: func() ([]client.Object, []client.Object) {
+					return nil, nil
+				},
+			},
+		} {
+			t.Run(testCase.name, func(t *testing.T) {
+				allPods, shouldBeDeleted := testCase.setup()
+				c, cleaner := newDrainCleaner(t, allPods...)
+				assert.NoError(t, cleaner.RunCleanup(ctx))
+
+				verifyHeadroomPodDeletions(t, c, shouldBeDeleted)
+			})
+		}
 	})
 }
 
@@ -210,4 +340,43 @@ func assertS3PADeleted(t *testing.T, c client.Client, name string) {
 	} else if !apierrors.IsNotFound(err) {
 		t.Errorf("unexpected error checking S3PodAttachment %q: %v", name, err)
 	}
+}
+
+func verifyHeadroomPodDeletions(t *testing.T, c client.Client, expectedDeleted []client.Object) {
+	for _, obj := range expectedDeleted {
+		err := c.Get(t.Context(), client.ObjectKeyFromObject(obj), &corev1.Pod{})
+		if err == nil {
+			t.Errorf("Expected Headroom Pod %q to be deleted, but it still exists", obj.GetName())
+		} else if !apierrors.IsNotFound(err) {
+			t.Errorf("Unexpected error checking Headroom Pod %q: %v", obj.GetName(), err)
+		}
+	}
+}
+
+func newWorkloadPod() *corev1.Pod {
+	uid := uuid.New().String()
+	return &corev1.Pod{
+		Name:      "workload-" + uid[:8],
+		Namespace: "default",
+		UID:       types.UID(uid),
+	}
+}
+
+func newHeadroomPod(workloadPodUID string) *corev1.Pod {
+	uid := uuid.New().String()
+	return &corev1.Pod{
+		Name:      "hr-pod-" + uid[:8],
+		Namespace: mountpointNamespace,
+		Labels: map[string]string{
+			mppod.LabelHeadroomForPod: workloadPodUID,
+		},
+		UID: types.UID(uid),
+	}
+}
+
+func testScheme() *runtime.Scheme {
+	scheme := runtime.NewScheme()
+	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
+	utilruntime.Must(crdv2.AddToScheme(scheme))
+	return scheme
 }
