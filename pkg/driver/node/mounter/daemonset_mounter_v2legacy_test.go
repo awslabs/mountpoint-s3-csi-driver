@@ -112,6 +112,10 @@ func TestIsV3TrackedTarget(t *testing.T) {
 		other.mu.Lock()
 		defer other.mu.Unlock()
 
+		// A target its volume doesn't track: a check that looks through every volume's entry can't stop before
+		// reaching pv-2's, whatever order it visits them in, so it always waits on pv-2's lock.
+		untracked := "/var/lib/kubelet/pods/wl-b/volumes/kubernetes.io~csi/pv-1/mount"
+		assert.Equals(t, false, returnsWithin(t, func() bool { return dm.isV3TrackedTarget("pv-1", untracked) }))
 		assert.Equals(t, true, returnsWithin(t, func() bool { return dm.isV3TrackedTarget("pv-1", target) }))
 	})
 }
