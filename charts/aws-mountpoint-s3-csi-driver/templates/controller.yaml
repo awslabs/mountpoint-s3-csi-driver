@@ -69,3 +69,5 @@ spec:
           env:
             - name: MOUNTPOINT_NAMESPACE
               value: {{ .Values.mountpointPod.namespace }}
+            - name: SUPPORT_LEGACY_POD_MOUNTS
+              value: "{{ .Values.supportLegacyPodMounts }}"
