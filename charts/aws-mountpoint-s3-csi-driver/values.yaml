@@ -166,7 +166,7 @@ experimental:
   # V3 has no Headroom Pods. If you used V2's "Reserving headroom for Mountpoint Pods" feature, keep this true while
   # your Pod specs still carry its s3.csi.aws.com/reserve-headroom-for-mppod scheduling gate: the controller then
   # removes the gate, so those Pods don't stay SchedulingGated, and it gets cluster-wide patch on pods for that.
-  # See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/HEADROOM_FOR_MPPOD.md for more details.
+  # See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/TROUBLESHOOTING.md#my-pods-are-stuck-in-schedulinggated-after-upgrading-from-v2
   reserveHeadroomForMountpointPods: false
 
 # The default mounter DaemonSet, s3-csi-mounter, which runs every Mountpoint process on the nodes the

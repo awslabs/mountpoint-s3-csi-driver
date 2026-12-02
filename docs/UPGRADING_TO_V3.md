@@ -79,3 +79,99 @@ Once you no longer plan to downgrade to v2, we recommend switching each PV to `c
 v2 rejects `cache: enabled` and `cache: disabled`, so before you downgrade to v2, recreate every PV that sets either value, and its PVC, while every pod that uses them is stopped. v1 ignores both values, so on v1 such a PV mounts without a cache. To keep a PV caching, give it v2 cache attributes for v2, or the `cache <dir>` mount option for v1, which needs that directory on each node.
 
 <!-- TODO: link to the general v3 downgrade steps once they exist: stop every workload that uses an S3 volume, since the downgrade removes the mounter Pods that serve every v3 mount; downgrade the driver and wait for the s3-csi-node rollout; then start the workloads again. -->
+
+## Upgrading workloads that use v2's headroom scheduling gate
+
+### What changes
+
+v2's "Reserving headroom for Mountpoint Pods" feature had you add the `s3.csi.aws.com/reserve-headroom-for-mppod` [scheduling gate](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-scheduling-readiness/) to your workload Pods, usually in the Pod template of a Deployment, StatefulSet or Job. While a Pod has a scheduling gate, Kubernetes doesn't schedule it. The v2 controller removed the gate once it had made room for the Pod's Mountpoint Pods.
+
+v3 runs every Mountpoint process on a node in the one mounter Pod, so it needs no headroom, and by default nothing removes the gate. A Pod created with it after the upgrade stays in `SchedulingGated` and never starts. So remove the gate from your workloads before you upgrade.
+
+The commands below need `jq`.
+
+### Before you upgrade the driver
+
+#### Find the workloads that add the gate
+
+This lists every Deployment, StatefulSet, DaemonSet, ReplicaSet, Job and CronJob whose Pod template adds the gate. If it prints nothing and you don't create gated Pods any other way (see below), you can skip the rest of this section.
+
+```bash
+kubectl get deployments,statefulsets,daemonsets,replicasets,jobs,cronjobs -A -o json | jq -r '.items[]
+  | select(any((.spec.template.spec.schedulingGates // .spec.jobTemplate.spec.template.spec.schedulingGates // [])[];
+               .name == "s3.csi.aws.com/reserve-headroom-for-mppod"))
+  | "\(.kind)\t\(.metadata.namespace)/\(.metadata.name)"'
+```
+
+For example:
+
+```
+Deployment	team-a/web
+ReplicaSet	team-a/web-5dd7b6444
+StatefulSet	team-a/db
+Job	team-a/batch
+CronJob	team-a/nightly
+```
+
+Check Pods you create in other ways too, since this command can't see them: manifests you apply yourself, operators, and other controllers.
+
+Don't look for the gate on running Pods: v2 removed it from each Pod once it was scheduled, so a running Pod no longer shows it even if its template still adds it.
+
+#### Remove the gate from them
+
+Remove the gate wherever the workload is defined: in your manifests, Helm charts or Git repository. If a GitOps tool such as Argo CD or Flux applies your manifests, change them in the repository it syncs from, or it puts the gate back.
+
+To remove it from a workload in the cluster directly, for example a Deployment, StatefulSet or DaemonSet:
+
+```bash
+kubectl get deployment <name> -n <namespace> -o json \
+  | jq --arg gate "s3.csi.aws.com/reserve-headroom-for-mppod" \
+      '.spec.template.spec.schedulingGates |= map(select(.name != $gate))' \
+  | kubectl replace -f -
+```
+
+Replace `deployment` with `statefulset` or `daemonset` as needed. A Deployment then rolls out Pods without the gate. For a CronJob, the gate is one level deeper:
+
+```bash
+kubectl get cronjob <name> -n <namespace> -o json \
+  | jq --arg gate "s3.csi.aws.com/reserve-headroom-for-mppod" \
+      '.spec.jobTemplate.spec.template.spec.schedulingGates |= map(select(.name != $gate))' \
+  | kubectl replace -f -
+```
+
+Some workloads keep the gate even after this:
+
+* **Jobs.** Kubernetes doesn't allow changing a Job's Pod template, and the command above fails with `spec.template: Invalid value`. A Job that already exists, including one a CronJob created before you changed the CronJob, keeps creating Pods with the gate, for example when it retries. Let such Jobs finish before you upgrade, or recreate them without the gate.
+* **ReplicaSets of earlier Deployment revisions.** They keep the gate, so `kubectl rollout undo` to one of those revisions brings it back. ReplicaSets your Deployments own show up in the list above; you don't need to change them, as long as you don't roll back to them.
+
+If you can't remove the gate from every workload before you upgrade, set `experimental.reserveHeadroomForMountpointPods` to `true` in your Helm values or EKS add-on configuration. The v3 controller then removes the gate from any Pod that carries it. If you used the feature on v2 and upgrade with your v2 values, for example with `helm upgrade --reuse-values`, it's already set. With it on, the controller has cluster-wide `patch` permission on Pods, so turn it off once no workload adds the gate.
+
+### After you upgrade the driver
+
+#### Check for Pods stuck on the gate
+
+```bash
+kubectl get pods -A -o json | jq -r '.items[]
+  | select(any(.spec.schedulingGates[]?; .name == "s3.csi.aws.com/reserve-headroom-for-mppod"))
+  | "\(.metadata.namespace)/\(.metadata.name)"'
+```
+
+This prints nothing if no Pod is stuck.
+
+#### Free them
+
+This removes the gate from every Pod that carries it, and leaves a Pod's other scheduling gates alone. The Pods are then scheduled as usual.
+
+```bash
+kubectl get pods -A -o json | jq -r --arg gate "s3.csi.aws.com/reserve-headroom-for-mppod" '.items[]
+  | . as $pod | ($pod.spec.schedulingGates // []) | to_entries[] | select(.value.name == $gate)
+  | "\($pod.metadata.namespace) \($pod.metadata.name) \(.key)"' \
+| while read -r ns name index; do
+    kubectl patch pod "$name" -n "$ns" --type=json \
+      -p "[{\"op\":\"remove\",\"path\":\"/spec/schedulingGates/$index\"}]"
+  done
+```
+
+Do this even for workloads whose template you have already fixed: a StatefulSet doesn't replace a Pod that never started, so its stuck Pod stays gated until you free it or delete it. For a Deployment's Pod, deleting the Pod also works, since the Deployment recreates it from the fixed template.
+
+Then make sure the workloads don't add the gate any more, as described in [Before you upgrade the driver](#before-you-upgrade-the-driver-1), or new Pods get stuck again. Once none does, set `experimental.reserveHeadroomForMountpointPods` back to `false` if you turned it on.
