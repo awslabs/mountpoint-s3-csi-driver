@@ -79,6 +79,7 @@ func TestNodePublishVolume(t *testing.T) {
 					gomock.Any(),
 					gomock.Eq(""),
 					gomock.Eq(envprovider.Environment{}),
+					gomock.Eq(false),
 				)
 				_, err := nodeTestEnv.server.NodePublishVolume(ctx, req)
 				if err != nil {
@@ -118,6 +119,7 @@ func TestNodePublishVolume(t *testing.T) {
 					gomock.Eq(mountpoint.ParseArgs([]string{"--read-only", "--allow-root"})),
 					gomock.Eq(""),
 					gomock.Eq(envprovider.Environment{}),
+					gomock.Eq(false),
 				)
 				_, err := nodeTestEnv.server.NodePublishVolume(ctx, req)
 				if err != nil {
@@ -157,9 +159,10 @@ func TestNodePublishVolume(t *testing.T) {
 						VolumeID:             volumeId,
 						AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
 					}),
-					gomock.Eq(mountpoint.ParseArgs([]string{"--bar", "--foo", "--read-only", "--allow-root", "--test=123"})),
+					gomock.Eq(mountpoint.ParseArgs([]string{"--bar", "--foo", "--allow-root", "--test=123"})),
 					gomock.Eq(""),
 					gomock.Eq(envprovider.Environment{}),
+					gomock.Eq(true),
 				)
 				_, err := nodeTestEnv.server.NodePublishVolume(ctx, req)
 				if err != nil {
@@ -255,9 +258,10 @@ func TestNodePublishVolume(t *testing.T) {
 						VolumeID:             volumeId,
 						AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
 					}),
-					gomock.Eq(mountpoint.ParseArgs([]string{"--read-only", "--allow-root", "--test=123"})),
+					gomock.Eq(mountpoint.ParseArgs([]string{"--allow-root", "--test=123"})),
 					gomock.Eq(""),
 					gomock.Eq(envprovider.Environment{}),
+					gomock.Eq(true),
 				).Return(nil)
 				_, err := nodeTestEnv.server.NodePublishVolume(ctx, req)
 				if err != nil {
@@ -316,6 +320,7 @@ func TestNodePublishVolume(t *testing.T) {
 					gomock.Any(),
 					gomock.Eq(""),
 					gomock.Eq(envprovider.Environment{}),
+					gomock.Eq(false),
 				)
 				_, err := nodeTestEnv.server.NodePublishVolume(ctx, req)
 				if err != nil {
@@ -354,6 +359,7 @@ func TestNodePublishVolume(t *testing.T) {
 					gomock.Any(),
 					gomock.Eq(""),
 					gomock.Eq(envprovider.Environment{}),
+					gomock.Eq(false),
 				)
 				_, err := nodeTestEnv.server.NodePublishVolume(ctx, req)
 				if err != nil {
@@ -396,6 +402,7 @@ func TestNodePublishVolume(t *testing.T) {
 					gomock.Any(),
 					gomock.Eq(""),
 					gomock.Eq(envprovider.Environment{}),
+					gomock.Eq(false),
 				)
 				_, err := nodeTestEnv.server.NodePublishVolume(ctx, req)
 				if err != nil {
@@ -435,6 +442,7 @@ func TestNodePublishVolume(t *testing.T) {
 						envprovider.EnvHTTPSProxy: "proxy:3128",
 						envprovider.EnvNoProxy:    "noproxy.com",
 					}),
+					gomock.Eq(false),
 				)
 				_, err := nodeTestEnv.server.NodePublishVolume(ctx, req)
 				if err != nil {
@@ -521,6 +529,7 @@ func TestNodePublishVolumeForPodMounter(t *testing.T) {
 					gomock.Eq(mountpoint.ParseArgs([]string{"--gid=123", "--allow-other", "--dir-mode=770", "--file-mode=660"})),
 					gomock.Eq("123"),
 					gomock.Eq(envprovider.Environment{}),
+					gomock.Eq(false),
 				).Return(nil)
 				_, err := nodeTestEnv.server.NodePublishVolume(ctx, req)
 				if err != nil {
@@ -563,6 +572,7 @@ func TestNodePublishVolumeForPodMounter(t *testing.T) {
 					gomock.Eq(mountpoint.ParseArgs([]string{"--gid=123", "--allow-other", "--dir-mode=770", "--file-mode=660"})),
 					gomock.Eq("123"),
 					gomock.Eq(envprovider.Environment{}),
+					gomock.Eq(false),
 				).Return(nil)
 				_, err := nodeTestEnv.server.NodePublishVolume(ctx, req)
 				if err != nil {
@@ -605,6 +615,7 @@ func TestNodePublishVolumeForPodMounter(t *testing.T) {
 					gomock.Eq(mountpoint.ParseArgs([]string{"--allow-root"})),
 					gomock.Eq(""),
 					gomock.Eq(envprovider.Environment{}),
+					gomock.Eq(false),
 				).Return(nil)
 				_, err := nodeTestEnv.server.NodePublishVolume(ctx, req)
 				if err != nil {
@@ -647,6 +658,7 @@ func TestNodePublishVolumeForPodMounter(t *testing.T) {
 					gomock.Eq(mountpoint.ParseArgs([]string{"--allow-other"})),
 					gomock.Eq(""),
 					gomock.Eq(envprovider.Environment{}),
+					gomock.Eq(false),
 				).Return(nil)
 				_, err := nodeTestEnv.server.NodePublishVolume(ctx, req)
 				if err != nil {
@@ -690,6 +702,7 @@ func TestNodePublishVolumeForPodMounter(t *testing.T) {
 					gomock.Eq(mountpoint.ParseArgs(mountFlags)),
 					gomock.Eq("123"),
 					gomock.Eq(envprovider.Environment{}),
+					gomock.Eq(false),
 				).Return(nil)
 				_, err := nodeTestEnv.server.NodePublishVolume(ctx, req)
 				if err != nil {
@@ -762,6 +775,7 @@ func TestNodePublishVolumeAWSMaxAttempts(t *testing.T) {
 				gomock.Eq(mountpoint.ParseArgs(append([]string{"--allow-root"}, testCase.wantArgs...))),
 				gomock.Eq(""),
 				gomock.Eq(envprovider.Environment{}),
+				gomock.Eq(false),
 			).Return(nil)
 
 			_, err := nodeTestEnv.server.NodePublishVolume(ctx, req)
@@ -945,6 +959,7 @@ func TestNodePublishVolumeMaxCacheSizeInjection(t *testing.T) {
 					gomock.Eq(mountpoint.ParseArgs(tc.expectedArgs)),
 					gomock.Eq(""),
 					gomock.Eq(envprovider.Environment{}),
+					gomock.Eq(false),
 				).Return(nil)
 			}
 
@@ -1092,7 +1107,7 @@ var _ mounter.Mounter = &dummyMounter{}
 
 type dummyMounter struct{}
 
-func (d *dummyMounter) Mount(ctx context.Context, bucketName string, target string, provideCtx credentialprovider.ProvideContext, args mountpoint.Args, fsGroup string, userEnv envprovider.Environment) error {
+func (d *dummyMounter) Mount(ctx context.Context, bucketName string, target string, provideCtx credentialprovider.ProvideContext, args mountpoint.Args, fsGroup string, userEnv envprovider.Environment, readOnly bool) error {
 	return nil
 }
 
