@@ -29,10 +29,6 @@ on:
         required: false
         type: boolean
         description: "Only used if `run_upgrade_tests` is true. Set true for a V2 -> V3 upgrade, to also check workloads stuck on V2 at the upgrade."
-      single_cluster:
-        required: false
-        type: boolean
-        description: "If true, runs on one cluster (x86, AmazonLinux2023, the newest Kubernetes version) instead of the whole matrix."
       exclude_families:
         required: false
         type: string
@@ -56,7 +52,6 @@ jobs:
     with:
       # Upgrade tests replace the regular ones; the scheduling tests only exist on feature/daemonset-architecture.
       regular_tests_only: ${{ inputs.run_upgrade_tests || github.base_ref != 'feature/daemonset-architecture' }}
-      single_cluster: ${{ inputs.single_cluster || false }}
       exclude_families: ${{ inputs.exclude_families || '' }}
     permissions:
       contents: read
