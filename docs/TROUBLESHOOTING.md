@@ -101,7 +101,7 @@ See [the S3 Outposts example](../examples/kubernetes/static_provisioning/outpost
 ## I'm using experimental "Reserving headroom for Mountpoint Pods" feature and my pods are stuck in `SchedulingGated`
 
 > [!NOTE]
-> V3 has no Headroom Pods, so it doesn't use the `s3.csi.aws.com/reserve-headroom-for-mppod` scheduling gate. While `supportLegacyPodMounts` is `true` (the default), the controller removes the gate from any Pod that still carries it. If you set `supportLegacyPodMounts` to `false`, remove the gate from your Pod specs first, or those Pods stay in `SchedulingGated`.
+> V3 has no Headroom Pods, so it doesn't use the `s3.csi.aws.com/reserve-headroom-for-mppod` scheduling gate. With `experimental.reserveHeadroomForMountpointPods` set to `true`, the controller removes the gate from any Pod that still carries it. It's `false` by default, so remove the gate from your Pod specs, or set it to `true` when you upgrade.
 
 The [Reserving headroom for Mountpoint Pods](./HEADROOM_FOR_MPPOD.md) requires you to add [Pod Scheduling Gates](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-scheduling-readiness/) to your Workload Pods to opt-in. The CSI Driver then creates necessary Headroom Pods and removes the scheduling gate - making it ready to be scheduled.
 

@@ -3,7 +3,7 @@
 _This is an experimental feature and the API or behavior may change in subsequent MINOR [releases](https://github.com/awslabs/mountpoint-s3-csi-driver?tab=readme-ov-file#releases)_.
 
 > [!NOTE]
-> This feature is for the CSI Driver v2 only. V3 has no Mountpoint Pods per volume, so it needs no headroom. While `supportLegacyPodMounts` is `true` (the default), V3's controller removes the `s3.csi.aws.com/reserve-headroom-for-mppod` scheduling gate from Pods that still carry it. Remove the gate from your Pod specs before you set `supportLegacyPodMounts` to `false`.
+> This feature is for the CSI Driver v2 only. V3 has no Mountpoint Pods per volume, so it needs no headroom. If your Pod specs still carry the `s3.csi.aws.com/reserve-headroom-for-mppod` scheduling gate after you upgrade to V3, keep `experimental.reserveHeadroomForMountpointPods` set to `true`: V3's controller then removes the gate. Remove the gate from your Pod specs before you set it to `false`, or those Pods stay in `SchedulingGated`.
 
 This feature causes overprovisioning in [node autoscalers](https://kubernetes.io/docs/concepts/cluster-administration/node-autoscaling/) like [Karpenter](https://karpenter.sh/) with the goal of reserving some headroom for _dynamically_ spawned Mountpoint Pods _after_ node creation.
 

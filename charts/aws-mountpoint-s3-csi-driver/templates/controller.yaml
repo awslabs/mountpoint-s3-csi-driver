@@ -69,5 +69,7 @@ spec:
           env:
             - name: MOUNTPOINT_NAMESPACE
               value: {{ .Values.mountpointPod.namespace }}
-            - name: SUPPORT_LEGACY_POD_MOUNTS
-              value: "{{ .Values.supportLegacyPodMounts }}"
+            {{- if .Values.experimental.reserveHeadroomForMountpointPods }}
+            - name: REMOVE_HEADROOM_SCHEDULING_GATE
+              value: "true"
+            {{- end }}
