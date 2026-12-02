@@ -913,6 +913,57 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			checkWriteToPathSucceedEventually(ctx, f, pod2, writeFile, toWrite, writeSeed)
 			checkReadFromPathSucceedEventually(ctx, f, pod2, writeFile, toWrite, writeSeed)
 		})
+
+		ginkgo.It("should mount a new pod with a different fsGroup on the same PV after mounter pod crash", ginkgo.Serial, func(ctx context.Context) {
+			resource := createVolumeResourceWithMountOptions(ctx, l.config, pattern, nil)
+			l.resources = append(l.resources, resource)
+
+			ginkgo.By("Creating pod 1 with fsGroup 1000")
+			pod1 := e2epod.MakePod(f.Namespace.Name, nil, []*v1.PersistentVolumeClaim{resource.Pvc}, admissionapi.LevelBaseline, "")
+			pod1.Spec.SecurityContext = &v1.PodSecurityContext{FSGroup: ptrInt64(1000)}
+			pod1, err := createPod(ctx, f.ClientSet, f.Namespace.Name, pod1)
+			framework.ExpectNoError(err)
+			targetNode := pod1.Spec.NodeName
+			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pod1) }()
+			checkWriteToPathSucceedEventually(ctx, f, pod1, "/mnt/volume1/from-fsgroup-1000.txt", 512, time.Now().UTC().UnixNano())
+
+			ginkgo.By(fmt.Sprintf("Killing mounter pod on node %s", targetNode))
+			killMounterPodOnNode(ctx, f, targetNode)
+			waitForMounterPodReady(ctx, f, targetNode)
+			time.Sleep(15 * time.Second)
+			assertPodIOFails(ctx, f, pod1, "/mnt/volume1/")
+
+			// A dead source is replaced rather than shared, so pod 1's fsGroup doesn't block pod 2.
+			ginkgo.By("Creating pod 2 with fsGroup 2000 on the same node while pod 1 still exists")
+			pod2 := e2epod.MakePod(f.Namespace.Name, map[string]string{"kubernetes.io/hostname": targetNode}, []*v1.PersistentVolumeClaim{resource.Pvc}, admissionapi.LevelBaseline, "")
+			pod2.Spec.SecurityContext = &v1.PodSecurityContext{FSGroup: ptrInt64(2000)}
+			pod2, err = createPod(ctx, f.ClientSet, f.Namespace.Name, pod2)
+			framework.ExpectNoError(err)
+			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2) }()
+			// The periodic cleanup removing the dead mount would hide a rejection, so check there was none.
+			events, err := f.ClientSet.CoreV1().Events(pod2.Namespace).List(ctx, metav1.ListOptions{FieldSelector: "involvedObject.name=" + pod2.Name})
+			framework.ExpectNoError(err)
+			for _, event := range events.Items {
+				gomega.Expect(event.Message).NotTo(gomega.ContainSubstring("cannot share mount"), "pod 2 must not be checked against pod 1's dead mount")
+			}
+			checkExecInPodSucceed(ctx, f, pod2, "stat -L -c '%g' /mnt/volume1 | grep -x 2000")
+			writeFile := "/mnt/volume1/from-fsgroup-2000.txt"
+			writeSeed := time.Now().UTC().UnixNano()
+			checkWriteToPathSucceedEventually(ctx, f, pod2, writeFile, 512, writeSeed)
+
+			ginkgo.By("Deleting pod 1 and verifying pod 2 still reads and writes")
+			framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod1))
+			checkReadFromPathSucceedEventually(ctx, f, pod2, writeFile, 512, writeSeed)
+			checkWriteToPathSucceedEventually(ctx, f, pod2, "/mnt/volume1/after-pod1-deleted.txt", 512, time.Now().UTC().UnixNano())
+
+			ginkgo.By("Creating pod 3 with fsGroup 1000 on the same node (should fail)")
+			pod3 := e2epod.MakePod(f.Namespace.Name, map[string]string{"kubernetes.io/hostname": targetNode}, []*v1.PersistentVolumeClaim{resource.Pvc}, admissionapi.LevelBaseline, "")
+			pod3.Spec.SecurityContext = &v1.PodSecurityContext{FSGroup: ptrInt64(1000)}
+			pod3, err = createPodWithoutWaiting(ctx, f.ClientSet, f.Namespace.Name, pod3)
+			framework.ExpectNoError(err)
+			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pod3) }()
+			assertPodFailsToMount(ctx, f, pod3, "mount options mismatch")
+		})
 	})
 }
 
