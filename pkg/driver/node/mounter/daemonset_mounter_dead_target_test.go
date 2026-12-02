@@ -37,7 +37,7 @@ func (testCtx *dmTestCtx) isMounted(path string) bool {
 // happens in production: the restart kills the shared source and the pod's bind mount alike, the
 // periodic cleanup tears the dead source down and drops the mount map entry, kubelet's first republish
 // of the dead target fails with Aborted naming the pod and later ones succeed, each logging a warning,
-// and NodeUnpublishVolume then unmounts the dead target through the untracked best-effort path.
+// and NodeUnpublishVolume then unmounts the dead target through the untracked path.
 func TestMount_DeadTargetLifecycle(t *testing.T) {
 	testCtx := setupDM(t)
 	target := testCtx.targetPath(testCtx.podUID)
@@ -96,8 +96,8 @@ func TestMount_DeadTargetLifecycle(t *testing.T) {
 	assert.Equals(t, false, testCtx.isMounted(source))
 	assert.Equals(t, false, testCtx.dm.UIDInUseForTesting(uid))
 
-	// NodeUnpublishVolume on pod deletion: no map entry is left, so the untracked best-effort path must
-	// unmount the dead target. That path swallows unmount errors, so assert the unmount itself happened.
+	// NodeUnpublishVolume on pod deletion: no map entry is left, so the untracked path must unmount the
+	// dead target.
 	cleanupCtx := credentialprovider.CleanupContext{PodID: testCtx.podUID, VolumeID: testCtx.volumeID}
 	assert.NoError(t, testCtx.dm.Unmount(testCtx.ctx, target, cleanupCtx))
 	testCtx.assertUnmounted(target)
@@ -314,11 +314,11 @@ func TestMount_DeadTargetUnmountFails(t *testing.T) {
 				}
 				return nil
 			}
-			err := testCtx.dm.Unmount(testCtx.ctx, target, cleanupCtx)
-			if !untracked && err == nil {
+			// Both paths return the error, so kubelet retries NodeUnpublishVolume: it can't see that the
+			// target is still mounted itself.
+			if err := testCtx.dm.Unmount(testCtx.ctx, target, cleanupCtx); err == nil {
 				t.Fatal("want Unmount to fail while the target is busy")
 			}
-			// The untracked path swallows the unmount error (pre-existing), but must still keep the record.
 			assert.Equals(t, true, testCtx.isMounted(target))
 			assert.Equals(t, 1, testCtx.dm.DeadTargetsForTesting())
 			assert.NoError(t, mount()) // still reported once: no second Aborted

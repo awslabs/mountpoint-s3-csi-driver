@@ -733,14 +733,14 @@ func (dm *DaemonsetMounter) releaseTarget(target string, volumeID string, creden
 		entry = dm.mountMap.Get(volumeID)
 		if entry == nil {
 			// No entry means this volume is not tracked (e.g., after CSI node restart without
-			// successful RebuildMountMap recovery). Best-effort unmount the target in case a
-			// stale bind mount still exists in the kernel mount table.
-			klog.V(4).Infof("DaemonsetMounter: no mount map entry for volume %s, best-effort unmount of %s", volumeID, target)
+			// successful RebuildMountMap recovery, or after the periodic cleanup tore down a dead
+			// source). Unmount the target in case a bind mount still exists in the kernel mount
+			// table. Return a failure so kubelet retries: it can't tell the target is still mounted.
+			klog.V(4).Infof("DaemonsetMounter: no mount map entry for volume %s, unmounting %s if mounted", volumeID, target)
 			if err := dm.unmountIfMounted(target); err != nil {
-				klog.Errorf("DaemonsetMounter: best-effort unmount of untracked target %s failed: %v", target, err)
-			} else {
-				dm.deadTargets.forget(target)
+				return fmt.Errorf("failed to unmount bind mount at %q: %w", target, err)
 			}
+			dm.deadTargets.forget(target)
 			return nil
 		}
 		entry.mu.Lock()
