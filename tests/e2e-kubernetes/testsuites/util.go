@@ -21,7 +21,6 @@ import (
 	"github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clientset "k8s.io/client-go/kubernetes"
@@ -387,50 +386,6 @@ func waitForKubernetesObject[T any](ctx context.Context, get framework.GetFunc[T
 		ShouldNot(gomega.BeNil())
 }
 
-func waitForKubernetesObjectToDisappear[T any](ctx context.Context, get framework.GetFunc[T], timeout time.Duration, interval time.Duration) error {
-	return framework.Gomega().Eventually(ctx, framework.HandleRetry(func(ctx context.Context) (*T, error) {
-		v, err := get(ctx)
-		if apierrors.IsNotFound(err) {
-			return nil, nil
-		}
-		return &v, err
-	})).WithTimeout(timeout).WithPolling(interval).Should(gomega.BeNil())
-}
-
-// findMountpointPods locates all Mountpoint pods for a specific volume on a node
-func findMountpointPods(ctx context.Context, cs clientset.Interface, volumeName string) ([]*v1.Pod, error) {
-	pods, err := cs.CoreV1().Pods(mountpointNamespace).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("failed to list pods in %s namespace: %w", mountpointNamespace, err)
-	}
-
-	var matchingPods []*v1.Pod
-	for i := range pods.Items {
-		pod := &pods.Items[i]
-		if pod.Annotations[volumeNameAnnotation] == volumeName {
-			matchingPods = append(matchingPods, pod)
-		}
-	}
-
-	if len(matchingPods) == 0 {
-		return nil, fmt.Errorf("no Mountpoint pods found for volume %s", volumeName)
-	}
-
-	return matchingPods, nil
-}
-
-// isDaemonsetMounterMode returns true if the cluster has daemonset mounter pods running,
-// indicating the driver is deployed in daemonset architecture mode.
-func isDaemonsetMounterMode(ctx context.Context, f *framework.Framework) bool {
-	pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
-		LabelSelector: "app=s3-csi-mounter",
-	})
-	if err != nil {
-		return false
-	}
-	return len(pods.Items) > 0
-}
-
 // checkReadFromPathSucceedEventually retries reading from a path in a pod, tolerating
 // transient errors
 func checkReadFromPathSucceedEventually(ctx context.Context, f *framework.Framework, pod *v1.Pod, path string, toWrite int, seed int64) {
@@ -449,39 +404,6 @@ func checkWriteToPathSucceedEventually(ctx context.Context, f *framework.Framewo
 	cmd := fmt.Sprintf("echo %s | base64 -d | dd conv=fsync of=%s bs=%d count=1", encoded, path, toWrite)
 	gomega.Eventually(ctx, func(ctx context.Context) error {
 		return e2epod.VerifyExecInPodSucceed(ctx, f, pod, cmd)
-	}).WithTimeout(30 * time.Second).WithPolling(5 * time.Second).Should(gomega.Succeed())
-}
-
-// checkListingPathSucceedEventually retries listing a path in a pod, tolerating
-// transient errors
-func checkListingPathSucceedEventually(ctx context.Context, f *framework.Framework, pod *v1.Pod, path string) {
-	cmd := fmt.Sprintf("ls %s", path)
-	gomega.Eventually(ctx, func(ctx context.Context) error {
-		return e2epod.VerifyExecInPodSucceed(ctx, f, pod, cmd)
-	}).WithTimeout(30 * time.Second).WithPolling(5 * time.Second).Should(gomega.Succeed())
-}
-
-// checkListingPathWithEntriesEventually retries listing a path and verifying its entries,
-// tolerating transient errors
-func checkListingPathWithEntriesEventually(ctx context.Context, f *framework.Framework, pod *v1.Pod, path string, entries []string) {
-	cmd := fmt.Sprintf("ls %s", path)
-	gomega.Eventually(ctx, func(ctx context.Context) ([]string, error) {
-		stdout, stderr, err := e2epod.ExecShellInPodWithFullOutput(ctx, f, pod.Name, cmd)
-		if err != nil {
-			return nil, fmt.Errorf("%q failed: %v\nstdout: %s\nstderr: %s", cmd, err, stdout, stderr)
-		}
-		return strings.Fields(stdout), nil
-	}).WithTimeout(30 * time.Second).WithPolling(5 * time.Second).Should(gomega.Equal(entries))
-}
-
-// checkWriteToPathFailsEventually retries verifying that a write to a path fails with exit code 1,
-// tolerating transient errors
-func checkWriteToPathFailsEventually(ctx context.Context, f *framework.Framework, pod *v1.Pod, path string, toWrite int, seed int64) {
-	data := genBinDataFromSeed(toWrite, seed)
-	encoded := base64.StdEncoding.EncodeToString(data)
-	cmd := fmt.Sprintf("echo %s | base64 -d | dd of=%s bs=%d count=1", encoded, path, toWrite)
-	gomega.Eventually(ctx, func(ctx context.Context) error {
-		return e2epod.VerifyExecInPodFail(ctx, f, pod, cmd, 1)
 	}).WithTimeout(30 * time.Second).WithPolling(5 * time.Second).Should(gomega.Succeed())
 }
 

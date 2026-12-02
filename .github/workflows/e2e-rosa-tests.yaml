@@ -25,7 +25,7 @@ env:
   CLUSTER_NAME: "s3-csi-${{ inputs.environment }}"
 jobs:
   build:
-    runs-on: ubuntu-22.04 # FIXME - https://github.com/actions/runner-images/issues/11471
+    runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
@@ -98,7 +98,7 @@ jobs:
         with:
           oc: "latest"
       - name: Get ROSA Token
-        uses: aws-actions/aws-secretsmanager-get-secrets@v3
+        uses: aws-actions/aws-secretsmanager-get-secrets@v4
         with:
           secret-ids: |
             RosaToken
@@ -132,6 +132,7 @@ jobs:
           if [ -z "$CLUSTER_CREATED" ] || [ "$CLUSTER_CREATED" = "null" ]; then
             echo "No existing cluster found (no creation timestamp in state)"
             echo "destroy_cluster=false" >> $GITHUB_OUTPUT
+            echo "cluster_found=false" >> $GITHUB_OUTPUT
             exit 0
           fi
           echo "Cluster created at: $CLUSTER_CREATED"
@@ -158,6 +159,14 @@ jobs:
           TF_VAR_rhcs_token: "${{ env.ROSATOKEN }}"
           TF_VAR_billing_account_id: ${{ secrets.ROSA_BILLING_ACCOUNT_ID }}
         run: terraform destroy --auto-approve
+      - name: Delete orphaned cluster
+        # Orphaned: in OCM but missing from Terraform state, e.g. after a cancelled apply.
+        # Skipped on branches that don't have the scripts yet, e.g. feature/daemonset-architecture until it's updated with main.
+        if: steps.check_cluster_age.outputs.cluster_found == 'false' && hashFiles('tests/e2e-kubernetes/rosa/delete-orphaned-cluster.sh') != ''
+        working-directory: tests/e2e-kubernetes/rosa/
+        run: |
+          ./install-rosa-cli.sh
+          ./delete-orphaned-cluster.sh
       - name: Create/Update ROSA cluster
         working-directory: tests/e2e-kubernetes/rosa/
         env:
@@ -167,7 +176,7 @@ jobs:
           TF_VAR_billing_account_id: ${{ secrets.ROSA_BILLING_ACCOUNT_ID }}
         run: terraform apply --auto-approve
       - name: Get OpenShift credentials
-        uses: aws-actions/aws-secretsmanager-get-secrets@v3
+        uses: aws-actions/aws-secretsmanager-get-secrets@v4
         with:
           secret-ids: |
             OPENSHIFT_CREDS,s3-csi-${{ inputs.environment }}-openshift-credentials
@@ -180,10 +189,15 @@ jobs:
           openshift_username: ${{ env.OPENSHIFT_CREDS_CLUSTER_ADMIN_USERNAME }}
           openshift_password: ${{ env.OPENSHIFT_CREDS_CLUSTER_ADMIN_PASSWORD }}
       - name: Install the driver
+        timeout-minutes: 10
         env:
           ACTION: "install_driver"
           TAG: "untested_${{ inputs.ref }}"
           CSI_DRIVER_IRSA_ROLE_ARN: "arn:aws:iam::${{ steps.aws-creds.outputs.aws-account-id }}:role/s3-csi-${{ inputs.environment }}-driver-irsa"
+        run: tests/e2e-kubernetes/scripts/run.sh
+      - name: Pre e2e cleanup
+        env:
+          ACTION: "e2e_cleanup"
         run: tests/e2e-kubernetes/scripts/run.sh
       - name: Run E2E Tests
         env:
@@ -198,6 +212,7 @@ jobs:
       - name: Uninstall the driver
         # Skip uninstall if OpenShift login did not succeed - no cluster access
         if: ${{ always() && steps.openshift_login.conclusion == 'success' }}
+        timeout-minutes: 10
         env:
           ACTION: "uninstall_driver"
         run: tests/e2e-kubernetes/scripts/run.sh
