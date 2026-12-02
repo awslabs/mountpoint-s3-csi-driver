@@ -12,7 +12,6 @@ import (
 
 	"github.com/awslabs/mountpoint-s3-csi-driver/cmd/aws-s3-csi-controller/csicontroller"
 	crdv2 "github.com/awslabs/mountpoint-s3-csi-driver/pkg/api/v2"
-	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/util"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -24,6 +23,7 @@ import (
 )
 
 var mountpointNamespace = flag.String("mountpoint-namespace", os.Getenv("MOUNTPOINT_NAMESPACE"), "Namespace of the V2 Mountpoint Pods to clean up.")
+var removeHeadroomSchedulingGate = flag.Bool("remove-headroom-scheduling-gate", os.Getenv("REMOVE_HEADROOM_SCHEDULING_GATE") == "true", "Remove V2's headroom scheduling gate from Pods that still carry it.")
 
 var (
 	scheme = runtime.NewScheme()
@@ -66,9 +66,10 @@ func main() {
 		os.Exit(1)
 	}
 
-	// V3 has no Headroom Pods, so it removes V2's headroom scheduling gate from Pods that still carry it while V2 support
-	// is on, for example from Deployments written for V2. Otherwise those Pods would stay SchedulingGated.
-	if util.SupportLegacyPodMounts() {
+	// V3 has no Headroom Pods. With experimental.reserveHeadroomForMountpointPods set, it removes V2's headroom
+	// scheduling gate from Pods that still carry it, for example from Deployments written for V2, which would
+	// otherwise stay SchedulingGated.
+	if *removeHeadroomSchedulingGate {
 		if err := csicontroller.NewHeadroomGateRemover(mgr.GetClient()).SetupWithManager(mgr); err != nil {
 			log.Error(err, "Failed to add headroom scheduling gate remover to manager")
 			os.Exit(1)

@@ -160,9 +160,14 @@ supportLegacySystemDMounts: true
 # Set to true to enable credential refresh for legacy V2 (pod-mounter) mounts
 # after upgrading to V3 (daemonset mounter). This ensures V2 Mountpoint Pods
 # receive refreshed credentials during the transition period.
-# While true, the controller also removes V2's s3.csi.aws.com/reserve-headroom-for-mppod scheduling gate
-# from Pods that still carry it, so they don't stay SchedulingGated, and it gets cluster-wide patch on pods for that.
 supportLegacyPodMounts: true
+
+experimental:
+  # V3 has no Headroom Pods. If you used V2's "Reserving headroom for Mountpoint Pods" feature, keep this true while
+  # your Pod specs still carry its s3.csi.aws.com/reserve-headroom-for-mppod scheduling gate: the controller then
+  # removes the gate, so those Pods don't stay SchedulingGated, and it gets cluster-wide patch on pods for that.
+  # See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/HEADROOM_FOR_MPPOD.md for more details.
+  reserveHeadroomForMountpointPods: false
 
 # The default mounter DaemonSet, s3-csi-mounter, which runs every Mountpoint process on the nodes the
 # default CSI node (node above) runs on.

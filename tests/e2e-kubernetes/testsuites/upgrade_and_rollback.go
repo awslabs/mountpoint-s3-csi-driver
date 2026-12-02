@@ -95,7 +95,8 @@ var isMajorVersionUpgrade = os.Getenv("MOUNTPOINT_CSI_DRIVER_IS_MAJOR_VERSION_UP
 // usual checks, the test then creates two workloads that are stuck on V2 when the driver is upgraded, and checks that
 // V3 recovers both and cleans up after them:
 //   - one whose V2 Mountpoint Pod can't be scheduled, so it's Pending at the upgrade, and
-//   - one carrying V2's headroom scheduling gate, which the V2 controller leaves in place with headroom off.
+//   - one carrying V2's headroom scheduling gate, which the V2 controller leaves in place with headroom off. The
+//     upgrade turns on experimental.reserveHeadroomForMountpointPods, so V3 removes it.
 //
 // It implies a major-version upgrade, since V2 can't serve V3 mounts after a rollback.
 var isV2ToV3Migration = os.Getenv("MOUNTPOINT_CSI_IS_V2_TO_V3_MIGRATION") == "true"
@@ -650,6 +651,10 @@ func buildHelmValuesForUpgrade() map[string]any {
 			"tag":        helmChartContainerTag,
 			"pullPolicy": "Always",
 		}
+	}
+	if isV2ToV3Migration {
+		// The workload carrying V2's headroom scheduling gate needs V3 to remove it.
+		values["experimental"] = map[string]any{"reserveHeadroomForMountpointPods": true}
 	}
 	// Disable maxVolumesPerNode limit for tests — the upgrade test creates 12+ PVs on a single node.
 	values["mounter"] = map[string]any{
