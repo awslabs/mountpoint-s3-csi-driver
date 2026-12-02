@@ -121,16 +121,16 @@ Don't look for the gate on running Pods: v2 removed it from each Pod once it was
 
 Remove the gate wherever the workload is defined: in your manifests, Helm charts or Git repository. If a GitOps tool such as Argo CD or Flux applies your manifests, change them in the repository it syncs from, or it puts the gate back.
 
-To remove it from a workload in the cluster directly, for example a Deployment, StatefulSet or DaemonSet:
+To remove it from a Deployment, StatefulSet or DaemonSet in the cluster directly, use the kind and name that the command above printed, for example `deployment web` or `statefulset db`:
 
 ```bash
-kubectl get deployment <name> -n <namespace> -o json \
+kubectl get <kind> <name> -n <namespace> -o json \
   | jq --arg gate "s3.csi.aws.com/reserve-headroom-for-mppod" \
       '.spec.template.spec.schedulingGates |= map(select(.name != $gate))' \
   | kubectl replace -f -
 ```
 
-Replace `deployment` with `statefulset` or `daemonset` as needed. A Deployment then rolls out Pods without the gate. For a CronJob, the gate is one level deeper:
+A Deployment then rolls out Pods without the gate. For a CronJob, the gate is one level deeper:
 
 ```bash
 kubectl get cronjob <name> -n <namespace> -o json \
@@ -160,7 +160,12 @@ This prints nothing if no Pod is stuck.
 
 #### Free them
 
-This removes the gate from every Pod that carries it, and leaves a Pod's other scheduling gates alone. The Pods are then scheduled as usual.
+How you free them depends on `experimental.reserveHeadroomForMountpointPods`:
+
+* **If you set it to `true`**, the v3 controller removes the gate from these Pods within seconds, and you can skip this step. If they still stay gated, see [My Pods are stuck in `SchedulingGated` after upgrading from v2](TROUBLESHOOTING.md#my-pods-are-stuck-in-schedulinggated-after-upgrading-from-v2).
+* **If you left it at `false`** (the default), nothing in v3 removes the gate, so remove it yourself. Pods can be stuck even if you removed the gate from every workload before upgrading: for example a Pod that was still waiting on the gate when you upgraded, a Pod an existing Job created, or a StatefulSet's Pod that never started.
+
+This removes the gate from every Pod that carries it, and leaves a Pod's other scheduling gates alone. The Pods are then scheduled as usual:
 
 ```bash
 kubectl get pods -A -o json | jq -r --arg gate "s3.csi.aws.com/reserve-headroom-for-mppod" '.items[]
