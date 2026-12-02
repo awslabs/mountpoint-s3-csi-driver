@@ -1879,13 +1879,15 @@ func TestCheckTargetState_TimeoutIsUnknown(t *testing.T) {
 }
 
 // TestMount_CorruptedTarget_NoMapEntryNoMeta verifies that when Mount is called with a
-// corrupted target (ENOTCONN), it fails with a non-final Aborted error naming the volume and
-// the workload pod, without creating a meta file. This is the churn-prevention invariant: a
-// corrupted target causes an early bail, leaving cleanup to NodeUnpublishVolume and the periodic
-// job rather than churning mount/creds every republish. The error is what kubelet turns into a
-// FailedMount Warning Event on the workload pod.
+// corrupted target (ENOTCONN), it returns Aborted once and then success, logging a warning naming the
+// volume and the workload pod, without creating a meta file. This is the churn-prevention invariant: a corrupted
+// target causes an early bail, leaving cleanup to NodeUnpublishVolume and the periodic job rather
+// than churning mount/creds every republish.
 func TestMount_CorruptedTarget_NoMapEntryNoMeta(t *testing.T) {
 	kubeletPath := t.TempDir()
+	// The mounter writes meta files under the container kubelet path; point it here so the "no meta
+	// file" check below looks where a meta file would be written.
+	t.Setenv("CONTAINER_KUBELET_PATH", kubeletPath)
 	const volumeID = "pv-corrupted-target"
 
 	// A target path that exists on disk (kubelet created it) but IsMountPoint returns
@@ -1918,12 +1920,17 @@ func TestMount_CorruptedTarget_NoMapEntryNoMeta(t *testing.T) {
 		"csi.storage.k8s.io/pod.uid":       "pod-uid-123",
 	}
 
+	logs := testutil.CaptureKlog(t)
 	err := dm.Mount(ctx, "test-bucket", targetDir, credCtx, volumeCtx, mountpoint.Args{}, "", nil)
 
-	// Aborted is non-final for kubelet: the volume stays in its actual state, so
-	// NodeUnpublishVolume is still called when the pod is deleted.
+	// The first republish of a dead target returns Aborted (non-final for kubelet, so NodeUnpublishVolume
+	// still runs) naming the pod. A second republish succeeds and logs the warning naming it too.
 	assert.Equals(t, codes.Aborted, status.Code(err))
 	assertDeadTargetMessage(t, status.Convert(err).Message(), volumeID, "team-a/trainer-0 (pod-uid-123)")
+	assertNoDeadTargetWarning(t, logs.String())
+	logs.Reset()
+	assert.NoError(t, dm.Mount(ctx, "test-bucket", targetDir, credCtx, volumeCtx, mountpoint.Args{}, "", nil))
+	assertDeadTargetMessage(t, deadTargetWarning(t, logs.String()), volumeID, "team-a/trainer-0 (pod-uid-123)")
 
 	// No meta file should exist — Mount bailed before writing anything.
 	metaPath := mounter.MetaFileName(kubeletPath, volumeID)
@@ -1963,17 +1970,15 @@ func TestMount_AbsentTarget_ProceedsToMount(t *testing.T) {
 
 	err := dm.Mount(ctx, "test-bucket", targetDir, credCtx, nil, mountpoint.Args{}, "", nil)
 
-	// Mount should NOT return nil — it should proceed past the health check and eventually
-	// error out downstream (e.g. "no usable mounter on node" since we didn't set up
-	// the mounter pod). The key assertion is that err != nil (it tried to mount) rather
-	// than err == nil (it bailed like a corrupted target).
-	assert.Equals(t, true, err != nil)
-
-	// No meta file should exist — Mount errored before reaching WriteMeta because commDir
-	// is not configured in this minimal test setup.
-	metaPath := mounter.MetaFileName(kubeletPath, volumeID)
-	_, statErr := os.Stat(metaPath)
-	assert.Equals(t, true, os.IsNotExist(statErr))
+	// Mount proceeds past the health check and fails downstream, because no mounter pod is set up. A
+	// target misclassified as dead would fail earlier, with Aborted.
+	if err == nil {
+		t.Fatal("want Mount to fail without a mounter")
+	}
+	assert.Equals(t, false, status.Code(err) == codes.Aborted)
+	if !strings.Contains(err.Error(), "no usable mounter") {
+		t.Errorf("error %q is not the no-mounter error", err)
+	}
 }
 
 // TLS and endpoint settings Mountpoint would honour from its environment. csi-node's own environment

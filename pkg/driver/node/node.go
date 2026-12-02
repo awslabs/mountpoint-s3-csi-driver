@@ -203,7 +203,7 @@ func (ns *S3NodeServer) NodePublishVolume(ctx context.Context, req *csi.NodePubl
 		}
 		return nil, status.Errorf(codes.Internal, "Could not mount %q at %q: %v", bucket, targetContainer, err)
 	}
-	klog.V(4).Infof("NodePublishVolume: %s was mounted", targetContainer)
+	klog.V(4).Infof("NodePublishVolume: returning success for %s", targetContainer)
 
 	return &csi.NodePublishVolumeResponse{}, nil
 }
