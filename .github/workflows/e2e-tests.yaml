@@ -43,7 +43,7 @@ jobs:
     permissions:
       contents: read
   build:
-    runs-on: ubuntu-22.04 # FIXME - https://github.com/actions/runner-images/issues/11471
+    runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
@@ -84,7 +84,7 @@ jobs:
       # so we disable it to ensure all resources created during test are properly cleaned up.
       fail-fast: false
       matrix: ${{ fromJson(needs.build_matrix.outputs.matrix) }}
-    runs-on: ubuntu-22.04 # FIXME - https://github.com/actions/runner-images/issues/11471
+    runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
@@ -138,10 +138,15 @@ jobs:
         run: |
           tests/e2e-kubernetes/scripts/run.sh
       - name: Install the driver
+        timeout-minutes: 10
         env:
           ACTION: "install_driver"
         run: |
           tests/e2e-kubernetes/scripts/run.sh
+      - name: Pre e2e cleanup
+        env:
+          ACTION: "e2e_cleanup"
+        run: tests/e2e-kubernetes/scripts/run.sh
       - name: Run E2E Tests
         env:
           # A cell's `tests` in `.github/matrix.yaml` selects other tests than the regular ones.
@@ -157,6 +162,7 @@ jobs:
       - name: Uninstall the driver
         # Skip uninstall if cluster creation did not succeed - no cluster to communicate with
         if: ${{ always() && steps.create_cluster.conclusion == 'success' }}
+        timeout-minutes: 10
         env:
           ACTION: "uninstall_driver"
         run: |

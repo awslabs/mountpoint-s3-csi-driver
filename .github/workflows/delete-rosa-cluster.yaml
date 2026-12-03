@@ -4,9 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: "Github Environment"
+        description: "GitHub Environment whose ROSA cluster to delete"
         required: true
-        type: string
+        type: choice
+        options:
+          - rosa-untrusted
+          - rosa-trusted
 
 concurrency:
   group: e2e-cluster-${{ inputs.environment }}
@@ -38,7 +41,7 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           role-duration-seconds: 7200
       - name: Get ROSA Token
-        uses: aws-actions/aws-secretsmanager-get-secrets@v3
+        uses: aws-actions/aws-secretsmanager-get-secrets@v4
         with:
           secret-ids: |
             RosaToken

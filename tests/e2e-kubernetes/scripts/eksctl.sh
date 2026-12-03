@@ -13,8 +13,8 @@ function eksctl_install() {
   PLATFORM=$(uname -s)_$ARCH
 
   if [[ ! -e ${INSTALL_PATH}/eksctl ]]; then
-    curl -sLO "https://github.com/eksctl-io/eksctl/releases/latest/download/eksctl_$PLATFORM.tar.gz"
-    curl -sL "https://github.com/eksctl-io/eksctl/releases/latest/download/eksctl_checksums.txt" | grep "eksctl_$PLATFORM.tar.gz$" | sha256sum --check
+    curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 -O "https://github.com/eksctl-io/eksctl/releases/latest/download/eksctl_$PLATFORM.tar.gz"
+    curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 "https://github.com/eksctl-io/eksctl/releases/latest/download/eksctl_checksums.txt" | grep "eksctl_$PLATFORM.tar.gz$" | sha256sum --check
     tar -xzf eksctl_$PLATFORM.tar.gz -C /tmp && rm eksctl_$PLATFORM.tar.gz
     sudo install -m 0755 /tmp/eksctl ${INSTALL_PATH} && rm /tmp/eksctl
   fi
@@ -91,7 +91,6 @@ function eksctl_create_cluster() {
     --with-oidc \
     --zones $ZONES \
     --version $K8S_VERSION \
-    --tags ClusterSpecHash=${CLUSTER_SPEC_HASH} \
     --dry-run > $CLUSTER_FILE
 
   CLUSTER_FILE_TMP="${CLUSTER_FILE}.tmp"
@@ -116,6 +115,10 @@ function eksctl_create_cluster() {
   ${BIN} create accessentry --cluster ${CLUSTER_NAME} --region ${REGION} --principal-arn ${READ_ONLY_ARN} --type STANDARD
   aws eks associate-access-policy --region ${REGION} --cluster-name ${CLUSTER_NAME} --principal-arn ${READ_ONLY_ARN} \
     --policy-arn arn:${AWS_PARTITION}:eks::aws:cluster-access-policy/AmazonEKSAdminViewPolicy --access-scope type=cluster
+
+  # Only once the cluster is fully created, so that one that failed to come up doesn't match and gets re-created.
+  CLUSTER_ARN=$(aws eks describe-cluster --name "${CLUSTER_NAME}" --region "${REGION}" --query 'cluster.arn' --output text)
+  aws eks tag-resource --region "${REGION}" --resource-arn "${CLUSTER_ARN}" --tags ClusterSpecHash=${CLUSTER_SPEC_HASH}
 }
 
 function eksctl_delete_cluster() {

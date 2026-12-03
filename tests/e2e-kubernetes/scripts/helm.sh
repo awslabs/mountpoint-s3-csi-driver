@@ -2,18 +2,6 @@
 
 set -euox pipefail
 
-function helm_install() {
-  INSTALL_PATH=${1}
-  if [[ ! -e ${INSTALL_PATH}/helm ]]; then
-    curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/master/scripts/get-helm-3
-    chmod 700 get_helm.sh
-    export USE_SUDO=false
-    export HELM_INSTALL_DIR=${INSTALL_PATH}
-    ./get_helm.sh
-    rm get_helm.sh
-  fi
-}
-
 function helm_uninstall_driver() {
   HELM_BIN=${1}
   KUBECTL_BIN=${2}
@@ -36,6 +24,8 @@ function helm_uninstall_driver() {
   else
     echo "driver does not seem to be installed"
   fi
+  # A cancelled credentials test can leave aws-secret behind, and the CSI node would use its test credentials.
+  $KUBECTL_BIN delete secret aws-secret -n kube-system --ignore-not-found --timeout=60s --kubeconfig "$KUBECONFIG"
   # Clean up the mount-s3 namespace before reinstalling. A previous run may
   # have left Mountpoint pods in mount-s3 that are still running, and
   # Kubernetes rejects new resource creation in a namespace that is being terminated.
@@ -43,7 +33,7 @@ function helm_uninstall_driver() {
     echo "Deleting leftover mount-s3 namespace..."
     # Mountpoint pods ignore SIGTERM and have a 10-minute termination grace period - bypass it.
     $KUBECTL_BIN delete pods --all --namespace mount-s3 --grace-period=0 --force --ignore-not-found --kubeconfig $KUBECONFIG || true
-    $KUBECTL_BIN delete namespace mount-s3 --kubeconfig $KUBECONFIG --ignore-not-found
+    $KUBECTL_BIN delete namespace mount-s3 --kubeconfig $KUBECONFIG --ignore-not-found --wait=false
     if ! $KUBECTL_BIN wait --for=delete namespace/mount-s3 --timeout=120s --kubeconfig $KUBECONFIG; then
       echo "WARNING: mount-s3 namespace did not finish terminating within 120s"
       $KUBECTL_BIN get namespace mount-s3 -o yaml --kubeconfig $KUBECONFIG || true
