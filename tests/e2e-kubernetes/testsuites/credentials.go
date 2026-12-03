@@ -868,6 +868,37 @@ func (t *s3CSICredentialsTestSuite) DefineTests(driver storageframework.TestDriv
 					expectReadOnly(ctx, pod)
 				})
 
+				// The volume's Mountpoint keeps the role it was mounted with until every pod using it on the node is gone.
+				It("should keep the mounted role and reject new pods on the node after the service account's role changes", func(ctx context.Context) {
+					mountOptions := []string{"allow-delete", fmt.Sprintf("region %s", DefaultRegion)}
+					vol := createVolumeResourceWithMountOptions(enablePodLevelIdentity(ctx), l.config, pattern, mountOptions)
+					deferCleanup(vol.CleanupResource)
+					sa := createServiceAccountWithPolicy(ctx, iamPolicyS3FullAccess)
+					pod1 := createPod(ctx, vol, func(pod *v1.Pod) { pod.Spec.ServiceAccountName = sa.Name })
+					expectFullAccess(ctx, pod1)
+
+					By("Changing the service account's role to a read-only one")
+					sa = assignPolicyToServiceAccount(ctx, sa, iamPolicyS3ReadOnlyAccess)
+
+					// A republish only rewrites the token if it keeps the mounted role.
+					By("Waiting for a republish of pod 1, then checking it still has full access")
+					expectCredentialFilesOwnedByMount(ctx, pod1, "token")
+					expectFullAccess(ctx, pod1)
+
+					By("Creating pod 2 with the same service account on the same node (should fail)")
+					pod2 := e2epod.MakePod(f.Namespace.Name, map[string]string{"kubernetes.io/hostname": pod1.Spec.NodeName}, []*v1.PersistentVolumeClaim{vol.Pvc}, admissionapi.LevelBaseline, "")
+					pod2.Spec.ServiceAccountName = sa.Name
+					pod2, err := createPodWithoutWaiting(ctx, f.ClientSet, f.Namespace.Name, pod2)
+					framework.ExpectNoError(err)
+					deferCleanup(func(ctx context.Context) error { return e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2) })
+					assertPodFailsToMount(ctx, f, pod2, "serviceAccountEKSRoleARN mismatch")
+
+					By("Deleting pod 1 and checking pod 2 then mounts with the read-only role")
+					framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod1))
+					framework.ExpectNoError(e2epod.WaitTimeoutForPodRunningInNamespace(ctx, f.ClientSet, pod2.Name, pod2.Namespace, 5*time.Minute))
+					expectReadOnly(ctx, pod2)
+				})
+
 				It("should not use csi driver's service account STS tokens", func(ctx context.Context) {
 					updateCSIDriversServiceAccountRole(ctx, iamPolicyS3FullAccess)
 
