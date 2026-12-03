@@ -16,8 +16,6 @@ const (
 	CacheEphemeralStorageClassName       = "cacheEphemeralStorageClassName"
 	CacheEphemeralStorageResourceRequest = "cacheEphemeralStorageResourceRequest"
 
-	MountpointPodServiceAccountName = "mountpointPodServiceAccountName"
-
 	MountpointContainerResourcesRequestsCpu    = "mountpointContainerResourcesRequestsCpu"
 	MountpointContainerResourcesRequestsMemory = "mountpointContainerResourcesRequestsMemory"
 	MountpointContainerResourcesLimitsCpu      = "mountpointContainerResourcesLimitsCpu"
