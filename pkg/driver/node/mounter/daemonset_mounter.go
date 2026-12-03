@@ -35,6 +35,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -324,7 +325,7 @@ func (dm *DaemonsetMounter) Mount(ctx context.Context, bucketName string, target
 	// Handle legacy mounts — only for healthy mounted targets that are NOT already tracked
 	// as V3 mounts. A target tracked in the V3 MountMap is a V3 republish and must skip the
 	// V1/V2 legacy detection entirely.
-	if targetState == TargetHealthy && !dm.isV3TrackedTarget(target) {
+	if targetState == TargetHealthy && !dm.isV3TrackedTarget(volumeID, target) {
 		// V1 (systemd) check: target is mounted with zero bind-mount references.
 		if dm.isSystemDMountpoint(target) {
 			klog.Infof("DaemonsetMounter: target %s is a legacy V1 (systemd) mount for volume %s, will only refresh credentials", target, credentialCtx.VolumeID)
@@ -1232,22 +1233,16 @@ func (dm *DaemonsetMounter) isSystemDMountpoint(target string) bool {
 	return len(references) == 0
 }
 
-// isV3TrackedTarget reports whether the target is already tracked as a V3 mount in the MountMap
-// (within any entry's Targets list). V3 republishes must skip legacy (V1/V2) detection.
-func (dm *DaemonsetMounter) isV3TrackedTarget(target string) bool {
-	tracked := false
-	dm.mountMap.Range(func(_ string, entry *MountEntry) bool {
-		entry.mu.Lock()
-		defer entry.mu.Unlock()
-		for _, t := range entry.Targets {
-			if t == target {
-				tracked = true
-				return false // stop iteration
-			}
-		}
-		return true
-	})
-	return tracked
+// isV3TrackedTarget reports whether the target is already tracked as a V3 mount in its volume's
+// MountMap entry. V3 republishes must skip legacy (V1/V2) detection.
+func (dm *DaemonsetMounter) isV3TrackedTarget(volumeID, target string) bool {
+	entry := dm.mountMap.Get(volumeID)
+	if entry == nil {
+		return false
+	}
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	return slices.Contains(entry.Targets, target)
 }
 
 // isLegacyV2Mount checks whether the target is a legacy V2 (pod-mounter) mount by inspecting
