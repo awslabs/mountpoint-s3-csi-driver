@@ -30,11 +30,11 @@ const (
 	cleanerReasonEmptiedByCleaner = "cleaner removed the last stale workload"
 )
 
-// DrainStaleAttachmentCleaner is the controller used in daemonset (V3) mounter mode.
+// DrainStaleAttachmentCleaner is the only thing the controller runs.
 //
 // During a V2 -> V3 upgrade, existing V2 Mountpoint Pods must still be drained cleanly when their
-// workloads terminate — otherwise they would hang indefinitely. Rather than an event-driven
-// reconciler, drain-only mode runs a single periodic sweep that:
+// workloads terminate — otherwise they would hang indefinitely. The cleaner runs a single periodic
+// sweep that:
 //
 //   - Removes stale workload UIDs (whose pods no longer exist) from each MountpointS3PodAttachment
 //     (S3PA). When a Mountpoint Pod is left with no workloads, it annotates that pod with
@@ -92,8 +92,8 @@ func (cm *DrainStaleAttachmentCleaner) RunCleanup(ctx context.Context) error {
 	// per-pod failures are logged inside and don't abort the sweep.
 	cm.cleanupStaleHeadroomPods(ctx, existingPods)
 
-	// Delete completed (Succeeded) V2 Mountpoint Pods. These never get a new workload in drain-only
-	// mode, so once they've cleanly unmounted and exited there is nothing left to keep them around.
+	// Delete completed (Succeeded) V2 Mountpoint Pods. V3 never gives them a new workload, so once
+	// they've cleanly unmounted and exited there is nothing left to keep them around.
 	// Best-effort: per-pod failures are logged inside and don't abort the sweep.
 	cm.cleanupSucceededMountpointPods(ctx, existingPods)
 
