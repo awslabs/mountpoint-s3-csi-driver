@@ -55,11 +55,12 @@ func (m *Mounter) Mount(target Target, opts MountOptions) (int, error) {
 }
 
 // BindMount performs a bind mount syscall from `source` to `target`.
-func (m *Mounter) BindMount(source, target Target) error {
+// If `readOnly` is set, only `target` is read-only; `source` and its other bind mounts are unchanged.
+func (m *Mounter) BindMount(source, target Target, readOnly bool) error {
 	if target == "" || source == "" {
 		return ErrMissingTarget
 	}
-	return bindMount(source, target)
+	return bindMount(source, target, readOnly)
 }
 
 // Unmount unmounts Mountpoint at `target`.
