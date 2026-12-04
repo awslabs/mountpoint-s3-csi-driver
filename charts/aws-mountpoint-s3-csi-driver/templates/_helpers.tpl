@@ -179,7 +179,7 @@ then one pair per additionalDaemonSets entry. An entry copies node and mounter, 
 {{- end }}
 {{- end }}
 {{- $entryNode := $entry.node | default dict }}
-{{- range $key := list "serviceAccount" "preventPodSchedulingIfMissing" }}
+{{- range $key := list "serviceAccount" }}
 {{- if hasKey $entryNode $key }}
 {{- fail (printf "additionalDaemonSets.%s.node.%s: set it on node instead, since the chart applies it to every CSI node" $name $key) }}
 {{- end }}
