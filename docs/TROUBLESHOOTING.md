@@ -137,7 +137,7 @@ See [the S3 Outposts example](../examples/kubernetes/static_provisioning/outpost
 
 ## My Pods are stuck in `SchedulingGated` after upgrading from v2
 
-If you used v2's "Reserving headroom for Mountpoint Pods" feature, your workloads may still add its `s3.csi.aws.com/reserve-headroom-for-mppod` scheduling gate to their Pods. By default v3 doesn't remove it, so those Pods are never scheduled. To list them:
+They carry v2's headroom scheduling gate, `s3.csi.aws.com/reserve-headroom-for-mppod`, and v3 only removes it with `experimental.reserveHeadroomForMountpointPods: true`. To list them (it needs `jq`):
 
 ```bash
 kubectl get pods -A -o json | jq -r '.items[]
@@ -145,13 +145,13 @@ kubectl get pods -A -o json | jq -r '.items[]
   | "\(.metadata.namespace)/\(.metadata.name)"'
 ```
 
-To free them, and to stop your workloads adding the gate, see [Upgrading workloads that use v2's headroom scheduling gate](UPGRADING_TO_V3.md#upgrading-workloads-that-use-v2s-headroom-scheduling-gate). If you set `experimental.reserveHeadroomForMountpointPods` to `true` and Pods still stay gated, check the controller's logs:
+Set `experimental.reserveHeadroomForMountpointPods: true` and apply the change: the controller then removes the gate from them. Then remove the gate from your workloads, as described in [Upgrading workloads that use v2's headroom scheduling gate](UPGRADING_TO_V3.md#upgrading-workloads-that-use-v2s-headroom-scheduling-gate).
+
+If Pods stay gated with the setting on, check the controller's logs:
 
 ```bash
 $ kubectl logs -n kube-system -l app=s3-csi-controller
 ```
-
-See [logging guide](./LOGGING.md#the-controller-component-aws-s3-csi-controller) for more details.
 
 ## My Pod is stuck at `ContainerCreating` with error "driver name s3.csi.aws.com not found in the list of registered CSI drivers"
 
