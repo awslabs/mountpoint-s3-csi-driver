@@ -3,6 +3,9 @@ package mppod
 // Labels populated on spawned Mountpoint Pods.
 const (
 	DeprecatedLabelVolumeId = "s3.csi.aws.com/volume-id"
+	// LabelCSIDriverVersion is the CSI Driver's version that created the Mountpoint Pod. V2 sets it on every Mountpoint
+	// Pod it creates, so V3 uses it to tell the V2 Mountpoint Pods left after an upgrade from other Pods in their namespace.
+	LabelCSIDriverVersion = "s3.csi.aws.com/mounted-by-csi-driver-version"
 )
 
 // Known list of annotations on Mountpoint Pods.
