@@ -44,6 +44,8 @@ func newMountpointPod(name string, phase corev1.PodPhase) *corev1.Pod {
 			Namespace:         mountpointNamespace,
 			UID:               types.UID(uuid.New().String()),
 			CreationTimestamp: metav1.Now(),
+			// V2 sets this label on every Mountpoint Pod it creates.
+			Labels: map[string]string{mppod.LabelCSIDriverVersion: "v2.9.2"},
 		},
 		Status: corev1.PodStatus{Phase: phase},
 	}
@@ -212,6 +214,14 @@ func TestDrainStaleAttachmentCleaner(t *testing.T) {
 				assert.Equals(t, true, mpPodExists(t, c, mpPod.Name))
 			})
 		}
+
+		t.Run("keeps a Pending Pod in the Mountpoint namespace that isn't a Mountpoint Pod", func(t *testing.T) {
+			other := createdAgo(newMountpointPod("not-a-mountpoint-pod", corev1.PodPending), 5*time.Minute)
+			other.Labels = nil
+			c, cleaner := newDrainCleaner(t, other)
+			assert.NoError(t, cleaner.RunCleanup(ctx))
+			assert.Equals(t, true, mpPodExists(t, c, other.Name))
+		})
 	})
 
 	t.Run("Headroom Pod cleanup", func(t *testing.T) {
