@@ -6,6 +6,11 @@ on:
         required: false
         type: boolean
         default: false
+      exclude_families:
+        description: "Comma-separated OS families to leave out of the matrix, e.g. AmazonLinux2023"
+        required: false
+        type: string
+        default: ""
     outputs:
       matrix:
         description: "Matrix"
@@ -29,10 +34,20 @@ jobs:
         id: parse_yaml
         env:
           REGULAR_TESTS_ONLY: ${{ inputs.regular_tests_only }}
+          EXCLUDE_FAMILIES: ${{ inputs.exclude_families }}
         run: |
             MATRIX=$(yq -P -o=json '.matrix' '.github/matrix.yaml')
             if [[ "${REGULAR_TESTS_ONLY}" == "true" ]]; then
               MATRIX=$(echo "${MATRIX}" | jq '.include |= map(select(has("tests") | not))')
+            fi
+            if [[ -n "${EXCLUDE_FAMILIES}" ]]; then
+              # Drop the families from the cross product, and the "include" entries that name them: GitHub adds an
+              # "include" entry that matches no cell as a cell of its own.
+              MATRIX=$(echo "${MATRIX}" | jq --arg excluded "${EXCLUDE_FAMILIES}" '
+                ($excluded | split(",") | map(gsub("^ +| +$"; "")) | map(select(. != ""))) as $ex
+                | .family |= map(select(. as $f | $ex | index($f) | not))
+                | .include |= map(select((.family // "") as $f | $ex | index($f) | not))')
+              echo "Left out OS families: ${EXCLUDE_FAMILIES}"
             fi
             echo "matrix=$(echo "${MATRIX}" | jq -c)" >> $GITHUB_OUTPUT
             # Only delete-cluster.yaml uses this: each `retired` entry becomes an extra job alongside matrix combinations

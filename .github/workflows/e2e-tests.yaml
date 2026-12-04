@@ -21,6 +21,10 @@ on:
         required: false
         type: string
         description: "Only used if `run_upgrade_tests` is true, specifies the new version to test upgrade to."
+      exclude_families:
+        required: false
+        type: string
+        description: "Comma-separated OS families to leave out of the matrix, e.g. AmazonLinux2023."
 
 concurrency:
   group: e2e-cluster-${{ inputs.environment }}
@@ -40,6 +44,7 @@ jobs:
     with:
       # Upgrade tests replace the regular ones; the scheduling tests only exist on feature/daemonset-architecture.
       regular_tests_only: ${{ inputs.run_upgrade_tests || github.base_ref != 'feature/daemonset-architecture' }}
+      exclude_families: ${{ inputs.exclude_families || '' }}
     permissions:
       contents: read
   build:
