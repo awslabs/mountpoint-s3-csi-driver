@@ -87,19 +87,27 @@ var helmChartContainerTag = os.Getenv("TAG")
 // sourceBuildVersion is the chart version a source build is packaged with.
 const sourceBuildVersion = "0.0.0-source"
 
-// sourceBuildMajorVersion is the major version of a source build (a new version ending in "-source"), which is V3 on
+// sourceBuildMajorVersion is the major version of a source build (a version with the "source" pre-release, e.g.
+// 0.0.0-source), which is V3 on
 // this branch. Chart.yaml can't tell us, since its version isn't bumped until release. Bump this when starting a new
 // major version's development branch.
 const sourceBuildMajorVersion = 3
 
+// isSourceBuild reports whether chart version v is a valid version with the "source" pre-release, e.g. 0.0.0-source,
+// which means the chart and image built from the current commit.
+func isSourceBuild(v string) bool {
+	version, err := semver.StrictNewVersion(v)
+	return err == nil && version.Prerelease() == "source"
+}
+
 // majorVersion returns the major version of chart version v, and false if v isn't a valid version.
 func majorVersion(v string) (uint64, bool) {
-	if strings.HasSuffix(v, "-source") {
-		return sourceBuildMajorVersion, true
-	}
-	version, err := semver.NewVersion(v)
+	version, err := semver.StrictNewVersion(v)
 	if err != nil {
 		return 0, false
+	}
+	if version.Prerelease() == "source" {
+		return sourceBuildMajorVersion, true
 	}
 	return version.Major(), true
 }
@@ -641,14 +649,21 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 	} else {
 		// Run version-to-version upgrade test
 		It("Upgrade between specified versions without interrupting the workloads", func(ctx context.Context) {
-			if helmChartPreviousVersion == "" || helmChartNewVersion == "" {
-				Fail("Please set the previous and new versions to test using `MOUNTPOINT_CSI_DRIVER_PREVIOUS_VERSION` and `MOUNTPOINT_CSI_DRIVER_NEW_VERSION` environment variables")
+			for name, v := range map[string]string{
+				"MOUNTPOINT_CSI_DRIVER_PREVIOUS_VERSION": helmChartPreviousVersion,
+				"MOUNTPOINT_CSI_DRIVER_NEW_VERSION":      helmChartNewVersion,
+			} {
+				if _, ok := majorVersion(v); !ok {
+					Fail(fmt.Sprintf("`%s` is %q: set both it and the other version to a chart version, e.g. 2.9.2, or "+
+						"0.0.0-source for the current commit, or leave both empty to upgrade from the latest release to the "+
+						"current commit", name, v))
+				}
 			}
 
 			_, _ = setupTestEnvironment(ctx)
 			framework.Logf("Testing upgrade from %q to %q...", helmChartPreviousVersion, helmChartNewVersion)
 
-			useSourceBuild := strings.HasSuffix(helmChartNewVersion, "-source")
+			useSourceBuild := isSourceBuild(helmChartNewVersion)
 			runUpgradeTest(ctx, helmChartPreviousVersion, helmChartNewVersion, useSourceBuild)
 		})
 	}
