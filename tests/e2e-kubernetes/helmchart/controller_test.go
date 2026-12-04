@@ -11,37 +11,41 @@ import (
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/util/testutil/assert"
 )
 
-// The controller only cleans up after V2 Mountpoint Pods (supportLegacyPodMounts) and removes V2's headroom
-// scheduling gate (experimental.reserveHeadroomForMountpointPods), so the chart deploys it, and grants each of those
-// jobs its permissions, only when the matching value asks for it.
+// The controller only cleans up after V2 Mountpoint Pods, so the chart deploys it only with supportLegacyPodMounts. V2's
+// headroom gate is part of that, so the gate remover's cluster-wide pod patch needs both supportLegacyPodMounts and
+// experimental.reserveHeadroomForMountpointPods.
 func TestControllerFollowsLegacyAndHeadroomValues(t *testing.T) {
 	for _, tc := range []struct {
 		name                     string
 		values                   string
 		wantController           bool
-		wantMountpointNsRole     bool
-		wantS3PAAccess           bool
 		wantClusterWidePodsPatch bool
+		wantRemoveGateEnv        bool
 	}{
-		{name: "defaults: V2 cleanup only",
-			values: ``, wantController: true, wantMountpointNsRole: true, wantS3PAAccess: true},
-		{name: "neither value: no controller",
+		{name: "defaults: V2 cleanup",
+			values: ``, wantController: true},
+		{name: "V2 support off: no controller",
 			values: `supportLegacyPodMounts: false`},
-		{name: "headroom only: gate removal, no V2 cleanup",
-			values: "supportLegacyPodMounts: false\nexperimental: {reserveHeadroomForMountpointPods: true}", wantController: true, wantClusterWidePodsPatch: true},
-		{name: "both",
-			values: "experimental: {reserveHeadroomForMountpointPods: true}", wantController: true, wantMountpointNsRole: true, wantS3PAAccess: true, wantClusterWidePodsPatch: true},
+		{name: "V2 support off, headroom on: still no controller",
+			values: "supportLegacyPodMounts: false\nexperimental: {reserveHeadroomForMountpointPods: true}"},
+		{name: "headroom on: V2 cleanup and gate removal",
+			values: "experimental: {reserveHeadroomForMountpointPods: true}", wantController: true, wantClusterWidePodsPatch: true, wantRemoveGateEnv: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			manifests, err := renderChart(t, tc.values)
 			assert.NoError(t, err)
 
-			_, hasDeployment := renderedObject(t, manifests, "Deployment", "s3-csi-controller")
+			deployment, hasDeployment := renderedObject(t, manifests, "Deployment", "s3-csi-controller")
 			assert.Equals(t, tc.wantController, hasDeployment)
-			_, hasSA := renderedObject(t, manifests, "ServiceAccount", "s3-csi-driver-controller-sa")
-			assert.Equals(t, tc.wantController, hasSA)
-			_, hasNsRole := renderedObject(t, manifests, "Role", "s3-csi-driver-controller-role")
-			assert.Equals(t, tc.wantMountpointNsRole, hasNsRole)
+			assert.Equals(t, tc.wantRemoveGateEnv, strings.Contains(deployment, "REMOVE_HEADROOM_SCHEDULING_GATE"))
+			for _, obj := range [][2]string{
+				{"ServiceAccount", "s3-csi-driver-controller-sa"},
+				{"Role", "s3-csi-driver-controller-role"},
+				{"Role", "s3-csi-driver-controller-leader-election-role"},
+			} {
+				_, has := renderedObject(t, manifests, obj[0], obj[1])
+				assert.Equals(t, tc.wantController, has)
+			}
 
 			doc, hasClusterRole := renderedObject(t, manifests, "ClusterRole", "s3-csi-driver-controller-cluster-role")
 			assert.Equals(t, tc.wantController, hasClusterRole)
@@ -50,9 +54,9 @@ func TestControllerFollowsLegacyAndHeadroomValues(t *testing.T) {
 			}
 			var role rbacv1.ClusterRole
 			assert.NoError(t, yaml.Unmarshal([]byte(doc), &role))
-			assert.Equals(t, tc.wantS3PAAccess, grants(role, "mountpoints3podattachments", "list"))
-			assert.Equals(t, tc.wantClusterWidePodsPatch, grants(role, "pods", "patch"))
+			assert.Equals(t, true, grants(role, "mountpoints3podattachments", "list"))
 			assert.Equals(t, true, grants(role, "pods", "watch"))
+			assert.Equals(t, tc.wantClusterWidePodsPatch, grants(role, "pods", "patch"))
 		})
 	}
 }

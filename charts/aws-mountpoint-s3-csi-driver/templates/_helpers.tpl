@@ -217,10 +217,17 @@ then one pair per additionalDaemonSets entry. An entry copies node and mounter, 
 {{- end }}
 
 {{/*
-Whether to deploy the controller. In V3 it only cleans up what V2 Mountpoint Pods leave behind (with
-supportLegacyPodMounts) and removes V2's headroom scheduling gate (with experimental.reserveHeadroomForMountpointPods),
-so without either it has nothing to do.
+Whether to deploy the controller. In V3 it only cleans up what V2 Mountpoint Pods leave behind after an upgrade, so it
+follows supportLegacyPodMounts, the V2-to-V3 transition setting.
 */}}
 {{- define "aws-mountpoint-s3-csi-driver.deployController" -}}
-{{- if or .Values.supportLegacyPodMounts .Values.experimental.reserveHeadroomForMountpointPods -}}true{{- end -}}
+{{- if .Values.supportLegacyPodMounts -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Whether the controller removes V2's headroom scheduling gate. V2's headroom feature is part of what V2 leaves behind, so
+this needs supportLegacyPodMounts as well as experimental.reserveHeadroomForMountpointPods.
+*/}}
+{{- define "aws-mountpoint-s3-csi-driver.removeHeadroomGate" -}}
+{{- if and .Values.supportLegacyPodMounts .Values.experimental.reserveHeadroomForMountpointPods -}}true{{- end -}}
 {{- end -}}

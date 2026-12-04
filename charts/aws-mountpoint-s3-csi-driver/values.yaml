@@ -161,14 +161,14 @@ supportLegacySystemDMounts: true
 # after upgrading to V3 (daemonset mounter). This ensures V2 Mountpoint Pods
 # receive refreshed credentials during the transition period. It also deploys the
 # controller, which cleans up after those Mountpoint Pods once their workloads are gone.
-# With this and experimental.reserveHeadroomForMountpointPods both false, the chart
-# deploys no controller, as it has nothing to do.
+# With it false, the chart deploys no controller, as it has nothing to do.
 supportLegacyPodMounts: true
 
 experimental:
   # V3 has no Headroom Pods. If you used V2's "Reserving headroom for Mountpoint Pods" feature, keep this true while you
   # upgrade and until your workloads no longer add its s3.csi.aws.com/reserve-headroom-for-mppod scheduling gate: the
   # controller then removes the gate, so those Pods don't stay SchedulingGated, and it gets cluster-wide patch on pods for that.
+  # It needs supportLegacyPodMounts: true, the default.
   # See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/UPGRADING_TO_V3.md#upgrading-workloads-that-use-v2s-headroom-scheduling-gate
   reserveHeadroomForMountpointPods: false
 
