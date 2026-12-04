@@ -98,19 +98,23 @@ There is also [a feature request on Mountpoint](https://github.com/awslabs/mount
 When using S3 Outposts, it is required to include the full ARN for your Outpost bucket in the `bucketName` field.
 See [the S3 Outposts example](../examples/kubernetes/static_provisioning/outpost_bucket.yaml).
 
-## I'm using experimental "Reserving headroom for Mountpoint Pods" feature and my pods are stuck in `SchedulingGated`
+## My Pods are stuck in `SchedulingGated` after upgrading from v2
 
-The [Reserving headroom for Mountpoint Pods](./HEADROOM_FOR_MPPOD.md) requires you to add [Pod Scheduling Gates](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-scheduling-readiness/) to your Workload Pods to opt-in. The CSI Driver then creates necessary Headroom Pods and removes the scheduling gate - making it ready to be scheduled.
+They carry v2's headroom scheduling gate, `s3.csi.aws.com/reserve-headroom-for-mppod`, and v3 only removes it with `experimental.reserveHeadroomForMountpointPods: true`. To list them (it needs `jq`):
 
-If your Workload Pods are stuck in `SchedulingGated`, that means the CSI Driver fails to create Headroom Pods or remove the scheduling gate. In this case you can check the CSI Driver's controller logs to see if it experiences any errors:
+```bash
+kubectl get pods -A -o json | jq -r '.items[]
+  | select(any(.spec.schedulingGates[]?; .name == "s3.csi.aws.com/reserve-headroom-for-mppod"))
+  | "\(.metadata.namespace)/\(.metadata.name)"'
+```
+
+Set `experimental.reserveHeadroomForMountpointPods: true` and apply the change: the controller then removes the gate from them. Then remove the gate from your workloads, as described in [Upgrading workloads that use v2's headroom scheduling gate](UPGRADING_TO_V3.md#upgrading-workloads-that-use-v2s-headroom-scheduling-gate).
+
+If Pods stay gated with the setting on, check the controller's logs:
 
 ```bash
 $ kubectl logs -n kube-system -l app=s3-csi-controller
 ```
-
-See [logging guide](./LOGGING.md#the-controller-component-aws-s3-csi-controller) for more details.
-
-Another thing to ensure is that you're using correct scheduling gate, the CSI Driver expects the scheduling gate to be `s3.csi.aws.com/reserve-headroom-for-mppod`, and would ignore any other scheduling gates. See [configuration guide of Reserving headroom for Mountpoint Pods](./HEADROOM_FOR_MPPOD.md#how-is-it-used) feature for more details.
 
 ## My Pod is stuck at `ContainerCreating` with error "driver name s3.csi.aws.com not found in the list of registered CSI drivers"
 
