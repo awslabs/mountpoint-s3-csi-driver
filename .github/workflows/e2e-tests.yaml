@@ -200,7 +200,9 @@ jobs:
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
+      # Upgrade runs only run the upgrade suite, not the regular e2e tests, so they don't mark the image as passed.
       - name: Mark tests as passed
+        if: ${{ !inputs.run_upgrade_tests }}
         env:
           AWS_REGION: "${{ vars.AWS_REGION }}"
           REPOSITORY: "${{ steps.login-ecr.outputs.registry }}/${{ env.IMAGE_NAME }}"
