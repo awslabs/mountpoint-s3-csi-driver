@@ -213,12 +213,16 @@ func (cm *DrainStaleAttachmentCleaner) cleanupSucceededMountpointPods(ctx contex
 // pod slot, never serves a volume. Once its workload is gone the S3PA drops it, and nothing else would delete it: the
 // CSI node only handles Mountpoint Pods on its node, which a Pending one isn't on yet. A Pending Pod runs no
 // Mountpoint, so deleting it can't break a mount. Pods younger than drainStaleAttachmentThreshold are kept, since a V2
-// controller still running during the upgrade creates a Mountpoint Pod before the S3PA that references it.
+// controller still running during the upgrade creates a Mountpoint Pod before the S3PA that references it. Only Pods
+// with the label V2 sets on every Mountpoint Pod it creates are considered, so other Pods in the namespace are left alone.
 func (cm *DrainStaleAttachmentCleaner) cleanupUnreferencedPendingMountpointPods(ctx context.Context, existingPods map[string]*corev1.Pod, referenced map[string]bool) {
 	log := logf.FromContext(ctx)
 	now := time.Now().UTC()
 	for _, pod := range existingPods {
 		if !cm.isInMountpointNamespace(pod) || mppod.IsHeadroomPod(pod) {
+			continue
+		}
+		if _, isMountpointPod := pod.Labels[mppod.LabelCSIDriverVersion]; !isMountpointPod {
 			continue
 		}
 		if pod.Status.Phase != corev1.PodPending || referenced[pod.Name] {
