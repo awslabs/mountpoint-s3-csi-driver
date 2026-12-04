@@ -84,30 +84,30 @@ var helmChartNewVersion = os.Getenv("MOUNTPOINT_CSI_DRIVER_NEW_VERSION")
 var helmChartContainerRepository = os.Getenv("REPOSITORY")
 var helmChartContainerTag = os.Getenv("TAG")
 
-// sourceBuildVersion is the chart version a source build is packaged with.
+// sourceBuildVersion is the only version that means the chart and image built from the current commit. The source
+// build is packaged with it.
 const sourceBuildVersion = "0.0.0-source"
 
-// sourceBuildMajorVersion is the major version of a source build (a version with the "source" pre-release, e.g.
-// 0.0.0-source), which is V3 on
+// sourceBuildMajorVersion is the major version of the source build (sourceBuildVersion), which is V3 on
 // this branch. Chart.yaml can't tell us, since its version isn't bumped until release. Bump this when starting a new
 // major version's development branch.
 const sourceBuildMajorVersion = 3
 
-// isSourceBuild reports whether chart version v is a valid version with the "source" pre-release, e.g. 0.0.0-source,
-// which means the chart and image built from the current commit.
+// isSourceBuild reports whether chart version v is sourceBuildVersion.
 func isSourceBuild(v string) bool {
-	version, err := semver.StrictNewVersion(v)
-	return err == nil && version.Prerelease() == "source"
+	return v == sourceBuildVersion
 }
 
-// majorVersion returns the major version of chart version v, and false if v isn't a valid version.
+// majorVersion returns the major version of chart version v, and false if v isn't a valid version: a released
+// version, e.g. 2.9.2, or sourceBuildVersion. Any other version with the "source" pre-release, e.g. 3.1.0-source,
+// isn't valid.
 func majorVersion(v string) (uint64, bool) {
-	version, err := semver.StrictNewVersion(v)
-	if err != nil {
-		return 0, false
-	}
-	if version.Prerelease() == "source" {
+	if isSourceBuild(v) {
 		return sourceBuildMajorVersion, true
+	}
+	version, err := semver.StrictNewVersion(v)
+	if err != nil || version.Prerelease() == "source" {
+		return 0, false
 	}
 	return version.Major(), true
 }
