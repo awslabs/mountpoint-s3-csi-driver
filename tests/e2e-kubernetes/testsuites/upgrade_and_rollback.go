@@ -515,7 +515,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		} else {
 			chartPath = pullCSIDriver(settings, cfg, toVersion)
 		}
-		upgradeCSIDriver(cfg, f, toVersion, chartPath, isV2ToV3Migration)
+		upgradeCSIDriver(cfg, f, toVersion, chartPath, useSourceBuild, isV2ToV3Migration)
 
 		// Create Set C + Set D after the upgrade
 		framework.Logf("Creating Set C and Set D workloads after upgrade...")
@@ -682,12 +682,13 @@ func buildHelmValuesBase() map[string]any {
 	}
 }
 
-// buildHelmValuesForUpgrade creates Helm values for install/upgrade of the new version,
-// overriding the image fields to use the CI-built container from the current commit.
+// buildHelmValuesForUpgrade creates Helm values for install/upgrade of the new version.
+// With useSourceBuild, it overrides the image fields to use the CI-built container from the current commit. Otherwise
+// the new version is a released chart, which uses its own released image.
 // isV2ToV3Migration turns on removing V2's headroom scheduling gate.
-func buildHelmValuesForUpgrade(isV2ToV3Migration bool) map[string]any {
+func buildHelmValuesForUpgrade(useSourceBuild, isV2ToV3Migration bool) map[string]any {
 	values := buildHelmValuesBase()
-	if helmChartContainerRepository != "" && helmChartContainerTag != "" {
+	if useSourceBuild && helmChartContainerRepository != "" && helmChartContainerTag != "" {
 		values["image"] = map[string]any{
 			"repository": helmChartContainerRepository,
 			"tag":        helmChartContainerTag,
@@ -871,7 +872,7 @@ func monitorWorkloadsForDuration(
 }
 
 // upgradeCSIDriver upgrades the CSI Driver's Helm chart to the new version.
-func upgradeCSIDriver(cfg *action.Configuration, f *framework.Framework, version string, chartPath string, isV2ToV3Migration bool) {
+func upgradeCSIDriver(cfg *action.Configuration, f *framework.Framework, version string, chartPath string, useSourceBuild, isV2ToV3Migration bool) {
 	upgradeClient := action.NewUpgrade(cfg)
 	upgradeClient.Namespace = helmReleaseNamespace
 	upgradeClient.Version = version
@@ -882,7 +883,7 @@ func upgradeCSIDriver(cfg *action.Configuration, f *framework.Framework, version
 	chart, err := loader.Load(chartPath)
 	framework.ExpectNoError(err)
 
-	release, err := upgradeClient.RunWithContext(context.Background(), helmReleaseName, chart, buildHelmValuesForUpgrade(isV2ToV3Migration))
+	release, err := upgradeClient.RunWithContext(context.Background(), helmReleaseName, chart, buildHelmValuesForUpgrade(useSourceBuild, isV2ToV3Migration))
 	framework.ExpectNoError(err)
 
 	framework.Logf("Helm release %q updated to %v (from %q)", release.Name, version, chartPath)
