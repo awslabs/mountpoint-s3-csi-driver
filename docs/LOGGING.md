@@ -12,6 +12,8 @@ The controller component is responsible for spawning or assigning Mountpoint Pod
 If for some reason the controller fails to perform this operation,
 you might get a `Failed to find corresponding MountpointS3PodAttachment custom resource ...` error in your workload, or your workload might stuck in `ContainerCreating` status.
 
+In V3 the chart deploys the controller only with `supportLegacyPodMounts` or `experimental.reserveHeadroomForMountpointPods` set, to clean up after V2 Mountpoint Pods and to remove V2's headroom scheduling gate.
+
 In that case you can get the logs of the controller component by running:
 
 ```bash

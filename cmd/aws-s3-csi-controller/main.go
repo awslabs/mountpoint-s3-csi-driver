@@ -12,6 +12,7 @@ import (
 
 	"github.com/awslabs/mountpoint-s3-csi-driver/cmd/aws-s3-csi-controller/csicontroller"
 	crdv2 "github.com/awslabs/mountpoint-s3-csi-driver/pkg/api/v2"
+	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/util"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -51,19 +52,21 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := crdv2.SetupManagerIndices(mgr); err != nil {
-		log.Error(err, "Failed to setup field indexers")
-		os.Exit(1)
-	}
+	// With supportLegacyPodMounts, a single periodic cleaner drains what V2 Mountpoint Pods leave behind: it prunes stale
+	// S3PA attachments, deletes completed Mountpoint Pods and removes leftover Headroom Pods, but never spawns new ones.
+	// Without it, the chart grants no access to S3PAs or the Mountpoint namespace, so the cleaner doesn't run.
+	if util.SupportLegacyPodMounts() {
+		if err := crdv2.SetupManagerIndices(mgr); err != nil {
+			log.Error(err, "Failed to setup field indexers")
+			os.Exit(1)
+		}
 
-	// A single periodic cleaner drains what V2 Mountpoint Pods leave behind: it prunes stale S3PA attachments, deletes
-	// completed Mountpoint Pods and removes leftover Headroom Pods, but never spawns new ones.
-	log.Info("Running controller in drain-only mode")
-
-	cleaner := csicontroller.NewDrainStaleAttachmentCleaner(mgr.GetClient(), *mountpointNamespace)
-	if err := cleaner.SetupWithManager(mgr); err != nil {
-		log.Error(err, "Failed to add drain-only stale attachment cleaner to manager")
-		os.Exit(1)
+		log.Info("Running controller in drain-only mode")
+		cleaner := csicontroller.NewDrainStaleAttachmentCleaner(mgr.GetClient(), *mountpointNamespace)
+		if err := cleaner.SetupWithManager(mgr); err != nil {
+			log.Error(err, "Failed to add drain-only stale attachment cleaner to manager")
+			os.Exit(1)
+		}
 	}
 
 	// V3 has no Headroom Pods. With experimental.reserveHeadroomForMountpointPods set, it removes V2's headroom
