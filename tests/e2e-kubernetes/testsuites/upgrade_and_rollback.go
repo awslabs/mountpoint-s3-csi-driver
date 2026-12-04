@@ -84,26 +84,12 @@ var helmChartNewVersion = os.Getenv("MOUNTPOINT_CSI_DRIVER_NEW_VERSION")
 var helmChartContainerRepository = os.Getenv("REPOSITORY")
 var helmChartContainerTag = os.Getenv("TAG")
 
-// isMajorVersionUpgrade indicates the upgrade crosses a major version boundary, so rolling
-// the driver back to the previous major version cannot serve mounts created by the new major
-// version. In that case, workloads created on the new version (Set D) cannot survive the
-// rollback and must be terminated before it. It's false for a same-major upgrade, where
-// Set D is kept through the rollback and monitored to verify existing workloads survive.
-var isMajorVersionUpgrade = crossesMajorVersion(helmChartPreviousVersion, helmChartNewVersion)
-
-// isV2ToV3Migration marks an upgrade from V2 (a Mountpoint Pod per volume) to V3 (the mounter DaemonSet): from a 2.x
-// release to a source build, which is V3 on this branch, or to a 3.x release. On top of the usual checks, the test then
-// creates two workloads that are stuck on V2 when the driver is upgraded, and checks that V3 recovers both and cleans
-// up after them:
-//   - one whose V2 Mountpoint Pod can't be scheduled, so it's Pending at the upgrade, and
-//   - one carrying V2's headroom scheduling gate, which the V2 controller leaves in place with headroom off. The
-//     upgrade turns on experimental.reserveHeadroomForMountpointPods, so V3 removes it.
-//
-// It's always a major-version upgrade, so isMajorVersionUpgrade is true too.
-var isV2ToV3Migration = isV2ToV3Upgrade(helmChartPreviousVersion, helmChartNewVersion)
+// sourceBuildVersion is the chart version a source build is packaged with.
+const sourceBuildVersion = "0.0.0-source"
 
 // sourceBuildMajorVersion is the major version of a source build (a new version ending in "-source"), which is V3 on
-// this branch. Chart.yaml can't tell us, since its version isn't bumped until release.
+// this branch. Chart.yaml can't tell us, since its version isn't bumped until release. Bump this when starting a new
+// major version's development branch.
 const sourceBuildMajorVersion = 3
 
 // majorVersion returns the major version of chart version v, and false if v isn't a valid version.
@@ -119,13 +105,23 @@ func majorVersion(v string) (uint64, bool) {
 }
 
 // crossesMajorVersion reports whether upgrading from chart version from to chart version to changes the major version.
+// Rolling the driver back to the previous major version then can't serve mounts created by the new one, so workloads
+// created on the new version (Set D) can't survive the rollback and are terminated before it. On a same-major upgrade,
+// Set D is kept through the rollback and monitored to verify existing workloads survive.
 func crossesMajorVersion(from, to string) bool {
 	fromMajor, okFrom := majorVersion(from)
 	toMajor, okTo := majorVersion(to)
 	return okFrom && okTo && fromMajor != toMajor
 }
 
-// isV2ToV3Upgrade reports whether upgrading from chart version from to chart version to goes from V2 to V3.
+// isV2ToV3Upgrade reports whether upgrading from chart version from to chart version to goes from V2 (a Mountpoint Pod
+// per volume) to V3 (the mounter DaemonSet). On top of the usual checks, the test then creates two workloads that are
+// stuck on V2 when the driver is upgraded, and checks that V3 recovers both and cleans up after them:
+//   - one whose V2 Mountpoint Pod can't be scheduled, so it's Pending at the upgrade, and
+//   - one carrying V2's headroom scheduling gate, which the V2 controller leaves in place with headroom off. The
+//     upgrade turns on experimental.reserveHeadroomForMountpointPods, so V3 removes it.
+//
+// It's always a major-version upgrade too.
 func isV2ToV3Upgrade(from, to string) bool {
 	fromMajor, okFrom := majorVersion(from)
 	toMajor, okTo := majorVersion(to)
@@ -459,6 +455,9 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 	runUpgradeTest := func(ctx context.Context, fromVersion, toVersion string, useSourceBuild bool) {
 		settings, cfg := setupTestEnvironment(ctx)
 		framework.Logf("Testing upgrade from %q to %q...", fromVersion, toVersion)
+		isMajorVersionUpgrade := crossesMajorVersion(fromVersion, toVersion)
+		isV2ToV3Migration := isV2ToV3Upgrade(fromVersion, toVersion)
+		framework.Logf("Major version upgrade: %t, V2 to V3 migration: %t", isMajorVersionUpgrade, isV2ToV3Migration)
 
 		// Install the previous version with token expiration patching
 		chartPath := pullCSIDriver(settings, cfg, fromVersion)
@@ -508,7 +507,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		} else {
 			chartPath = pullCSIDriver(settings, cfg, toVersion)
 		}
-		upgradeCSIDriver(cfg, f, toVersion, chartPath)
+		upgradeCSIDriver(cfg, f, toVersion, chartPath, isV2ToV3Migration)
 
 		// Create Set C + Set D after the upgrade
 		framework.Logf("Creating Set C and Set D workloads after upgrade...")
@@ -637,8 +636,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 
 			settings, cfg := setupTestEnvironment(ctx)
 			latestVersion := getLatestReleasedVersion(settings, cfg)
-			// Using "0.0.0" as a placeholder version for the new commit being tested
-			runUpgradeTest(ctx, latestVersion, "0.0.0", true)
+			runUpgradeTest(ctx, latestVersion, sourceBuildVersion, true)
 		})
 	} else {
 		// Run version-to-version upgrade test
@@ -671,7 +669,8 @@ func buildHelmValuesBase() map[string]any {
 
 // buildHelmValuesForUpgrade creates Helm values for install/upgrade of the new version,
 // overriding the image fields to use the CI-built container from the current commit.
-func buildHelmValuesForUpgrade() map[string]any {
+// isV2ToV3Migration turns on removing V2's headroom scheduling gate.
+func buildHelmValuesForUpgrade(isV2ToV3Migration bool) map[string]any {
 	values := buildHelmValuesBase()
 	if helmChartContainerRepository != "" && helmChartContainerTag != "" {
 		values["image"] = map[string]any{
@@ -857,7 +856,7 @@ func monitorWorkloadsForDuration(
 }
 
 // upgradeCSIDriver upgrades the CSI Driver's Helm chart to the new version.
-func upgradeCSIDriver(cfg *action.Configuration, f *framework.Framework, version string, chartPath string) {
+func upgradeCSIDriver(cfg *action.Configuration, f *framework.Framework, version string, chartPath string, isV2ToV3Migration bool) {
 	upgradeClient := action.NewUpgrade(cfg)
 	upgradeClient.Namespace = helmReleaseNamespace
 	upgradeClient.Version = version
@@ -868,7 +867,7 @@ func upgradeCSIDriver(cfg *action.Configuration, f *framework.Framework, version
 	chart, err := loader.Load(chartPath)
 	framework.ExpectNoError(err)
 
-	release, err := upgradeClient.RunWithContext(context.Background(), helmReleaseName, chart, buildHelmValuesForUpgrade())
+	release, err := upgradeClient.RunWithContext(context.Background(), helmReleaseName, chart, buildHelmValuesForUpgrade(isV2ToV3Migration))
 	framework.ExpectNoError(err)
 
 	framework.Logf("Helm release %q updated to %v (from %q)", release.Name, version, chartPath)
