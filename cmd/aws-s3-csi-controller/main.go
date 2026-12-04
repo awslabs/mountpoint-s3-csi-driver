@@ -3,6 +3,9 @@
 // deletes completed Mountpoint Pods and removes leftover Headroom Pods. It never creates Pods.
 // It doesn't implement CSI's controller service as of today.
 //
+// TODO: When dynamic provisioning is added, the chart will deploy the controller whatever supportLegacyPodMounts is, so
+// gate the V2 cleanup on supportLegacyPodMounts here then.
+//
 // See /docs/ARCHITECTURE.md for more details.
 package main
 
