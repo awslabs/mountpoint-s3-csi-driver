@@ -7,6 +7,10 @@ on:
         description: "Previous version to upgrade from (e.g., 1.14.1)"
       new_version:
         description: "New version to upgrade to (e.g., 2.0.0-beta)"
+      exclude_families:
+        description: "Comma-separated OS families from .github/matrix.yaml to leave out of the run, e.g. AmazonLinux2023 for V1 -> V3, as V1 fails there with SELinux enforcing. A family left out is untested."
+        type: string
+        default: ""
 
 permissions:
   id-token: write
@@ -22,4 +26,5 @@ jobs:
       run_upgrade_tests: true
       upgrade_tests_old_version: "${{ inputs.old_version }}"
       upgrade_tests_new_version: "${{ inputs.new_version }}"
+      exclude_families: ${{ inputs.exclude_families }}
     secrets: inherit
