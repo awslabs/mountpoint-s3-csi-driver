@@ -79,7 +79,7 @@ function helm_install_driver() {
     --kubeconfig ${KUBECONFIG}
   # First, as on clusters provisioning nodes on demand (e.g. EKS Auto Mode), the daemonsets' pods only appear
   # once a node gets provisioned for the controller.
-  # The chart deploys the controller only with supportLegacyPodMounts or experimental.reserveHeadroomForMountpointPods.
+  # The chart deploys the controller only with supportLegacyPodMounts.
   if $KUBECTL_BIN get deployment s3-csi-controller -n kube-system --kubeconfig $KUBECONFIG >/dev/null 2>&1; then
     $KUBECTL_BIN rollout status deployment s3-csi-controller -n kube-system --timeout=5m --kubeconfig $KUBECONFIG
   fi
