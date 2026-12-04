@@ -91,15 +91,29 @@ var helmChartContainerTag = os.Getenv("TAG")
 // Set D is kept through the rollback and monitored to verify existing workloads survive.
 var isMajorVersionUpgrade = os.Getenv("MOUNTPOINT_CSI_DRIVER_IS_MAJOR_VERSION_UPGRADE") == "true"
 
-// isV2ToV3Migration marks an upgrade from V2 (a Mountpoint Pod per volume) to V3 (the mounter DaemonSet). On top of the
-// usual checks, the test then creates two workloads that are stuck on V2 when the driver is upgraded, and checks that
-// V3 recovers both and cleans up after them:
+// isV2ToV3Migration marks an upgrade from V2 (a Mountpoint Pod per volume) to V3 (the mounter DaemonSet): from a 2.x
+// release to a source build, which is V3 on this branch, or to a 3.x release. On top of the usual checks, the test then
+// creates two workloads that are stuck on V2 when the driver is upgraded, and checks that V3 recovers both and cleans
+// up after them:
 //   - one whose V2 Mountpoint Pod can't be scheduled, so it's Pending at the upgrade, and
 //   - one carrying V2's headroom scheduling gate, which the V2 controller leaves in place with headroom off. The
 //     upgrade turns on experimental.reserveHeadroomForMountpointPods, so V3 removes it.
 //
 // It implies a major-version upgrade, since V2 can't serve V3 mounts after a rollback.
-var isV2ToV3Migration = os.Getenv("MOUNTPOINT_CSI_IS_V2_TO_V3_MIGRATION") == "true"
+var isV2ToV3Migration = isV2ToV3Upgrade(helmChartPreviousVersion, helmChartNewVersion)
+
+// isV2ToV3Upgrade reports whether upgrading from chart version from to chart version to goes from V2 to V3.
+func isV2ToV3Upgrade(from, to string) bool {
+	fromVersion, err := semver.NewVersion(from)
+	if err != nil || fromVersion.Major() != 2 {
+		return false
+	}
+	if strings.HasSuffix(to, "-source") {
+		return true
+	}
+	toVersion, err := semver.NewVersion(to)
+	return err == nil && toVersion.Major() >= 3
+}
 
 // v2UnschedulableMemoryRequest is a V2 Mountpoint Pod memory request no test node can fit, so the Pod stays Pending.
 // V3 ignores the volume attribute that sets it.
@@ -617,7 +631,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 			}
 
 			if isV2ToV3Migration && !isMajorVersionUpgrade {
-				Fail("A V2 -> V3 migration (`MOUNTPOINT_CSI_IS_V2_TO_V3_MIGRATION`) crosses a major version, so also set `MOUNTPOINT_CSI_DRIVER_IS_MAJOR_VERSION_UPGRADE=true`")
+				Fail("A V2 -> V3 upgrade crosses a major version, so also set `MOUNTPOINT_CSI_DRIVER_IS_MAJOR_VERSION_UPGRADE=true`")
 			}
 			_, _ = setupTestEnvironment(ctx)
 			framework.Logf("Testing upgrade from %q to %q...", helmChartPreviousVersion, helmChartNewVersion)

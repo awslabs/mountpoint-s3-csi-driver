@@ -11,14 +11,6 @@ on:
         description: "Set true when the upgrade crosses a major version boundary (e.g. 1.x -> 2.x). Terminates new-version workloads before rollback instead of keeping them, since they can't survive a rollback to the previous major version."
         type: boolean
         default: false
-      is_v2_to_v3_migration:
-        description: "Set true for a V2 -> V3 upgrade (also set is_major_version_upgrade). Also checks workloads stuck on V2 at the upgrade: one whose Mountpoint Pod is Pending, and one carrying V2's headroom scheduling gate."
-        type: boolean
-        default: false
-      exclude_families:
-        description: "Comma-separated OS families from .github/matrix.yaml to leave out of the run, e.g. AmazonLinux2023. Say why in the run's notes: a family left out is untested."
-        type: string
-        default: ""
 
 permissions:
   id-token: write
@@ -35,6 +27,4 @@ jobs:
       upgrade_tests_old_version: "${{ inputs.old_version }}"
       upgrade_tests_new_version: "${{ inputs.new_version }}"
       upgrade_tests_is_major_version_upgrade: ${{ inputs.is_major_version_upgrade }}
-      upgrade_tests_is_v2_to_v3_migration: ${{ inputs.is_v2_to_v3_migration }}
-      exclude_families: ${{ inputs.exclude_families }}
     secrets: inherit

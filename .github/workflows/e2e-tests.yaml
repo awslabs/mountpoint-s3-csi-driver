@@ -25,14 +25,6 @@ on:
         required: false
         type: boolean
         description: "Only used if `run_upgrade_tests` is true. Set true when the upgrade crosses a major version boundary; terminates new-version workloads before rollback since they can't survive a rollback to the previous major version."
-      upgrade_tests_is_v2_to_v3_migration:
-        required: false
-        type: boolean
-        description: "Only used if `run_upgrade_tests` is true. Set true for a V2 -> V3 upgrade, to also check workloads stuck on V2 at the upgrade."
-      exclude_families:
-        required: false
-        type: string
-        description: "Comma-separated OS families to leave out of the matrix, e.g. AmazonLinux2023."
 
 concurrency:
   group: e2e-cluster-${{ inputs.environment }}
@@ -52,7 +44,6 @@ jobs:
     with:
       # Upgrade tests replace the regular ones; the scheduling tests only exist on feature/daemonset-architecture.
       regular_tests_only: ${{ inputs.run_upgrade_tests || github.base_ref != 'feature/daemonset-architecture' }}
-      exclude_families: ${{ inputs.exclude_families || '' }}
     permissions:
       contents: read
   build:
@@ -114,7 +105,6 @@ jobs:
       MOUNTPOINT_CSI_DRIVER_PREVIOUS_VERSION: "${{ inputs.upgrade_tests_old_version }}"
       MOUNTPOINT_CSI_DRIVER_NEW_VERSION: "${{ inputs.upgrade_tests_new_version }}"
       MOUNTPOINT_CSI_DRIVER_IS_MAJOR_VERSION_UPGRADE: "${{ inputs.upgrade_tests_is_major_version_upgrade }}"
-      MOUNTPOINT_CSI_IS_V2_TO_V3_MIGRATION: "${{ inputs.upgrade_tests_is_v2_to_v3_migration }}"
     steps:
       - name: Checkout
         uses: actions/checkout@v7
