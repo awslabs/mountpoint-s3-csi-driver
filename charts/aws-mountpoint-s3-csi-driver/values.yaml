@@ -159,14 +159,17 @@ supportLegacySystemDMounts: true
 
 # Set to true to enable credential refresh for legacy V2 (pod-mounter) mounts
 # after upgrading to V3 (daemonset mounter). This ensures V2 Mountpoint Pods
-# receive refreshed credentials during the transition period.
+# receive refreshed credentials during the transition period. It also deploys the
+# controller, which cleans up after those Mountpoint Pods once their workloads are gone.
+# With this and experimental.reserveHeadroomForMountpointPods both false, the chart
+# deploys no controller, as it has nothing to do.
 supportLegacyPodMounts: true
 
 experimental:
-  # V3 has no Headroom Pods. If you used V2's "Reserving headroom for Mountpoint Pods" feature, keep this true while
-  # your Pod specs still carry its s3.csi.aws.com/reserve-headroom-for-mppod scheduling gate: the controller then
-  # removes the gate, so those Pods don't stay SchedulingGated, and it gets cluster-wide patch on pods for that.
-  # See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/TROUBLESHOOTING.md#my-pods-are-stuck-in-schedulinggated-after-upgrading-from-v2
+  # V3 has no Headroom Pods. If you used V2's "Reserving headroom for Mountpoint Pods" feature, keep this true while you
+  # upgrade and until your workloads no longer add its s3.csi.aws.com/reserve-headroom-for-mppod scheduling gate: the
+  # controller then removes the gate, so those Pods don't stay SchedulingGated, and it gets cluster-wide patch on pods for that.
+  # See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/UPGRADING_TO_V3.md#upgrading-workloads-that-use-v2s-headroom-scheduling-gate
   reserveHeadroomForMountpointPods: false
 
 # The default mounter DaemonSet, s3-csi-mounter, which runs every Mountpoint process on the nodes the

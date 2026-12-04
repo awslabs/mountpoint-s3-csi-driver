@@ -215,3 +215,12 @@ then one pair per additionalDaemonSets entry. An entry copies node and mounter, 
 {{- end }}
 {{- toJson (dict "pairs" $pairs) }}
 {{- end }}
+
+{{/*
+Whether to deploy the controller. In V3 it only cleans up what V2 Mountpoint Pods leave behind (with
+supportLegacyPodMounts) and removes V2's headroom scheduling gate (with experimental.reserveHeadroomForMountpointPods),
+so without either it has nothing to do.
+*/}}
+{{- define "aws-mountpoint-s3-csi-driver.deployController" -}}
+{{- if or .Values.supportLegacyPodMounts .Values.experimental.reserveHeadroomForMountpointPods -}}true{{- end -}}
+{{- end -}}
