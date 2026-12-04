@@ -87,9 +87,9 @@ var helmChartContainerTag = os.Getenv("TAG")
 // isMajorVersionUpgrade indicates the upgrade crosses a major version boundary, so rolling
 // the driver back to the previous major version cannot serve mounts created by the new major
 // version. In that case, workloads created on the new version (Set D) cannot survive the
-// rollback and must be terminated before it. Defaults to false (same-major upgrade), where
+// rollback and must be terminated before it. It's false for a same-major upgrade, where
 // Set D is kept through the rollback and monitored to verify existing workloads survive.
-var isMajorVersionUpgrade = os.Getenv("MOUNTPOINT_CSI_DRIVER_IS_MAJOR_VERSION_UPGRADE") == "true"
+var isMajorVersionUpgrade = crossesMajorVersion(helmChartPreviousVersion, helmChartNewVersion)
 
 // isV2ToV3Migration marks an upgrade from V2 (a Mountpoint Pod per volume) to V3 (the mounter DaemonSet): from a 2.x
 // release to a source build, which is V3 on this branch, or to a 3.x release. On top of the usual checks, the test then
@@ -99,20 +99,37 @@ var isMajorVersionUpgrade = os.Getenv("MOUNTPOINT_CSI_DRIVER_IS_MAJOR_VERSION_UP
 //   - one carrying V2's headroom scheduling gate, which the V2 controller leaves in place with headroom off. The
 //     upgrade turns on experimental.reserveHeadroomForMountpointPods, so V3 removes it.
 //
-// It implies a major-version upgrade, since V2 can't serve V3 mounts after a rollback.
+// It's always a major-version upgrade, so isMajorVersionUpgrade is true too.
 var isV2ToV3Migration = isV2ToV3Upgrade(helmChartPreviousVersion, helmChartNewVersion)
+
+// sourceBuildMajorVersion is the major version of a source build (a new version ending in "-source"), which is V3 on
+// this branch. Chart.yaml can't tell us, since its version isn't bumped until release.
+const sourceBuildMajorVersion = 3
+
+// majorVersion returns the major version of chart version v, and false if v isn't a valid version.
+func majorVersion(v string) (uint64, bool) {
+	if strings.HasSuffix(v, "-source") {
+		return sourceBuildMajorVersion, true
+	}
+	version, err := semver.NewVersion(v)
+	if err != nil {
+		return 0, false
+	}
+	return version.Major(), true
+}
+
+// crossesMajorVersion reports whether upgrading from chart version from to chart version to changes the major version.
+func crossesMajorVersion(from, to string) bool {
+	fromMajor, okFrom := majorVersion(from)
+	toMajor, okTo := majorVersion(to)
+	return okFrom && okTo && fromMajor != toMajor
+}
 
 // isV2ToV3Upgrade reports whether upgrading from chart version from to chart version to goes from V2 to V3.
 func isV2ToV3Upgrade(from, to string) bool {
-	fromVersion, err := semver.NewVersion(from)
-	if err != nil || fromVersion.Major() != 2 {
-		return false
-	}
-	if strings.HasSuffix(to, "-source") {
-		return true
-	}
-	toVersion, err := semver.NewVersion(to)
-	return err == nil && toVersion.Major() >= 3
+	fromMajor, okFrom := majorVersion(from)
+	toMajor, okTo := majorVersion(to)
+	return okFrom && okTo && fromMajor == 2 && toMajor >= 3
 }
 
 // v2UnschedulableMemoryRequest is a V2 Mountpoint Pod memory request no test node can fit, so the Pod stays Pending.
@@ -630,9 +647,6 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 				Fail("Please set the previous and new versions to test using `MOUNTPOINT_CSI_DRIVER_PREVIOUS_VERSION` and `MOUNTPOINT_CSI_DRIVER_NEW_VERSION` environment variables")
 			}
 
-			if isV2ToV3Migration && !isMajorVersionUpgrade {
-				Fail("A V2 -> V3 upgrade crosses a major version, so also set `MOUNTPOINT_CSI_DRIVER_IS_MAJOR_VERSION_UPGRADE=true`")
-			}
 			_, _ = setupTestEnvironment(ctx)
 			framework.Logf("Testing upgrade from %q to %q...", helmChartPreviousVersion, helmChartNewVersion)
 
