@@ -105,6 +105,11 @@ func (cm *StaleAttachmentCleaner) RunCleanup(ctx context.Context) error {
 
 	cm.emptyBefore, cm.emptyNow = cm.emptyNow, map[types.UID]string{}
 
+	// Before cleanupStaleWorkloads, as it removes Mountpoint Pods from s3paList even if saving fails
+	if err := cm.cleanupOrphanedMountpointPods(ctx, existingPods, s3paList); err != nil {
+		log.Error(err, "Error cleaning up orphaned Mountpoint Pods")
+	}
+
 	// Check each S3PodAttachment for stale workload references
 	for _, s3pa := range s3paList.Items {
 		if err := cm.cleanupStaleWorkloads(ctx, &s3pa, existingPods); err != nil {
@@ -220,6 +225,46 @@ func (cm *StaleAttachmentCleaner) cleanupStaleWorkloads(ctx context.Context, s3p
 	for _, mpPodName := range needsUnmount {
 		if err := cm.reconciler.addNeedsUnmountAnnotation(ctx, mpPodName, log); err != nil {
 			return err
+		}
+	}
+
+	return nil
+}
+
+// cleanupOrphanedMountpointPods adds "s3.csi.aws.com/needs-unmount" annotation to orphaned Mountpoint Pods.
+//
+// A Mountpoint Pod is considered orphaned if no S3PodAttachment references it and it is older than staleAttachmentThreshold
+// (e.g. the controller failed to annotate it after removing it from its S3PodAttachment).
+func (cm *StaleAttachmentCleaner) cleanupOrphanedMountpointPods(ctx context.Context, existingPods map[string]*corev1.Pod, s3paList *crdv2.MountpointS3PodAttachmentList) error {
+	log := logf.FromContext(ctx)
+
+	referencedPods := make(map[string]bool)
+	for _, s3pa := range s3paList.Items {
+		for mpPodName := range s3pa.Spec.MountpointS3PodAttachments {
+			referencedPods[mpPodName] = true
+		}
+	}
+
+	now := time.Now().UTC()
+
+	for _, pod := range existingPods {
+		// Skip if not in Mountpoint namespace or a Headroom Pod
+		if !cm.reconciler.isInMountpointNamespace(pod) || mppod.IsHeadroomPod(pod) {
+			continue
+		}
+
+		// Skip if referenced, already annotated or too new as its S3PodAttachment might not be in the cache yet
+		if referencedPods[pod.Name] || pod.Annotations[mppod.AnnotationNeedsUnmount] == "true" ||
+			now.Sub(pod.CreationTimestamp.Time) <= staleAttachmentThreshold {
+			continue
+		}
+
+		log.Info("Adding "+mppod.AnnotationNeedsUnmount+" annotation to orphaned Mountpoint Pod",
+			"mountpointPod", pod.Name)
+		if err := cm.reconciler.addNeedsUnmountAnnotation(ctx, pod.Name, log); err != nil {
+			log.Error(err, "Failed to annotate orphaned Mountpoint Pod",
+				"mountpointPod", pod.Name)
+			continue
 		}
 	}
 

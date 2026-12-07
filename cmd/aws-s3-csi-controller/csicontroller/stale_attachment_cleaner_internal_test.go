@@ -8,7 +8,9 @@ import (
 
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -298,6 +300,66 @@ func TestStaleAttachmentCleanerRemovesEmptyMountpointPodBeforeAnnotating(t *test
 	}
 	assert.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(mpPod), mpPod))
 	assert.Equals(t, "true", mpPod.Annotations[mppod.AnnotationNeedsUnmount])
+}
+
+func TestStaleAttachmentCleanerAnnotatesOrphanedMountpointPods(t *testing.T) {
+	ctx := context.Background()
+	namespace := testPodConfig().Namespace
+	old := metav1.NewTime(time.Now().UTC().Add(-staleAttachmentThreshold - time.Second))
+	orphaned := &corev1.Pod{Name: "mp-orphaned", Namespace: namespace, CreationTimestamp: old}
+	notOrphaned := []*corev1.Pod{
+		// Referenced by the S3PodAttachment
+		{Name: "mp-active", Namespace: namespace, CreationTimestamp: old},
+		// Its S3PodAttachment might not be in the cache yet
+		{Name: "mp-new", Namespace: namespace, CreationTimestamp: metav1.NewTime(time.Now().UTC())},
+		{Name: "hr-orphaned", Namespace: namespace, CreationTimestamp: old},
+		{Name: "workload", Namespace: "default", CreationTimestamp: old},
+	}
+	objects := []client.Object{newS3PA("s3pa-active", activeAttachments()), orphaned}
+	for _, pod := range notOrphaned {
+		objects = append(objects, pod)
+	}
+	c, reconciler := newReconcilerWithObjects(t, objects...)
+	cleaner := NewStaleAttachmentCleaner(reconciler)
+
+	assert.NoError(t, cleaner.RunCleanup(ctx))
+
+	assert.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(orphaned), orphaned))
+	assert.Equals(t, "true", orphaned.Annotations[mppod.AnnotationNeedsUnmount])
+	for _, pod := range notOrphaned {
+		assert.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(pod), pod))
+		if _, ok := pod.Annotations[mppod.AnnotationNeedsUnmount]; ok {
+			t.Errorf("expected Pod %q not to be annotated", pod.Name)
+		}
+	}
+}
+
+func TestStaleAttachmentCleanerDoesNotAnnotateMountpointPodIfRemovalFails(t *testing.T) {
+	ctx := context.Background()
+	attachments := activeAttachments()
+	attachments["mp-empty"] = []crdv2.WorkloadAttachment{}
+	s3pa := newS3PA("s3pa-empty-mp", attachments)
+	mpPod := &corev1.Pod{Name: "mp-empty", Namespace: testPodConfig().Namespace,
+		CreationTimestamp: metav1.NewTime(time.Now().UTC().Add(-staleAttachmentThreshold - time.Second))}
+	c := fake.NewClientBuilder().
+		WithScheme(testScheme()).
+		WithObjects(s3pa, mpPod).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+				// A reconcile assigned a new workload to it in the meantime
+				return apierrors.NewConflict(schema.GroupResource{}, obj.GetName(), nil)
+			},
+		}).
+		Build()
+	reconciler := &Reconciler{Client: c, mountpointPodConfig: testPodConfig(), s3paExpectations: newExpectations()}
+	cleaner := NewStaleAttachmentCleaner(reconciler)
+
+	assert.NoError(t, cleaner.RunCleanup(ctx))
+
+	assert.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(mpPod), mpPod))
+	if _, ok := mpPod.Annotations[mppod.AnnotationNeedsUnmount]; ok {
+		t.Error("expected Mountpoint Pod still in MountpointS3PodAttachment not to be annotated")
+	}
 }
 
 func TestReconcilerRequeuesWorkloadOfMissingMountpointPod(t *testing.T) {
