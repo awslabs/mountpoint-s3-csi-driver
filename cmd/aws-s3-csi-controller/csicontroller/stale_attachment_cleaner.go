@@ -6,7 +6,9 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	crdv2 "github.com/awslabs/mountpoint-s3-csi-driver/pkg/api/v2"
@@ -117,7 +119,8 @@ func (cm *StaleAttachmentCleaner) RunCleanup(ctx context.Context) error {
 // cleanupStaleWorkloads removes stale workload references from a single S3PodAttachment.
 // A workload reference is considered stale if the referenced Pod no longer exists in the cluster
 // and the attachment is older than staleAttachmentThreshold (this is to avoid race condition with reconciler).
-// If a Mountpoint Pod has zero attachments after cleanup, "s3.csi.aws.com/needs-unmount" annotation is added and its entry in S3PodAttachment is deleted.
+// Workload references to a Mountpoint Pod that no longer exists are removed too, once all of them are older than staleAttachmentThreshold.
+// If a Mountpoint Pod has zero attachments after cleanup, its entry in S3PodAttachment is deleted and "s3.csi.aws.com/needs-unmount" annotation is added.
 // If S3PodAttachment has no remaining Mountpoint Pods, the entire S3PodAttachment is deleted.
 func (cm *StaleAttachmentCleaner) cleanupStaleWorkloads(ctx context.Context, s3pa *crdv2.MountpointS3PodAttachment, existingPods map[string]*corev1.Pod) error {
 	log := logf.FromContext(ctx).WithValues("s3pa", s3pa.Name)
@@ -133,17 +136,21 @@ func (cm *StaleAttachmentCleaner) cleanupStaleWorkloads(ctx context.Context, s3p
 	}
 
 	modified := false
+	var needsUnmount []string
+	var staleWorkloads []crdv2.WorkloadAttachment
 
 	now := time.Now().UTC()
 
 	// Check each mountpoint pod's attachments
 	for mpPodName, attachments := range s3pa.Spec.MountpointS3PodAttachments {
 		var validAttachments []crdv2.WorkloadAttachment
+		hasNewAttachment := false
 
 		for _, attachment := range attachments {
 			// Check if pod exists and attachment is not too new
 			_, exists := existingPods[attachment.WorkloadPodUID]
 			isStale := now.Sub(attachment.AttachmentTime.Time) > staleAttachmentThreshold
+			hasNewAttachment = hasNewAttachment || !isStale
 
 			if exists || !isStale {
 				validAttachments = append(validAttachments, attachment)
@@ -156,10 +163,23 @@ func (cm *StaleAttachmentCleaner) cleanupStaleWorkloads(ctx context.Context, s3p
 			}
 		}
 
-		if len(validAttachments) == 0 {
-			if err := cm.reconciler.addNeedsUnmountAnnotation(ctx, mpPodName, log); err != nil {
-				return err
+		// Check if Mountpoint Pod exists, unless an attachment is too new as its Mountpoint Pod might not be cached yet
+		if len(validAttachments) > 0 && !hasNewAttachment {
+			_, err := cm.reconciler.getMountpointPod(ctx, mpPodName)
+			if err != nil {
+				if !apierrors.IsNotFound(err) {
+					return err
+				}
+				modified = true
+				log.Info("Removing workload references to missing Mountpoint Pod",
+					"mountpointPod", mpPodName)
+				staleWorkloads = append(staleWorkloads, validAttachments...)
+				validAttachments = nil
 			}
+		}
+
+		if len(validAttachments) == 0 {
+			needsUnmount = append(needsUnmount, mpPodName)
 			delete(s3pa.Spec.MountpointS3PodAttachments, mpPodName)
 		} else {
 			s3pa.Spec.MountpointS3PodAttachments[mpPodName] = validAttachments
@@ -175,12 +195,32 @@ func (cm *StaleAttachmentCleaner) cleanupStaleWorkloads(ctx context.Context, s3p
 		if err := cm.reconciler.deleteS3PodAttachment(ctx, s3pa, reason, log); err != nil {
 			return fmt.Errorf("Failed to delete MountpointS3PodAttachment %q (%s): %w", s3pa.Name, reason, err)
 		}
-		return nil
+	} else if modified || len(needsUnmount) > 0 {
+		// Update the S3PodAttachment if modified
+		if err := cm.reconciler.Update(ctx, s3pa); err != nil {
+			return err
+		}
 	}
 
-	// Update the S3PodAttachment if modified
-	if modified {
-		return cm.reconciler.Update(ctx, s3pa)
+	// Reconcile workloads of missing Mountpoint Pods again, so they get a new Mountpoint Pod
+	for _, attachment := range staleWorkloads {
+		workloadPod, exists := existingPods[attachment.WorkloadPodUID]
+		if !exists {
+			continue
+		}
+		select {
+		case cm.reconciler.staleWorkloads <- event.GenericEvent{Object: workloadPod}:
+		default:
+			log.Info("Failed to requeue workload pod, it will be reconciled on its next update",
+				"workloadUID", attachment.WorkloadPodUID)
+		}
+	}
+
+	// Annotate only once removed, to avoid racing a reconcile that assigns a new workload to them
+	for _, mpPodName := range needsUnmount {
+		if err := cm.reconciler.addNeedsUnmountAnnotation(ctx, mpPodName, log); err != nil {
+			return err
+		}
 	}
 
 	return nil

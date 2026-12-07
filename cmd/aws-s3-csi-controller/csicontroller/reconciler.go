@@ -16,8 +16,11 @@ import (
 	storageutil "k8s.io/kubectl/pkg/util/storage"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	crdv2 "github.com/awslabs/mountpoint-s3-csi-driver/pkg/api/v2"
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/credentialprovider"
@@ -77,13 +80,16 @@ type Reconciler struct {
 	//
 	// Note: Reconcile() processes events sequentially, but the stale attachment cleaner can access expectations concurrently.
 	s3paExpectations *expectations
+	// staleWorkloads receives workload Pods the stale attachment cleaner removed from a missing Mountpoint Pod, to reconcile them again.
+	staleWorkloads chan event.GenericEvent
 	client.Client
 }
 
 // NewReconciler returns a new reconciler created from `client` and `podConfig`.
 func NewReconciler(client client.Client, podConfig mppod.Config, log logr.Logger) *Reconciler {
 	creator := mppod.NewCreator(podConfig, log)
-	return &Reconciler{Client: client, mountpointPodConfig: podConfig, mountpointPodCreator: creator, s3paExpectations: newExpectations()}
+	return &Reconciler{Client: client, mountpointPodConfig: podConfig, mountpointPodCreator: creator, s3paExpectations: newExpectations(),
+		staleWorkloads: make(chan event.GenericEvent, 1024)}
 }
 
 // SetupWithManager configures reconciler to run with given `mgr`.
@@ -92,6 +98,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named(Name).
 		For(&corev1.Pod{}).
+		WatchesRawSource(source.Channel(r.staleWorkloads, &handler.EnqueueRequestForObject{})).
 		Complete(r)
 }
 
@@ -540,7 +547,12 @@ func (r *Reconciler) handleExistingS3PodAttachment(
 		r.s3paExpectations.clear(fieldFilters)
 	}
 
-	if s3paContainsWorkload(s3pa, string(workloadPod.UID)) {
+	if mpPodName, found := s3paMountpointPodOfWorkload(s3pa, string(workloadPod.UID)); found {
+		// Requeue until the stale attachment cleaner removes the workload from a missing Mountpoint Pod, and the cache observes it
+		if _, err := r.getMountpointPod(ctx, mpPodName); apierrors.IsNotFound(err) {
+			log.Info("Mountpoint Pod of this workload is not found - requeue", "mountpointPodName", mpPodName)
+			return Requeue, nil
+		}
 		log.Info("MountpointS3PodAttachment already has this workload UID")
 		return DontRequeue, nil
 	}
@@ -693,17 +705,10 @@ func (r *Reconciler) removeWorkloadFromS3PodAttachment(ctx context.Context, s3pa
 	// Remove Mountpoint pods with zero workloads
 	for mpPodName, uids := range s3pa.Spec.MountpointS3PodAttachments {
 		if len(uids) == 0 {
-			log.Info("Mountpoint pod has zero workload UIDs. Adding "+mppod.AnnotationNeedsUnmount+" annotation",
-				"mountpointPodName", mpPodName)
-			err := r.addNeedsUnmountAnnotation(ctx, mpPodName, log)
-			if err != nil {
-				return Requeue, err
-			}
-
 			log.Info("Mountpoint pod has zero workload UIDs. Will remove it from MountpointS3PodAttachment",
 				"mountpointPodName", mpPodName)
 			delete(s3pa.Spec.MountpointS3PodAttachments, mpPodName)
-			err = r.Update(ctx, s3pa)
+			err := r.Update(ctx, s3pa)
 			if err != nil {
 				if apierrors.IsConflict(err) {
 					log.Info("Failed to remove Mountpoint pod from MountpointS3PodAttachment due to resource conflict, requeuing",
@@ -711,6 +716,14 @@ func (r *Reconciler) removeWorkloadFromS3PodAttachment(ctx context.Context, s3pa
 					return Requeue, nil
 				}
 				log.Error(err, "Failed to update MountpointS3PodAttachment")
+				return Requeue, err
+			}
+
+			// Annotate only once removed, to avoid racing a reconcile that assigns a new workload to it
+			log.Info("Mountpoint pod has zero workload UIDs. Adding "+mppod.AnnotationNeedsUnmount+" annotation",
+				"mountpointPodName", mpPodName)
+			err = r.addNeedsUnmountAnnotation(ctx, mpPodName, log)
+			if err != nil {
 				return Requeue, err
 			}
 		}
@@ -1244,16 +1257,16 @@ func isPodRunning(p *corev1.Pod) bool {
 	return p.Status.Phase == corev1.PodRunning
 }
 
-// s3paContainsWorkload checks whether MountpointS3PodAttachment has `workloadUID` in it.
-func s3paContainsWorkload(s3pa *crdv2.MountpointS3PodAttachment, workloadUID string) bool {
-	for _, attachments := range s3pa.Spec.MountpointS3PodAttachments {
+// s3paMountpointPodOfWorkload returns the Mountpoint Pod `workloadUID` is assigned to in MountpointS3PodAttachment, if any.
+func s3paMountpointPodOfWorkload(s3pa *crdv2.MountpointS3PodAttachment, workloadUID string) (string, bool) {
+	for mpPodName, attachments := range s3pa.Spec.MountpointS3PodAttachments {
 		for _, attachment := range attachments {
 			if attachment.WorkloadPodUID == workloadUID {
-				return true
+				return mpPodName, true
 			}
 		}
 	}
-	return false
+	return "", false
 }
 
 // getServiceAccountName returns the pod's service account name or "default" if not specified
