@@ -36,13 +36,16 @@ func newDrainCleaner(t *testing.T, objs ...client.Object) (client.Client, *csico
 }
 
 // newMountpointPod returns a Mountpoint Pod (in the Mountpoint namespace, not a Headroom Pod) with
-// the given phase.
+// the given phase, created just now.
 func newMountpointPod(name string, phase corev1.PodPhase) *corev1.Pod {
 	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: mountpointNamespace,
-			UID:       types.UID(uuid.New().String()),
+			Name:              name,
+			Namespace:         mountpointNamespace,
+			UID:               types.UID(uuid.New().String()),
+			CreationTimestamp: metav1.Now(),
+			// V2 sets this label on every Mountpoint Pod it creates.
+			Labels: map[string]string{mppod.LabelCSIDriverVersion: "v2.9.2"},
 		},
 		Status: corev1.PodStatus{Phase: phase},
 	}
@@ -138,9 +141,9 @@ func TestDrainStaleAttachmentCleaner(t *testing.T) {
 			}
 		})
 
-		// Only Succeeded Mountpoint Pods are deleted. Running/Pending pods are still doing (or about
-		// to do) work, and Failed pods are kept so their state is preserved for debugging rather than
-		// silently reaped.
+		// Only Succeeded Mountpoint Pods are deleted here. Running pods are still doing work, Failed pods
+		// are kept so their state is preserved for debugging rather than silently reaped, and a Pending
+		// pod is deleted only once no S3PA references it and it's older than the threshold (below).
 		for _, tc := range []struct {
 			name  string
 			phase corev1.PodPhase
@@ -157,6 +160,68 @@ func TestDrainStaleAttachmentCleaner(t *testing.T) {
 				assert.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: mountpointNamespace, Name: mpPod.Name}, &corev1.Pod{}))
 			})
 		}
+	})
+
+	t.Run("Unreferenced Pending Mountpoint Pod cleanup", func(t *testing.T) {
+		createdAgo := func(pod *corev1.Pod, age time.Duration) *corev1.Pod {
+			pod.CreationTimestamp = metav1.NewTime(time.Now().Add(-age))
+			return pod
+		}
+		mpPodExists := func(t *testing.T, c client.Client, name string) bool {
+			err := c.Get(ctx, client.ObjectKey{Namespace: mountpointNamespace, Name: name}, &corev1.Pod{})
+			if err != nil && !apierrors.IsNotFound(err) {
+				t.Fatalf("unexpected error getting Mountpoint Pod %q: %v", name, err)
+			}
+			return err == nil
+		}
+
+		t.Run("deletes a Pending Mountpoint Pod that no S3PA references", func(t *testing.T) {
+			mpPod := createdAgo(newMountpointPod("mp-pending", corev1.PodPending), 5*time.Minute)
+			c, cleaner := newDrainCleaner(t, mpPod)
+			assert.NoError(t, cleaner.RunCleanup(ctx))
+			assert.Equals(t, false, mpPodExists(t, c, mpPod.Name))
+		})
+
+		t.Run("deletes it on the next sweep once its last workload is gone", func(t *testing.T) {
+			mpPod := createdAgo(newMountpointPod("mp-pending", corev1.PodPending), 5*time.Minute)
+			s3pa := s3paWith("s3pa-1", mpPod.Name, 5*time.Minute, uuid.New().String())
+			c, cleaner := newDrainCleaner(t, mpPod, s3pa)
+			assert.NoError(t, cleaner.RunCleanup(ctx)) // drops it from the S3PA
+			assert.Equals(t, true, mpPodExists(t, c, mpPod.Name))
+			assert.NoError(t, cleaner.RunCleanup(ctx))
+			assert.Equals(t, false, mpPodExists(t, c, mpPod.Name))
+		})
+
+		for _, tc := range []struct {
+			name  string
+			phase corev1.PodPhase
+			age   time.Duration
+			inUse bool
+		}{
+			{name: "keeps a Pending Mountpoint Pod an S3PA references", phase: corev1.PodPending, age: 5 * time.Minute, inUse: true},
+			{name: "keeps a Pending Mountpoint Pod younger than the threshold", phase: corev1.PodPending, age: 30 * time.Second},
+			{name: "keeps an unreferenced Running Mountpoint Pod", phase: corev1.PodRunning, age: 5 * time.Minute},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				mpPod := createdAgo(newMountpointPod("mp-1", tc.phase), tc.age)
+				objs := []client.Object{mpPod}
+				if tc.inUse {
+					workload := newWorkloadPod()
+					objs = append(objs, workload, s3paWith("s3pa-1", mpPod.Name, 5*time.Minute, string(workload.UID)))
+				}
+				c, cleaner := newDrainCleaner(t, objs...)
+				assert.NoError(t, cleaner.RunCleanup(ctx))
+				assert.Equals(t, true, mpPodExists(t, c, mpPod.Name))
+			})
+		}
+
+		t.Run("keeps a Pending Pod in the Mountpoint namespace that isn't a Mountpoint Pod", func(t *testing.T) {
+			other := createdAgo(newMountpointPod("not-a-mountpoint-pod", corev1.PodPending), 5*time.Minute)
+			other.Labels = nil
+			c, cleaner := newDrainCleaner(t, other)
+			assert.NoError(t, cleaner.RunCleanup(ctx))
+			assert.Equals(t, true, mpPodExists(t, c, other.Name))
+		})
 	})
 
 	t.Run("Headroom Pod cleanup", func(t *testing.T) {

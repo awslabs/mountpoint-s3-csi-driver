@@ -79,3 +79,23 @@ Once you no longer plan to downgrade to v2, we recommend switching each PV to `c
 v2 rejects `cache: enabled` and `cache: disabled`, so before you downgrade to v2, recreate every PV that sets either value, and its PVC, while every pod that uses them is stopped. v1 ignores both values, so on v1 such a PV mounts without a cache. To keep a PV caching, give it v2 cache attributes for v2, or the `cache <dir>` mount option for v1, which needs that directory on each node.
 
 <!-- TODO: link to the general v3 downgrade steps once they exist: stop every workload that uses an S3 volume, since the downgrade removes the mounter Pods that serve every v3 mount; downgrade the driver and wait for the s3-csi-node rollout; then start the workloads again. -->
+
+## Upgrading workloads that use v2's headroom scheduling gate
+
+If you used v2's "Reserving headroom for Mountpoint Pods" feature, your workloads add the `s3.csi.aws.com/reserve-headroom-for-mppod` [scheduling gate](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-scheduling-readiness/) to their Pods. v3 needs no headroom, but a Pod with the gate isn't scheduled until something removes it. With `experimental.reserveHeadroomForMountpointPods: true`, the v3 controller does.
+
+1. **Before you upgrade**, keep the gate in your workloads, and keep `experimental.reserveHeadroomForMountpointPods: true` in the Helm values or EKS add-on configuration you upgrade with.
+2. **Upgrade.** The v3 controller removes the gate from new Pods. A Pod created while the controller is being replaced waits until the v3 controller is up.
+3. **Remove the gate from your workloads**: from your manifests, Helm charts or GitOps repository. This lists the workloads that still add it (it needs `jq`):
+
+   ```bash
+   kubectl get deployments,statefulsets,daemonsets,jobs,cronjobs -A -o json | jq -r '.items[]
+     | select(any((.spec.template.spec.schedulingGates // .spec.jobTemplate.spec.template.spec.schedulingGates // [])[];
+                  .name == "s3.csi.aws.com/reserve-headroom-for-mppod"))
+     | "\(.kind)\t\(.metadata.namespace)/\(.metadata.name)"'
+   ```
+
+   A Job's Pod template can't change, so let a Job that still adds the gate finish, or recreate it without the gate.
+4. **Once that prints nothing**, set `experimental.reserveHeadroomForMountpointPods: false`. This removes the controller's cluster-wide `patch` permission on Pods. Don't roll a Deployment back to a revision that still adds the gate afterwards.
+
+If Pods are stuck in `SchedulingGated` after the upgrade, see [My Pods are stuck in `SchedulingGated` after upgrading from v2](TROUBLESHOOTING.md#my-pods-are-stuck-in-schedulinggated-after-upgrading-from-v2).
