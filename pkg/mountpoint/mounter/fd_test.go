@@ -10,6 +10,7 @@ import (
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/util/testutil/assert"
 )
 
+// Checks /dev/fuse is opened close-on-exec, so a `umount` the driver runs while it's open doesn't get a copy.
 func TestOpenFDSetsCloseOnExec(t *testing.T) {
 	fd, err := openFD()
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
