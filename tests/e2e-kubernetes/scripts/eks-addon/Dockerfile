@@ -77,7 +77,8 @@ if ! aws eks wait addon-active --addon-name aws-mountpoint-s3-csi-driver \
   exit 1
 fi
 
-exec ginkgo -vv -timeout 60m \
+# Keep -timeout in sync with the e2e run in scripts/run.sh.
+exec ginkgo -vv -timeout 90m \
     --skip="should automatically detect the STS region if IMDS is available" \
     /usr/local/bin/e2e.test \
     -- \
