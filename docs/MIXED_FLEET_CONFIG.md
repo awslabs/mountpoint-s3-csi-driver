@@ -15,7 +15,7 @@ An entry copies every setting from `node` and `mounter`, and the values it sets 
 
 * **Placement isn't copied.** Each entry must set its own `node.nodeSelector`, `node.affinity` or both, and both Pods of its pair use it.
 * **An entry's `mounter.cache` replaces the copied cache whole** instead of merging with it, and `cache: null` gives the entry no cache. `helm upgrade --reuse-values` drops that `null` on Helm 3.20.0 and older, so the entry copies the default cache again.
-* **`node.serviceAccount` and `node.preventPodSchedulingIfMissing` apply to every CSI node,** so they're only accepted at the top level.
+* **`node.serviceAccount` applies to every CSI node,** so it's only accepted at the top level.
 
 Each CSI node uses the mounter on its own node, and advertises that mounter Pod's `maxVolumesPerNode` as the node's limit of S3 volumes. That's its pair's `mounter.maxVolumesPerNode`, once the mounter Pod runs with the current values. A PV needs no node affinity: a workload's S3 volume is mounted on whatever node its Pod is scheduled to, by that node's pair.
 

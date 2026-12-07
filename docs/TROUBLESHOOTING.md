@@ -93,24 +93,65 @@ There are some possible workarounds:
 
 There is also [a feature request on Mountpoint](https://github.com/awslabs/mountpoint-s3/issues/1055) to improve this behaviour, and if the provided workarounds wouldn't work for you, we'd recommend adding +1 (via 👍 emoji on the original post) to help us to track interest on this feature.
 
+## My Pods using `subPath` fail with `CreateContainerConfigError` and "failed to create subPath directory"
+
+_This issue only affects Kubernetes versions before v1.37.0._
+
+When multiple Pods that [share a single Mountpoint instance](./MOUNTPOINT_POD_SHARING.md) use the same `subPath`, are started on the same node at the same time, and the `subPath` directory doesn't exist yet, some of the containers may fail to start. The container's status shows `CreateContainerConfigError`, and the Pod has an event like:
+
+```
+Warning  Failed  ...  kubelet  Error: failed to create subPath directory for volumeMount "data" of container "app"
+```
+
+On Kubernetes v1.31 to v1.35, the kubelet logs on the node also show the underlying `file exists` error (on v1.36, this log line doesn't include the error):
+
+```
+"Failed to create subPath directory for volumeMount of the container" err="cannot create directory /var/lib/kubelet/pods/<pod-uid>/volumes/kubernetes.io~csi/<pv-name>/mount/<sub-path>: file exists" containerName="app" volumeMountName="data"
+```
+
+This is caused by a [kubelet race condition](https://github.com/kubernetes/kubernetes/issues/94198) during concurrent `subPath` directory creation: kubelet checks whether the directory exists, and then fails if another Pod created it in the meantime. It is more likely with the CSI Driver v2, because Pods that share a Mountpoint instance see each other's directories. The race is [fixed](https://github.com/kubernetes/kubernetes/pull/134540) in Kubernetes v1.37.0.
+
+The failure is usually transient: kubelet retries starting the container, and by then the directory usually exists, so kubelet doesn't try to create it. However, Pod startup is delayed until the retry succeeds.
+
+There are some possible workarounds:
+- Upgrade your cluster to Kubernetes v1.37.0 or later.
+- Make sure the `subPath` directory exists before the Pods start, for example by uploading a marker object such as `some-prefix/.keep` to your bucket. Mountpoint [infers directories from the `/` separator in your object keys](https://github.com/awslabs/mountpoint-s3/blob/main/doc/SEMANTICS.md#directories), and kubelet only creates the `subPath` directory if it doesn't exist.
+- Use the `prefix` mount option of Mountpoint instead of Kubernetes `subPath`. With this option, [only objects in your bucket that begin with the given prefix will be visible with Mountpoint](https://github.com/awslabs/mountpoint-s3/blob/main/doc/CONFIGURATION.md#mounting-a-bucket-prefix), so kubelet doesn't need to create a directory. The prefix must end with `/`, and you need a separate PersistentVolume, with a unique `volumeHandle`, for each prefix. Pods using different PersistentVolumes don't share a Mountpoint instance, so this can increase the number of Mountpoint Pods on your nodes:
+  ```yaml
+  apiVersion: v1
+  kind: PersistentVolume
+  metadata:
+    name: s3-pv
+  spec:
+    # ...
+    mountOptions:
+      # ...
+      - prefix some-prefix/ # <-
+  ```
+  Then remove `subPath` from the `volumeMounts` of your Pods.
+
 ## I'm using an S3 Outposts bucket and am getting 'The bucket does not exist' errors
 
 When using S3 Outposts, it is required to include the full ARN for your Outpost bucket in the `bucketName` field.
 See [the S3 Outposts example](../examples/kubernetes/static_provisioning/outpost_bucket.yaml).
 
-## I'm using experimental "Reserving headroom for Mountpoint Pods" feature and my pods are stuck in `SchedulingGated`
+## My Pods are stuck in `SchedulingGated` after upgrading from v2
 
-The [Reserving headroom for Mountpoint Pods](./HEADROOM_FOR_MPPOD.md) requires you to add [Pod Scheduling Gates](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-scheduling-readiness/) to your Workload Pods to opt-in. The CSI Driver then creates necessary Headroom Pods and removes the scheduling gate - making it ready to be scheduled.
+They carry v2's headroom scheduling gate, `s3.csi.aws.com/reserve-headroom-for-mppod`, and v3 only removes it with `experimental.reserveHeadroomForMountpointPods: true`. To list them (it needs `jq`):
 
-If your Workload Pods are stuck in `SchedulingGated`, that means the CSI Driver fails to create Headroom Pods or remove the scheduling gate. In this case you can check the CSI Driver's controller logs to see if it experiences any errors:
+```bash
+kubectl get pods -A -o json | jq -r '.items[]
+  | select(any(.spec.schedulingGates[]?; .name == "s3.csi.aws.com/reserve-headroom-for-mppod"))
+  | "\(.metadata.namespace)/\(.metadata.name)"'
+```
+
+Set `experimental.reserveHeadroomForMountpointPods: true` and apply the change: the controller then removes the gate from them. Then remove the gate from your workloads, as described in [Upgrading workloads that use v2's headroom scheduling gate](UPGRADING_TO_V3.md#upgrading-workloads-that-use-v2s-headroom-scheduling-gate).
+
+If Pods stay gated with the setting on, check the controller's logs:
 
 ```bash
 $ kubectl logs -n kube-system -l app=s3-csi-controller
 ```
-
-See [logging guide](./LOGGING.md#the-controller-component-aws-s3-csi-controller) for more details.
-
-Another thing to ensure is that you're using correct scheduling gate, the CSI Driver expects the scheduling gate to be `s3.csi.aws.com/reserve-headroom-for-mppod`, and would ignore any other scheduling gates. See [configuration guide of Reserving headroom for Mountpoint Pods](./HEADROOM_FOR_MPPOD.md#how-is-it-used) feature for more details.
 
 ## My Pod is stuck at `ContainerCreating` with error "driver name s3.csi.aws.com not found in the list of registered CSI drivers"
 
@@ -124,7 +165,7 @@ On Kubernetes 1.37 and later, if the error occurs on nodes the CSI Driver doesn'
 
 ## My Pod is stuck at `Pending` with "s3.csi.aws.com CSI driver is not installed on the node"
 
-With [`node.preventPodSchedulingIfMissing`](./CONFIGURATION.md#prevent-scheduling-on-nodes-without-the-driver) enabled, the scheduler only places Pods that use S3 volumes on nodes where the CSI Driver has registered. If the Pod stays `Pending`:
+With [`preventPodSchedulingIfMissing`](./CONFIGURATION.md#prevent-scheduling-on-nodes-without-the-driver) enabled, the scheduler only places Pods that use S3 volumes on nodes where the CSI Driver has registered. If the Pod stays `Pending`:
 
 - Check that the CSI Driver is running and registered on the nodes you expect:
   ```bash

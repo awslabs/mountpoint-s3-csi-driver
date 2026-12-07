@@ -37,7 +37,6 @@ func TestAdditionalDaemonSetsRejectInvalidValues(t *testing.T) {
 		// Also checks the chart's copy of the default node.affinity still matches values.yaml.
 		{"an entry with the default placement unchanged", `additionalDaemonSets: {b: {node: {nodeSelector: {x: "1"}}}}`, "additionalDaemonSets needs the default s3-csi-node and s3-csi-mounter kept off the entries' nodes"},
 		{"an entry service account", `additionalDaemonSets: {b: {node: {nodeSelector: {x: "1"}, serviceAccount: {name: b}}}}`, "additionalDaemonSets.b.node.serviceAccount: set it on node instead"},
-		{"an entry preventPodSchedulingIfMissing", `additionalDaemonSets: {b: {node: {nodeSelector: {x: "1"}, preventPodSchedulingIfMissing: true}}}`, "additionalDaemonSets.b.node.preventPodSchedulingIfMissing: set it on node instead"},
 		{"invalid entry mounter", narrowDefault + `additionalDaemonSets: {b: {node: {nodeSelector: {x: "1"}}, mounter: {memoryLimitStrategy: halves}}}`, "additionalDaemonSets.b.mounter: memoryLimitStrategy must be one of"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {

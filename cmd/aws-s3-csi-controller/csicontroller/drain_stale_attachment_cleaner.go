@@ -41,6 +41,7 @@ const (
 //     `needs-unmount` (so the node unmounts it) and drops it from the S3PA; when an S3PA is left with
 //     no Mountpoint Pods, it deletes the S3PA.
 //   - Deletes completed (Succeeded) V2 Mountpoint Pods.
+//   - Deletes V2 Mountpoint Pods still Pending that no S3PA references, as nothing will ever use them.
 //   - Deletes leftover V2 Headroom Pods once their workload is gone or past scheduling.
 type DrainStaleAttachmentCleaner struct {
 	client.Client
@@ -101,12 +102,19 @@ func (cm *DrainStaleAttachmentCleaner) RunCleanup(ctx context.Context) error {
 	if err := cm.List(ctx, s3paList); err != nil {
 		return err
 	}
+	// Read before the loop below changes the S3PAs, so a Mountpoint Pod it drops is deleted on the next sweep, once the
+	// API no longer references it either.
+	referenced := referencedMountpointPods(s3paList.Items)
+
 	for i := range s3paList.Items {
 		if err := cm.cleanupStaleWorkloads(ctx, &s3paList.Items[i], existingPods); err != nil {
 			log.Error(err, "Error cleaning up S3PodAttachment", "s3pa", s3paList.Items[i].Name)
 			continue
 		}
 	}
+
+	// Best-effort: per-pod failures are logged inside and don't abort the sweep.
+	cm.cleanupUnreferencedPendingMountpointPods(ctx, existingPods, referenced)
 
 	return nil
 }
@@ -196,6 +204,53 @@ func (cm *DrainStaleAttachmentCleaner) cleanupSucceededMountpointPods(ctx contex
 		}
 		log.Info("Deleted succeeded Mountpoint Pod", "mountpointPod", pod.Name)
 	}
+}
+
+// cleanupUnreferencedPendingMountpointPods deletes V2 Mountpoint Pods that are still Pending and that no S3PA
+// references.
+//
+// V3 never sends a V2 Mountpoint Pod its mount options, so one still Pending at the upgrade, for example for want of a
+// pod slot, never serves a volume. Once its workload is gone the S3PA drops it, and nothing else would delete it: the
+// CSI node only handles Mountpoint Pods on its node, which a Pending one isn't on yet. A Pending Pod runs no
+// Mountpoint, so deleting it can't break a mount. Pods younger than drainStaleAttachmentThreshold are kept, since a V2
+// controller still running during the upgrade creates a Mountpoint Pod before the S3PA that references it. Only Pods
+// with the label V2 sets on every Mountpoint Pod it creates are considered, so other Pods in the namespace are left alone.
+func (cm *DrainStaleAttachmentCleaner) cleanupUnreferencedPendingMountpointPods(ctx context.Context, existingPods map[string]*corev1.Pod, referenced map[string]bool) {
+	log := logf.FromContext(ctx)
+	now := time.Now().UTC()
+	for _, pod := range existingPods {
+		if !cm.isInMountpointNamespace(pod) || mppod.IsHeadroomPod(pod) {
+			continue
+		}
+		if _, isMountpointPod := pod.Labels[mppod.LabelCSIDriverVersion]; !isMountpointPod {
+			continue
+		}
+		if pod.Status.Phase != corev1.PodPending || referenced[pod.Name] {
+			continue
+		}
+		if now.Sub(pod.CreationTimestamp.Time) <= drainStaleAttachmentThreshold {
+			continue
+		}
+		if err := cm.Delete(ctx, pod, client.Preconditions{UID: &pod.UID}); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			log.Error(err, "Failed to delete unreferenced Pending Mountpoint Pod", "mountpointPod", pod.Name)
+			continue
+		}
+		log.Info("Deleted Pending Mountpoint Pod that no MountpointS3PodAttachment references", "mountpointPod", pod.Name)
+	}
+}
+
+// referencedMountpointPods returns the names of the Mountpoint Pods that the S3PAs reference.
+func referencedMountpointPods(s3pas []crdv2.MountpointS3PodAttachment) map[string]bool {
+	referenced := map[string]bool{}
+	for _, s3pa := range s3pas {
+		for mpPodName := range s3pa.Spec.MountpointS3PodAttachments {
+			referenced[mpPodName] = true
+		}
+	}
+	return referenced
 }
 
 // cleanupStaleHeadroomPods deletes leftover V2 Headroom Pods whose referenced workload no longer

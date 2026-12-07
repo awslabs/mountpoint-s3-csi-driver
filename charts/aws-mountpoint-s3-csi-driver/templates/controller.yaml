@@ -1,3 +1,4 @@
+{{- if include "aws-mountpoint-s3-csi-driver.deployController" . }}
 kind: Deployment
 apiVersion: apps/v1
 metadata:
@@ -69,3 +70,8 @@ spec:
           env:
             - name: MOUNTPOINT_NAMESPACE
               value: {{ .Values.mountpointPod.namespace }}
+            {{- if include "aws-mountpoint-s3-csi-driver.removeHeadroomGate" . }}
+            - name: REMOVE_HEADROOM_SCHEDULING_GATE
+              value: "true"
+            {{- end }}
+{{- end }}

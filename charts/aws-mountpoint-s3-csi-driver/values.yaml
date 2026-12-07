@@ -70,12 +70,13 @@ node:
                 operator: NotIn
                 values:
                   - system
-  # Set to true to keep Pods that use S3 volumes off nodes where the CSI Driver isn't registered, so they
-  # wait in Pending instead of getting stuck in ContainerCreating. Takes effect on Kubernetes 1.37 and
-  # later. If you use Cluster Autoscaler, check the requirements first, or it may stop scaling up for
-  # these Pods:
-  # https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/CONFIGURATION.md#prevent-scheduling-on-nodes-without-the-driver
-  preventPodSchedulingIfMissing: false
+
+# Set to true to keep Pods that use S3 volumes off nodes where the CSI Driver isn't registered, so they
+# wait in Pending instead of getting stuck in ContainerCreating. Takes effect on Kubernetes 1.37 and
+# later. If you use Cluster Autoscaler, check the requirements first, or it may stop scaling up for
+# these Pods:
+# https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/CONFIGURATION.md#prevent-scheduling-on-nodes-without-the-driver
+preventPodSchedulingIfMissing: false
 
 sidecars:
   nodeDriverRegistrar:
@@ -158,8 +159,18 @@ supportLegacySystemDMounts: true
 
 # Set to true to enable credential refresh for legacy V2 (pod-mounter) mounts
 # after upgrading to V3 (daemonset mounter). This ensures V2 Mountpoint Pods
-# receive refreshed credentials during the transition period.
+# receive refreshed credentials during the transition period. It also deploys the
+# controller, which cleans up after those Mountpoint Pods once their workloads are gone.
+# With it false, the chart deploys no controller, as it has nothing to do.
 supportLegacyPodMounts: true
+
+experimental:
+  # V3 has no Headroom Pods. If you used V2's "Reserving headroom for Mountpoint Pods" feature, keep this true while you
+  # upgrade and until your workloads no longer add its s3.csi.aws.com/reserve-headroom-for-mppod scheduling gate: the
+  # controller then removes the gate, so those Pods don't stay SchedulingGated, and it gets cluster-wide patch on pods for that.
+  # It needs supportLegacyPodMounts: true, the default.
+  # See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/UPGRADING_TO_V3.md#upgrading-workloads-that-use-v2s-headroom-scheduling-gate
+  reserveHeadroomForMountpointPods: false
 
 # The default mounter DaemonSet, s3-csi-mounter, which runs every Mountpoint process on the nodes the
 # default CSI node (node above) runs on.

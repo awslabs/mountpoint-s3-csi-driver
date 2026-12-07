@@ -179,7 +179,7 @@ then one pair per additionalDaemonSets entry. An entry copies node and mounter, 
 {{- end }}
 {{- end }}
 {{- $entryNode := $entry.node | default dict }}
-{{- range $key := list "serviceAccount" "preventPodSchedulingIfMissing" }}
+{{- range $key := list "serviceAccount" }}
 {{- if hasKey $entryNode $key }}
 {{- fail (printf "additionalDaemonSets.%s.node.%s: set it on node instead, since the chart applies it to every CSI node" $name $key) }}
 {{- end }}
@@ -215,3 +215,19 @@ then one pair per additionalDaemonSets entry. An entry copies node and mounter, 
 {{- end }}
 {{- toJson (dict "pairs" $pairs) }}
 {{- end }}
+
+{{/*
+Whether to deploy the controller. In V3 it only cleans up what V2 Mountpoint Pods leave behind after an upgrade, so it
+follows supportLegacyPodMounts, the V2-to-V3 transition setting.
+*/}}
+{{- define "aws-mountpoint-s3-csi-driver.deployController" -}}
+{{- if .Values.supportLegacyPodMounts -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Whether the controller removes V2's headroom scheduling gate. V2's headroom feature is part of what V2 leaves behind, so
+this needs supportLegacyPodMounts as well as experimental.reserveHeadroomForMountpointPods.
+*/}}
+{{- define "aws-mountpoint-s3-csi-driver.removeHeadroomGate" -}}
+{{- if and .Values.supportLegacyPodMounts .Values.experimental.reserveHeadroomForMountpointPods -}}true{{- end -}}
+{{- end -}}
