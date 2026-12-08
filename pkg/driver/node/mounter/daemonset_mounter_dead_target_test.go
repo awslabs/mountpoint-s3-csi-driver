@@ -2,8 +2,11 @@ package mounter_test
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -328,6 +331,103 @@ func TestMount_DeadTargetUnmountFails(t *testing.T) {
 			assert.NoError(t, testCtx.dm.Unmount(testCtx.ctx, target, cleanupCtx))
 			assert.Equals(t, false, testCtx.isMounted(target))
 			assert.Equals(t, 0, testCtx.dm.DeadTargetsForTesting())
+		})
+	}
+}
+
+// TestUnmount_V1TargetCleansCredentials covers a pod still on a legacy V1 (systemd) mount after an upgrade
+// to V3. NodeUnpublishVolume on pod deletion must remove the V1 credential files the V1 driver wrote for
+// this pod and volume in the host plugin dir, and nothing else there, whatever state the target is in:
+// a live V1 mount, a V1 mount whose Mountpoint has exited (statx fails with ENOTCONN, so it can't be told
+// apart from a dead V3 target), or a plain directory (the node rebooted, so the V1 mount is gone).
+func TestUnmount_V1TargetCleansCredentials(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		legacySystemd bool
+		mounted       bool
+		dead          bool
+		wantCleaned   bool
+	}{
+		{name: "live V1 mount", legacySystemd: true, mounted: true, wantCleaned: true},
+		{name: "dead V1 mount", legacySystemd: true, mounted: true, dead: true, wantCleaned: true},
+		{name: "V1 target not mounted after a node reboot", legacySystemd: true, wantCleaned: true},
+		{name: "dead target with legacy systemd support off", mounted: true, dead: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.legacySystemd {
+				t.Setenv("SUPPORT_LEGACY_SYSTEMD_MOUNTS", "true")
+			}
+			hostPluginDir := t.TempDir()
+			t.Setenv("HOST_PLUGIN_DIR", hostPluginDir)
+
+			podUID := "8c9f3a52-1d1e-4a3b-9a59-4e5f6a7b8c9d"
+			otherPodUID := "0b1c2d3e-4f50-4617-8899-aabbccddeeff"
+			// The V1 files are named after the CSI volume handle, which differs from the PV name in the target path.
+			pvName := "s3-pv"
+			volumeHandle := "s3-csi-driver-volume"
+			// Resolve symlinks, as FakeMounter matches mount points by their resolved path.
+			kubeletPath, err := filepath.EvalSymlinks(t.TempDir())
+			assert.NoError(t, err)
+			target := filepath.Join(kubeletPath, "pods", podUID, "volumes", "kubernetes.io~csi", pvName, "mount")
+			assert.NoError(t, os.MkdirAll(target, 0750))
+
+			// The V1 driver names its per-mount files "<pod UID>-<volume handle>-..." in the host plugin dir.
+			// Driver-level web identity / EKS Pod Identity tokens are shared by every V1 mount on the node,
+			// and another pod's files belong to a mount this unmount must not touch.
+			ownFiles := []string{
+				podUID + "-" + volumeHandle + "-s3-csi-config",
+				podUID + "-" + volumeHandle + "-s3-csi-credentials",
+				podUID + "-" + volumeHandle + ".token",
+				podUID + "-" + volumeHandle + "-eks-pod-identity.token",
+			}
+			keptFiles := []string{
+				"token",
+				"eks-pod-identity-token",
+				otherPodUID + "-" + volumeHandle + "-s3-csi-config",
+				otherPodUID + "-" + volumeHandle + ".token",
+			}
+			for _, name := range append(slices.Clone(ownFiles), keptFiles...) {
+				assert.NoError(t, os.WriteFile(filepath.Join(hostPluginDir, name), []byte("x"), 0600))
+			}
+
+			// A V1 mount is mounted straight at the target (no bind-mount source). A dead one fails every
+			// check on the target with ENOTCONN until it is unmounted (the fake drops the error on Unmount,
+			// as the kernel does once the dead mount is gone).
+			var mounts []mountutils.MountPoint
+			if tc.mounted {
+				mounts = append(mounts, mountutils.MountPoint{Device: "mountpoint-s3", Path: target, Type: "fuse"})
+			}
+			fakeMounter := mountutils.NewFakeMounter(mounts)
+			if tc.dead {
+				fakeMounter.MountCheckErrors = map[string]error{target: healthPathErr(syscall.ENOTCONN)}
+			}
+			dm := mounter.NewDaemonsetMounter(nil, "", mpmounter.NewWithMount(fakeMounter), credentialprovider.New(nil, nil),
+				nil, nil, nil, "", cluster.DefaultKubernetes)
+
+			cleanupCtx := credentialprovider.CleanupContext{PodID: podUID, VolumeID: volumeHandle}
+			assert.NoError(t, dm.Unmount(context.Background(), target, cleanupCtx))
+
+			got, err := fakeMounter.List()
+			assert.NoError(t, err)
+			for _, mp := range got {
+				if mp.Path == target {
+					t.Fatalf("target %s is still mounted", target)
+				}
+			}
+			for _, name := range ownFiles {
+				_, err := os.Stat(filepath.Join(hostPluginDir, name))
+				if cleaned := errors.Is(err, fs.ErrNotExist); cleaned != tc.wantCleaned {
+					t.Errorf("%s: removed = %v, want %v (stat error: %v)", name, cleaned, tc.wantCleaned, err)
+				}
+			}
+			for _, name := range keptFiles {
+				if _, err := os.Stat(filepath.Join(hostPluginDir, name)); err != nil {
+					t.Errorf("unmount removed %s, which it does not own: %v", name, err)
+				}
+			}
+
+			// A kubelet retry after success is a no-op success.
+			assert.NoError(t, dm.Unmount(context.Background(), target, cleanupCtx))
 		})
 	}
 }
