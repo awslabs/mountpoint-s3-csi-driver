@@ -43,13 +43,13 @@ Pods on the same node share a Mountpoint process only if they use the same Persi
 
 ### When a Pod can't share
 
-If a Pod uses a PersistentVolume that already has a Mountpoint process on the node and doesn't match it, the driver doesn't start a second process for the same volume. The Pod stays in `ContainerCreating`, with a `FailedMount` event that names the setting that differs, for example:
+If a Pod uses a PersistentVolume that already has a Mountpoint process on its node, and any of the settings [above](#when-pods-share-a-mountpoint-process) differ from those of the Pods using that process, the driver doesn't start a second process for the same volume. The Pod stays in `ContainerCreating`, with a `FailedMount` event that names the setting that differs, for example:
 
 ```
 MountVolume.SetUp failed for volume "s3-pv" : rpc error: code = Internal desc = Could not mount "amzn-s3-demo-bucket" at "...": cannot share mount for volume s3-pv: serviceAccountName mismatch: existing="team-a", incoming="team-b"
 ```
 
-The kubelet keeps retrying. The Pod starts once the Pods using the existing Mountpoint process on that node have stopped, or if it's scheduled to a node where the volume isn't mounted.
+The kubelet keeps retrying, and the Pod starts once every Pod using the existing Mountpoint process on that node has stopped. Kubernetes doesn't move the Pod to another node, and the scheduler doesn't know about this rule, so a recreated Pod can land on the same node again.
 
 To run workloads with different settings on the same node at the same time, give each its own PersistentVolume, each with its own `volumeHandle`. They can point to the same bucket.
 
