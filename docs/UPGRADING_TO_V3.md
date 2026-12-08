@@ -102,6 +102,6 @@ If Pods are stuck in `SchedulingGated` after the upgrade, see [My Pods are stuck
 
 ## Using autoscalers with v3
 
-v3 requires the [node startup taint](CONFIGURATION.md#configure-node-startup-taint) on new nodes, which v2 only recommended. Without it, the scheduler can place more S3 volumes on a new node than its limit, and the Pods past the limit stay in `ContainerCreating`. **Before you upgrade**, add the taint to your Karpenter NodePools or node groups, and set the Cluster Autoscaler `--startup-taint` flag; see [Autoscalers](CONFIGURATION.md#autoscalers).
+v3 requires the [node startup taint](CONFIGURATION.md#configure-node-startup-taint) on new nodes, which v2 only recommended. Without it, the scheduler can place more S3 volumes on a new node than its limit, and the Pods past the limit stay in `ContainerCreating`. **Before you upgrade**, add the taint to your Karpenter NodePools or node groups, and set the Cluster Autoscaler `--startup-taint` flag; see [AUTOSCALING.md](AUTOSCALING.md).
 
 Every node also needs room for the mounter's memory and CPU requests. The mounter is `system-node-critical`, so on an existing node without free room it preempts workload Pods. If it still doesn't fit, it stays `Pending` and S3 volumes can't mount there. See [MEMORY.md](MEMORY.md#sizing-the-mounter-memory-request).

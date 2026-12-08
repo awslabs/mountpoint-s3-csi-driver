@@ -543,7 +543,7 @@ Taint every node that runs the driver with `s3.csi.aws.com/agent-not-ready:NoExe
 
 Without the taint, Pods can be scheduled on a new node before the driver registers there. This happens with autoscalers, and also during a node group's rolling update. Until then, the Kubernetes scheduler doesn't know the node's [S3 volume limit](#limit-s3-volumes-per-node-maxvolumespernode), so it can place more S3 volumes there than the limit. The mounter refuses the mounts past the limit, and their Pods stay in `ContainerCreating`.
 
-To set the taint with Karpenter or Cluster Autoscaler, see [Autoscalers](#autoscalers). EKS Managed Node Groups [support tainting nodes](https://docs.aws.amazon.com/eks/latest/userguide/node-taints-managed-node-groups.html) at creation.
+To set the taint with Karpenter or Cluster Autoscaler, see [AUTOSCALING.md](AUTOSCALING.md). EKS Managed Node Groups [support tainting nodes](https://docs.aws.amazon.com/eks/latest/userguide/node-taints-managed-node-groups.html) at creation.
 
 ### Mounter Pods (`mounter`)
 
@@ -577,40 +577,6 @@ Keep using the [startup taint](#configure-node-startup-taint) with it. The sched
 The field relies on the `VolumeLimitScaling` feature gate, which is enabled by default from Kubernetes 1.37.
 
 If you use Cluster Autoscaler, only enable this when Cluster Autoscaler runs with `--enable-csi-node-aware-scheduling=true`, the default from Cluster Autoscaler 1.37. Node groups that scale from zero also need the `k8s.io/cluster-autoscaler/node-template/csi-driver` tag on the Auto Scaling group or EKS managed node group, with `s3.csi.aws.com` in its comma-separated value. Without the tag, Cluster Autoscaler doesn't scale those node groups up for Pods that use S3 volumes. See the [Cluster Autoscaler AWS documentation](https://github.com/kubernetes/autoscaler/blob/master/cluster-autoscaler/cloudprovider/aws/README.md) for details. Karpenter doesn't use the field, so it needs no extra configuration.
-
-### Autoscalers
-
-Each node runs one mounter, whose memory and CPU requests (`mounter.resources`) autoscalers count as DaemonSet overhead when they size new nodes. For every autoscaler:
-
-- Give new nodes the [node startup taint](#configure-node-startup-taint), as shown below.
-- Use instance types whose allocatable memory fits the mounter's request plus your workloads. On a node where the mounter doesn't fit, it stays `Pending` and the driver never removes the startup taint, so the node takes no workloads. See [MEMORY.md](MEMORY.md#sizing-the-mounter-memory-request).
-
-#### Karpenter
-
-Set the taint in each NodePool's `spec.template.spec.startupTaints`, not in `taints`:
-
-```yaml
-apiVersion: karpenter.sh/v1
-kind: NodePool
-spec:
-  template:
-    spec:
-      startupTaints:
-        - key: s3.csi.aws.com/agent-not-ready
-          effect: NoExecute
-```
-
-EKS Auto Mode uses Karpenter NodePools too. The driver runs on nodes of its built-in `general-purpose` NodePool, but that NodePool doesn't carry the startup taint, and you can't add it. Run Pods that use S3 volumes on your own NodePool with the taint.
-
-Known limitation: Karpenter doesn't know the S3 volume limit of a node it hasn't launched yet, so a burst of Pods that each use their own S3 volume can scale out slowly. See [#1102](https://github.com/awslabs/mountpoint-s3-csi-driver/issues/1102), and upstream [aws/karpenter-provider-aws#9996](https://github.com/aws/karpenter-provider-aws/issues/9996).
-
-#### Cluster Autoscaler
-
-Taint the node groups, for example with [EKS Managed Node Group taints](https://docs.aws.amazon.com/eks/latest/userguide/node-taints-managed-node-groups.html), and run Cluster Autoscaler with `--startup-taint=s3.csi.aws.com/agent-not-ready`, so that it knows the driver removes the taint. Without it, Cluster Autoscaler doesn't scale a tainted node group up from zero for Pods that don't tolerate the taint.
-
-When a node group scales from zero, Cluster Autoscaler sizes the node from its instance type's full memory, so it can pick an instance type whose allocatable memory is too small for the mounter. Check that every node group's instance types fit it.
-
-If you set `preventPodSchedulingIfMissing`, Cluster Autoscaler needs more configuration; see [Prevent scheduling on nodes without the driver](#prevent-scheduling-on-nodes-without-the-driver).
 
 ### Other values
 
