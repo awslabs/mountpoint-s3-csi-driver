@@ -107,8 +107,8 @@ func (t *s3CSIProcessIsolationDaemonsetTestSuite) DefineTests(driver storagefram
 		ginkgo.By("Reading the UID each of the two mounts was given")
 		commDir := commDirHostPath(ctx, f, targetNode)
 		uids := []int{
-			statPath(ctx, f, targetNode, filepath.Join(commDir, first.Pv.Name)).uid,
-			statPath(ctx, f, targetNode, filepath.Join(commDir, second.Pv.Name)).uid,
+			statPath(ctx, f, targetNode, filepath.Join(commDir, mountoptions.VolumeKey(first.Pv.Name))).uid,
+			statPath(ctx, f, targetNode, filepath.Join(commDir, mountoptions.VolumeKey(second.Pv.Name))).uid,
 		}
 		gomega.Expect(uids[0]).ToNot(gomega.Equal(uids[1]),
 			"two mounts on one node must be given different UIDs, both got %d", uids[0])
@@ -164,7 +164,7 @@ func (t *s3CSIProcessIsolationDaemonsetTestSuite) DefineTests(driver storagefram
 		gomega.Eventually(ctx, func(ctx context.Context) (int, error) {
 			return countFuseMountsForVolume(ctx, f, targetNode, pvName), nil
 		}).WithTimeout(mountpointProcessTimeout).WithPolling(mountpointProcessPoll).Should(gomega.Equal(1))
-		uid := statPath(ctx, f, targetNode, filepath.Join(commDirHostPath(ctx, f, targetNode), pvName)).uid
+		uid := statPath(ctx, f, targetNode, filepath.Join(commDirHostPath(ctx, f, targetNode), mountoptions.VolumeKey(pvName))).uid
 
 		ginkgo.By(fmt.Sprintf("Attempting to switch from the mount's UID %d back to root", uid))
 		asMount := fmt.Sprintf("setpriv --reuid=%d --regid=%d --clear-groups", uid, uid)
@@ -208,7 +208,7 @@ func (t *s3CSIProcessIsolationDaemonsetTestSuite) DefineTests(driver storagefram
 		gomega.Expect(sock.gid).To(gomega.Equal(0))
 
 		ginkgo.By("Checking the per-mount credential directory belongs to the mount's UID")
-		credDirPath := commDir + "/" + pvName
+		credDirPath := commDir + "/" + mountoptions.VolumeKey(pvName)
 		credDir := statPath(ctx, f, targetNode, credDirPath)
 		gomega.Expect(credDir.mode).To(gomega.Equal(expectedCredDirMode))
 		gomega.Expect(credDir.uid).To(gomega.And(
@@ -259,7 +259,7 @@ func (t *s3CSIProcessIsolationDaemonsetTestSuite) DefineTests(driver storagefram
 		defer deletePodsInOrder(ctx, f, []*v1.Pod{pod})
 		targetNode := pod.Spec.NodeName
 
-		credDirPath := commDirHostPath(ctx, f, targetNode) + "/" + pvName
+		credDirPath := commDirHostPath(ctx, f, targetNode) + "/" + mountoptions.VolumeKey(pvName)
 		credDir := statPath(ctx, f, targetNode, credDirPath)
 
 		// `-A` so a credential file whose name begins with a dot is listed too, without picking up "."
@@ -287,12 +287,12 @@ func (t *s3CSIProcessIsolationDaemonsetTestSuite) DefineTests(driver storagefram
 		l.resources = append(l.resources, other)
 		otherPods := createPodOnNode(ctx, f, targetNode, other)
 		defer deletePodsInOrder(ctx, f, otherPods)
-		otherUID := statPath(ctx, f, targetNode, filepath.Join(commDirHostPath(ctx, f, targetNode), other.Pv.Name)).uid
+		otherUID := statPath(ctx, f, targetNode, filepath.Join(commDirHostPath(ctx, f, targetNode), mountoptions.VolumeKey(other.Pv.Name))).uid
 		gomega.Expect(otherUID).ToNot(gomega.Equal(credDir.uid), "the two mounts must have different UIDs")
 
 		asOther := fmt.Sprintf("setpriv --reuid=%d --regid=%d --clear-groups", otherUID, otherUID)
 		for _, file := range files {
-			tokenPath := fmt.Sprintf("/comm/%s/%s", pvName, file)
+			tokenPath := fmt.Sprintf("/comm/%s/%s", mountoptions.VolumeKey(pvName), file)
 			ginkgo.By(fmt.Sprintf("Confirming UID %d cannot open %s", otherUID, tokenPath))
 			out, stderr, err := execInMounterPod(ctx, f, targetNode, asOther+" cat "+tokenPath)
 			gomega.Expect(err).To(gomega.HaveOccurred(),
@@ -324,11 +324,11 @@ func (t *s3CSIProcessIsolationDaemonsetTestSuite) DefineTests(driver storagefram
 
 		// /comm is 0711 so root may traverse it; the directory itself is 0700 and owned by the mount.
 		ginkgo.By("Confirming the mounter can reach the credential directory")
-		mode, stderr, err := execInMounterPod(ctx, f, targetNode, fmt.Sprintf("stat -c '%%a' /comm/%s", pvName))
+		mode, stderr, err := execInMounterPod(ctx, f, targetNode, fmt.Sprintf("stat -c '%%a' /comm/%s", mountoptions.VolumeKey(pvName)))
 		framework.ExpectNoError(err, "the mounter should be able to stat the credential directory via 0711 /comm: %s", stderr)
 		gomega.Expect(strings.TrimSpace(mode)).To(gomega.Equal(expectedCredDirMode))
 
-		out, stderr, err := execInMounterPod(ctx, f, targetNode, fmt.Sprintf("ls -A /comm/%s", pvName))
+		out, stderr, err := execInMounterPod(ctx, f, targetNode, fmt.Sprintf("ls -A /comm/%s", mountoptions.VolumeKey(pvName)))
 		if dacOverride {
 			ginkgo.By("Confirming the mounter, which holds CAP_DAC_OVERRIDE, can list the credential directory")
 			framework.ExpectNoError(err, "the mounter holds CAP_DAC_OVERRIDE, so it should be able to list %s: %s", pvName, stderr)
