@@ -108,12 +108,25 @@ As with an upgrade, `s3-csi-node` is replaced, and each mounter keeps its versio
 
 ### To v2 or v1
 
-Downgrading removes the mounter Pods, which ends every v3 mount, so:
+Rolling back to v2 or v1 removes the mounter Pods, which ends the v3 mounts. Pods that have run since before the upgrade keep their v2 Mountpoint Pods or v1 mounts, which don't go through the mounter, so they keep running through the rollback, and v2 or v1 serves them again.
 
 1. **If your PVs cache:** v2 rejects `cache: enabled` and `cache: disabled`, so before you downgrade to v2, recreate every PV that sets either value, and its PVC, while every pod that uses them is stopped. v1 ignores both values, so on v1 such a PV mounts without a cache. To keep a PV caching, give it v2 cache attributes for v2, or the `cache <dir>` mount option for v1, which needs that directory on each node.
-2. Stop every workload that uses an S3 volume.
-3. Downgrade the driver, for example with `helm rollback` to the revision that ran v2 or v1, and wait for the `s3-csi-node` rollout.
-4. Start the workloads again. On v2, they mount through Mountpoint Pods again.
+2. **Stop the Pods on v3 mounts**: those that started using an S3 volume after the upgrade. To list them (it needs `jq`), set `UPGRADE_TIME` to when you started the upgrade to v3, in UTC:
+
+   ```bash
+   UPGRADE_TIME=2026-01-31T12:00:00Z
+   kubectl get pv -o json | jq -r '.items[] | select(.spec.csi.driver == "s3.csi.aws.com") | .spec.claimRef | select(.) | "\(.namespace)/\(.name)"' > s3-pvcs.txt
+   kubectl get pods -A -o json | jq -r --arg t "$UPGRADE_TIME" --rawfile pvcs s3-pvcs.txt '
+     ($pvcs | split("\n")) as $s3pvcs | .items[] | .metadata.namespace as $ns
+     | select((.status.startTime // "") >= $t)
+     | select(any(.spec.volumes[]?; .csi.driver == "s3.csi.aws.com"
+         or (.persistentVolumeClaim.claimName as $c | $c != null and ($s3pvcs | index("\($ns)/\($c)")) != null)))
+     | "\($ns)/\(.metadata.name)"'
+   ```
+
+   Scale down or delete the workloads they belong to.
+3. **Roll back the driver**, for example with `helm rollback` to the revision that ran v2 or v1, and wait for the `s3-csi-node` rollout.
+4. **Start the stopped workloads again.** On v2, they mount through Mountpoint Pods; on v1, through systemd.
 
 ## Upgrading PVs that use the cache
 
