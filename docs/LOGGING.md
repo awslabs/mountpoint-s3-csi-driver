@@ -65,3 +65,20 @@ The mounter's own log verbosity is set with `mounter.logLevel` in your Helm valu
 For more details about Mountpoint logging and the configuration options available, please refer to [Mountpoint's logging documentation](https://github.com/awslabs/mountpoint-s3/blob/main/doc/LOGGING.md).
 
 See [Troubleshooting](./TROUBLESHOOTING.md#my-workload-pod-gets-transport-endpoint-is-not-connected-errors) for how to find out why a volume's Mountpoint stopped.
+
+## Log lines to look for
+
+These lines are worth searching for, or setting up log-based alarms on (for example, CloudWatch Logs metric filters with Container Insights).
+
+In the mounter log (`-c mounter`):
+
+* `Status: ...`, every 30 seconds: how many Mountpoint processes are running against `max_volumes_per_node`, each one's memory and cache share, and every volume on the node with the UID its Mountpoint runs as, for example `mounts=[my-pv:65537]`.
+* `[<pv-name>] Mountpoint (UID <uid>) exited with code <code>` or `[<pv-name>] Mountpoint (UID <uid>) was killed by signal <signal>`: the volume's Mountpoint stopped. The lines before it, starting with the same `[<pv-name>]`, show why. A Mountpoint that stops after its volume was mounted leaves the volume broken in every Pod using it on that node, see [Troubleshooting](./TROUBLESHOOTING.md#my-workload-pod-gets-transport-endpoint-is-not-connected-errors). `[<pv-name>] Mountpoint (UID <uid>) exited cleanly` is a normal unmount.
+
+In the node component's log (`-c s3-plugin`):
+
+* `Mountpoint has stopped; delete and recreate this pod to remount the volume`: a Pod still uses a volume whose Mountpoint stopped. See [Troubleshooting](./TROUBLESHOOTING.md#my-workload-pod-gets-transport-endpoint-is-not-connected-errors).
+* `image mismatch on node`: the node component and the mounter on that node run different images, usually after an upgrade. Mounts are still served; the line says how to update the mounter.
+* `multiple running mounter pods found`: the node matches more than one mounter DaemonSet. See [Troubleshooting](./TROUBLESHOOTING.md#my-node-runs-more-than-one-s3-csi-node-pod).
+* `another CSI node on this node holds`: a second node component on the node waits, serving nothing. See [Troubleshooting](./TROUBLESHOOTING.md#my-s3-csi-node-pod-logs-another-csi-node-on-this-node-holds--nodelock).
+* `the volume limit kubelet has for node`: kubelet schedules S3 volumes on the node against an old volume limit. The line says how to fix it.
