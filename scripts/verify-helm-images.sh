@@ -129,11 +129,17 @@ if [[ ${PUBLIC_ONLY} -eq 0 ]]; then
   verify_sidecar_images_in_chart "helm template $CHART_DIR --set isEKSAddon=true --set sidecars.livenessProbe.image.containerRegistry=$EKS_REGISTRY --set sidecars.nodeDriverRegistrar.image.containerRegistry=$EKS_REGISTRY"
 fi
 
-# Verify headroom pod image (used when experimental.reserveHeadroomForMountpointPods is enabled)
-HEADROOM_IMAGE=$(yq eval '.experimental.headroomPodImage' "${VALUES_FILE}")
+# Verify headroom pod image (used when experimental.reserveHeadroomForMountpointPods is enabled).
+# v1 charts have no headroom pod, so skip the check when the value isn't set.
+HEADROOM_IMAGE=$(yq eval '.experimental.headroomPodImage // ""' "${VALUES_FILE}")
 
 echo "=== Headroom Pod Image (Pause Container) ==="
-verify_public_ecr_image "${HEADROOM_IMAGE}"
+if [[ -n "${HEADROOM_IMAGE}" ]]; then
+  verify_public_ecr_image "${HEADROOM_IMAGE}"
+else
+  echo "  Not set in ${VALUES_FILE}, skipping"
+  echo ""
+fi
 
 # Summary
 echo "========================================"
