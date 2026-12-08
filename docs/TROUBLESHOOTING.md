@@ -97,7 +97,7 @@ There is also [a feature request on Mountpoint](https://github.com/awslabs/mount
 
 _This issue only affects Kubernetes versions before v1.37.0._
 
-When multiple Pods that [share a single Mountpoint instance](./MOUNTPOINT_POD_SHARING.md) use the same `subPath`, are started on the same node at the same time, and the `subPath` directory doesn't exist yet, some of the containers may fail to start. The container's status shows `CreateContainerConfigError`, and the Pod has an event like:
+When multiple Pods that [share a single Mountpoint process](./MOUNTPOINT_PROCESS_SHARING.md) use the same `subPath`, are started on the same node at the same time, and the `subPath` directory doesn't exist yet, some of the containers may fail to start. The container's status shows `CreateContainerConfigError`, and the Pod has an event like:
 
 ```
 Warning  Failed  ...  kubelet  Error: failed to create subPath directory for volumeMount "data" of container "app"
