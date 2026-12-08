@@ -56,6 +56,9 @@ EKS will ensure that the add-on is installed and that CloudWatch Agent will now 
 
 To configure Mountpoint to emit metrics,
 you need to pass an OTLP HTTP endpoint to Mountpoint when defining the persistent volume.
+Each volume's Mountpoint runs in the mounter Pod on the workload's node (`s3-csi-mounter` in the driver's namespace),
+so Mountpoint sends metrics from that Pod, over the Pod network.
+If you use NetworkPolicies, allow egress from the mounter Pods (label `app=s3-csi-mounter`) to the endpoint.
 
 The add-on installation started CloudWatch Agent on the node
 and configured a Kubernetes service for the OTLP HTTP endpoint.
@@ -70,9 +73,9 @@ mountOptions:
 ```
 
 There is an example static provisioning YAML defining a PV, PVC, and Pod spec that uses Mountpoint's OTLP metrics
-at `examples/kubernetes/static-provisioning/mountpoint-metrics.yaml`.
+at `examples/kubernetes/static_provisioning/mountpoint-metrics.yaml`.
 
-Apply this to your cluster using `kubectl apply -f examples/kubernetes/static-provisioning/mountpoint-metrics.yaml`.
+Apply this to your cluster using `kubectl apply -f examples/kubernetes/static_provisioning/mountpoint-metrics.yaml`.
 
 At this point, you should get metrics published to CloudWatch Metrics.
 It may take some time for them to appear.
