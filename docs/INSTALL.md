@@ -113,10 +113,13 @@ If you keep it, you can use `controller.nodeSelector` to run it apart from the n
 
 #### Kustomize (v2 only)
 
-The Kustomize manifests are pinned to v2 and don't install v3. To install v3, use Helm or the EKS add-on. To install v2 with Kustomize, pin the version with `ref`:
+> [!WARNING]
+> Kustomize isn't available for v3: the Kustomize manifests stay on the latest v2 release. We recommend Helm or the EKS add-on, which install v3.
+
+To install the latest v2 release with Kustomize:
 
 ```sh
-kubectl apply -k "github.com/awslabs/mountpoint-s3-csi-driver/deploy/kubernetes/overlays/stable/?ref=v2.9.2"
+kubectl apply -k "github.com/awslabs/mountpoint-s3-csi-driver/deploy/kubernetes/overlays/stable/"
 ```
 
 #### Once Mountpoint for Amazon S3 CSI Driver has been deployed, verify the pods are running:
@@ -153,7 +156,7 @@ helm uninstall aws-mountpoint-s3-csi-driver --namespace kube-system
 #### Kustomize
 
 ```bash
-kubectl delete -k "github.com/awslabs/mountpoint-s3-csi-driver/deploy/kubernetes/overlays/stable/?ref=<YOUR-CSI-DRIVER-VERSION-NUMBER>"
+kubectl delete -k "github.com/awslabs/mountpoint-s3-csi-driver/deploy/kubernetes/overlays/stable/"
 ```
 
 > [!WARNING]

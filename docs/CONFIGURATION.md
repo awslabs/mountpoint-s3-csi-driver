@@ -129,7 +129,7 @@ It will be created when the Mountpoint CSI driver is installed.
 
 > [!IMPORTANT]
 > The same service account name (`s3-csi-driver-sa`) must be specified both in this command and when creating a driver
-> pod (in the pod spec `deploy/kubernetes/base/node-daemonset.yaml`, Helm value `node.serviceAccount.name`).
+> pod (Helm value `node.serviceAccount.name`).
 
 ```
 eksctl create iamserviceaccount \
