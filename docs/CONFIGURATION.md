@@ -669,8 +669,7 @@ See [Reserving a PersistentVolume](https://kubernetes.io/docs/concepts/storage/p
 
 ### Process sharing
 
-For how several workloads share one Mountpoint instance, see [MOUNTPOINT_POD_SHARING.md](MOUNTPOINT_POD_SHARING.md).
-<!-- TODO: PROCESS_SHARING.md replaces MOUNTPOINT_POD_SHARING.md later. -->
+For how several workloads share one Mountpoint process, see [MOUNTPOINT_PROCESS_SHARING.md](MOUNTPOINT_PROCESS_SHARING.md).
 
 ## Other features
 

@@ -51,7 +51,7 @@ This architectural shift is the main reason for some breaking changes with v2.
   - This might cause disk usage to grow much faster compared to v1 as now each Mountpoint process will maintain its own cache
 
 - How can I fix it?
-  - The CSI Driver v2 adds support for [Mountpoint Pod Sharing](MOUNTPOINT_POD_SHARING.md), which allows multiple workloads to share a single Mountpoint instance when appropriate. This will prevent duplicate cache folder for the same volume if Pod sharing is possible for the workloads.
+  - The CSI Driver v2 shares Mountpoint Pods between workloads, which allows multiple workloads to share a single Mountpoint instance when appropriate. This will prevent duplicate cache folder for the same volume if Pod sharing is possible for the workloads.
   - You can configure maximum cache size for each volume to prevent cache grow:
     - ```yaml
       apiVersion: v1

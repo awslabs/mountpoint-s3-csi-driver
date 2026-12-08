@@ -2,7 +2,7 @@
 
 The Mountpoint for Amazon S3 CSI Driver conforms to the [v1.9.0 version of Container Storage Interface (CSI)](https://github.com/container-storage-interface/spec/blob/v1.9.0/spec.md). The CSI Driver uses [Mountpoint for Amazon S3](https://github.com/awslabs/mountpoint-s3) under the hood to present an Amazon S3 bucket as a storage volume accessible by containers in your Kubernetes cluster.
 
-In v3, every Mountpoint process on a node runs inside one long-lived Pod on that node, the mounter, instead of in a Mountpoint Pod per volume. The mounter runs before any workload, so its memory and CPU are already reserved on the node when the scheduler and autoscalers place workloads. For the v2 architecture, see [the v2 architecture document](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/release-2.10/docs/ARCHITECTURE.md).
+In v3, every Mountpoint process on a node runs inside one long-lived Pod on that node, the mounter, instead of in a Mountpoint Pod per volume. The mounter runs before any workload, so its memory and CPU are already reserved on the node when the scheduler and autoscalers place workloads.
 
 The CSI Driver consists of three components deployed to your cluster.
 
@@ -14,7 +14,7 @@ This component is deployed as a Pod to each node in the cluster using the `s3-cs
 * `NodeUnpublishVolume` – Called by kubelet whenever the Pod using the volume is descheduled and the volume is no longer needed. This method unmounts the Pod's `bind` mount. When the last Pod using the volume on the node is gone, it also unmounts the source, which makes the Mountpoint process exit, and removes the volume's credentials.
 * `NodeGetInfo` – Called by kubelet when it registers the CSI Driver. This method reports how many S3 volumes the node can mount, from the mounter's `maxVolumesPerNode`, and the Kubernetes scheduler doesn't place more on the node.
 
-Pods on the same node that use the same volume share its Mountpoint process if they're compatible with it: the same mount options, authentication source and `fsGroup`, and for Pod-level credentials the same namespace, service account and IAM role. A Pod that isn't compatible fails to mount until every Pod using the volume on that node is gone.
+Pods on the same node that use the same volume share its Mountpoint process if they're compatible with it: the same mount options, authentication source and `fsGroup`, and for Pod-level credentials the same namespace, service account and IAM role. A Pod that isn't compatible fails to mount until every Pod using the volume on that node is gone. See [MOUNTPOINT_PROCESS_SHARING.md](./MOUNTPOINT_PROCESS_SHARING.md).
 
 This component writes each volume's credentials into a directory on the mounter's `comm` volume that only that volume's Mountpoint process can read. For Pod-level credentials, the IAM role is fixed when the volume is first mounted on the node, and refreshes keep using it.
 

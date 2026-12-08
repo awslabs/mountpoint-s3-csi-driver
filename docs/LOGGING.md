@@ -54,7 +54,7 @@ If for some reason you get an error while accessing your filesystem,
 for example because of an AWS credential issue or unsupported filesystem operation,
 you can inspect Mountpoint logs to understand what's going on.
 
-Due to [Mountpoint Pod Sharing feature of Mountpoint for Amazon S3 CSI Driver](./MOUNTPOINT_POD_SHARING.md),
+Due to Mountpoint Pod sharing,
 multiple workloads can share a single Mountpoint Pod and instance.
 
 The following script prints Mountpoint Pods and the workloads and the volumes they provide:
