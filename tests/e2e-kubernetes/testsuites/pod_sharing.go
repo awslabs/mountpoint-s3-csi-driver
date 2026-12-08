@@ -301,6 +301,34 @@ func (t *s3CSIPodSharingTestSuite) DefineTests(driver storageframework.TestDrive
 			checkWriteToPathFails(ctx, f, pods[1], secondFile, toWrite, seed)
 		})
 
+		ginkgo.It("should allow read-write mount from a Mountpoint Pod shared with a read-only PVC mount", func(ctx context.Context) {
+			resource := createVolumeResourceWithMountOptions(ctx, l.config, pattern, nil)
+			l.resources = append(l.resources, resource)
+
+			// The read-only Pod comes first, so it is the one that mounts the shared Mountpoint Pod.
+			targetNode, pods := createPodsInTheSameNode(ctx, f, 2, resource, func(index int, pod *v1.Pod) {
+				if index == 1 {
+					for i := range pod.Spec.Volumes {
+						pod.Spec.Volumes[i].PersistentVolumeClaim.ReadOnly = true
+					}
+				}
+			})
+
+			s3paNames, mountpointPodNames := verifyPodsShareMountpointPod(ctx, f, pods, defaultExpectedFields(targetNode, resource.Pv))
+			defer deleteWorkloadPodsAndEnsureMountpointResourcesCleaned(ctx, f, pods, s3paNames, mountpointPodNames)
+
+			toWrite := 1024 // 1KB
+			firstFile := "/mnt/volume1/file1.txt"
+			secondFile := "/mnt/volume1/file2.txt"
+			seed := time.Now().UTC().UnixNano()
+			// pods[1] should get a read-write mount
+			checkWriteToPathSucceed(ctx, f, pods[1], firstFile, toWrite, seed)
+
+			// pods[0] should get a read-only mount
+			checkReadFromPathSucceed(ctx, f, pods[0], firstFile, toWrite, seed)
+			checkWriteToPathFails(ctx, f, pods[0], secondFile, toWrite, seed)
+		})
+
 		ginkgo.It("should keep Mountpoint Pod serving second workload after first workload termination", func(ctx context.Context) {
 			resource := createVolumeResourceWithMountOptions(ctx, l.config, pattern, nil)
 			l.resources = append(l.resources, resource)
