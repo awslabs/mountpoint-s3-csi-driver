@@ -201,6 +201,7 @@ elif [[ "${ACTION}" == "install_driver" ]]; then
 elif [[ "${ACTION}" == "run_tests" ]]; then
   set +e
   pushd tests/e2e-kubernetes
+  # Keep -timeout in sync with the EKS add-on test image's run in scripts/eks-addon/Dockerfile.
   KUBECONFIG=${KUBECONFIG} ginkgo -p -vv --github-output --flake-attempts=2 -timeout 90m -- ${TEST_FLAGS}
   EXIT_CODE=$?
   print_cluster_info

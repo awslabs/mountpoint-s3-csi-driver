@@ -62,6 +62,25 @@ fi
 export KUBECONFIG="/tmp/kubeconfig"
 echo "${KUBECONFIG_BASE64}" | base64 -d > "${KUBECONFIG}"
 
+# The cache suite's EBS row needs the EBS CSI driver, as in CI (scripts/eksctl-patch.json). It needs a role to create
+# volumes, so without ADDON_POD_IDENTITY_ROLE_ARN it isn't installed and the row skips.
+if [[ -n "${ADDON_POD_IDENTITY_ROLE_ARN:-}" ]]; then
+  aws eks create-addon --addon-name aws-ebs-csi-driver \
+      --cluster-name "$CLUSTER_NAME" --region "$REGION" \
+      --pod-identity-associations "serviceAccount=ebs-csi-controller-sa,roleArn=${ADDON_POD_IDENTITY_ROLE_ARN}"
+  echo "Waiting for aws-ebs-csi-driver addon to become active..."
+  if ! aws eks wait addon-active --addon-name aws-ebs-csi-driver \
+      --cluster-name "$CLUSTER_NAME" --region "$REGION"; then
+    echo "ERROR: aws-ebs-csi-driver addon did not become active"
+    aws eks describe-addon --addon-name aws-ebs-csi-driver \
+        --cluster-name "$CLUSTER_NAME" --region "$REGION" 2>&1 || true
+    kubectl get pods -n kube-system -l app.kubernetes.io/name=aws-ebs-csi-driver -o wide 2>&1 || true
+    exit 1
+  fi
+else
+  echo "ADDON_POD_IDENTITY_ROLE_ARN is unset: not installing aws-ebs-csi-driver, so the cache suite's EBS row skips"
+fi
+
 aws eks create-addon --addon-name aws-mountpoint-s3-csi-driver \
 	    --cluster-name "$CLUSTER_NAME" --region "$REGION" \
 	    --addon-version "$ADDON_VERSION"
@@ -77,7 +96,8 @@ if ! aws eks wait addon-active --addon-name aws-mountpoint-s3-csi-driver \
   exit 1
 fi
 
-exec ginkgo -vv -timeout 60m \
+# Keep -timeout in sync with the e2e run in scripts/run.sh.
+exec ginkgo -vv -timeout 90m \
     --skip="should automatically detect the STS region if IMDS is available" \
     /usr/local/bin/e2e.test \
     -- \
