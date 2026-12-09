@@ -4,13 +4,20 @@ This guide covers changes to a cluster that already runs v3: upgrading to a newe
 
 ## How a change reaches the nodes
 
-The driver runs two DaemonSets on each node, which take changes differently. See [ARCHITECTURE.md](ARCHITECTURE.md).
+The driver runs two DaemonSets on each node, `s3-csi-node` and `s3-csi-mounter`, and they take changes differently. See [ARCHITECTURE.md](ARCHITECTURE.md).
 
-| What changes | Examples | When it reaches a node |
-|---|---|---|
-| The `s3-csi-node` DaemonSet | A new release; `node` values such as `node.logLevel` or `node.serviceAccount` | When you apply it, one node at a time. Mounts aren't affected. New mounts on a node fail for a few seconds while its `s3-csi-node` restarts, and kubelet retries them. |
-| The `s3-csi-mounter` DaemonSet | A new release; `mounter` values such as `mounter.resources`, `mounter.maxVolumesPerNode`, `mounter.cache` or `mounter.logLevel`; the `node` tolerations, which the mounter also uses | Only when the node's mounter Pod is replaced. The mounter uses the `OnDelete` update strategy, because replacing it ends every S3 mount on its node. See [Replacing a node's mounter](#replacing-a-nodes-mounter). |
-| Which nodes a pair of DaemonSets runs on | Adding, removing or renaming an `additionalDaemonSets` entry; changing a pair's `nodeSelector` or `affinity`; changing a node's labels | Right away. Kubernetes deletes the mounter Pod on a node a pair stops matching, even with `OnDelete`, which ends every S3 mount there. Cordon and drain those nodes first. See [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md#updating-the-configuration). |
+**A release upgrade or rollback** changes the image of both:
+
+- **`s3-csi-node`** is replaced on every node when you apply it, one node at a time. Mounts aren't affected. New mounts on a node fail for a few seconds while its `s3-csi-node` restarts, and kubelet retries them.
+- **The mounter** keeps running its current release until its Pod is replaced, because it uses the `OnDelete` update strategy: replacing it ends every S3 mount on its node. See [Replacing a node's mounter](#replacing-a-nodes-mounter).
+
+**A configuration change**, to your Helm values or EKS add-on configuration, depends on which value you change:
+
+| Values | When the change reaches a node |
+|---|---|
+| `node` values, such as `node.logLevel` or `node.serviceAccount` | When you apply it, as `s3-csi-node` restarts on each node. Mounts aren't affected. |
+| `mounter` values, such as `mounter.resources`, `mounter.maxVolumesPerNode`, `mounter.cache` or `mounter.logLevel`, and the `node` tolerations, which the mounter also uses | Only when the node's mounter Pod is replaced. See [Replacing a node's mounter](#replacing-a-nodes-mounter). |
+| Placement: adding, removing or renaming an `additionalDaemonSets` entry, or changing a pair's `nodeSelector` or `affinity`. Changing a node's labels has the same effect. | Right away. Kubernetes deletes the mounter Pod on each node a pair stops matching, even with `OnDelete`, which ends every S3 mount there. Cordon and drain those nodes first. See [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md#updating-the-configuration). |
 
 A node's volume limit comes from its running mounter Pod, so a new `mounter.maxVolumesPerNode` reaches the scheduler when the mounter is replaced: within about 10 seconds on Kubernetes 1.35 and later and EKS 1.34 and later, and on earlier versions when the node's `s3-csi-node` restarts.
 
