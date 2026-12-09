@@ -1,0 +1,78 @@
+# Upgrading, rolling back and changing the configuration of Mountpoint for Amazon S3 CSI Driver v3
+
+This guide covers changes to a cluster that already runs v3: upgrading to a newer v3 release, rolling back to an earlier one, and changing the configuration. To upgrade from v1 or v2, or to roll back to them, see [UPGRADING_TO_V3.md](UPGRADING_TO_V3.md).
+
+## How a change reaches the nodes
+
+The driver runs two DaemonSets on each node, which take changes differently. See [ARCHITECTURE.md](ARCHITECTURE.md).
+
+| What changes | Examples | When it reaches a node |
+|---|---|---|
+| The `s3-csi-node` DaemonSet | A new release; `node` values such as `node.logLevel` or `node.serviceAccount` | When you apply it, one node at a time. Mounts aren't affected. New mounts on a node fail for a few seconds while its `s3-csi-node` restarts, and kubelet retries them. |
+| The `s3-csi-mounter` DaemonSet | A new release; `mounter` values such as `mounter.resources`, `mounter.maxVolumesPerNode`, `mounter.cache` or `mounter.logLevel`; the `node` tolerations, which the mounter also uses | Only when the node's mounter Pod is replaced. The mounter uses the `OnDelete` update strategy, because replacing it ends every S3 mount on its node. See [Replacing a node's mounter](#replacing-a-nodes-mounter). |
+| Which nodes a pair of DaemonSets runs on | Adding, removing or renaming an `additionalDaemonSets` entry; changing a pair's `nodeSelector` or `affinity`; changing a node's labels | Right away. Kubernetes deletes the mounter Pod on a node a pair stops matching, even with `OnDelete`, which ends every S3 mount there. Cordon and drain those nodes first. See [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md#updating-the-configuration). |
+
+A node's volume limit comes from its running mounter Pod, so a new `mounter.maxVolumesPerNode` reaches the scheduler when the mounter is replaced: within about 10 seconds on Kubernetes 1.35 and later and EKS 1.34 and later, and on earlier versions when the node's `s3-csi-node` restarts.
+
+## Upgrading to a newer v3 release
+
+1. **Upgrade** with Helm, with your values, or update the EKS add-on:
+
+   ```bash
+   helm repo update
+   helm upgrade aws-mountpoint-s3-csi-driver aws-mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver \
+       --namespace kube-system --values <your-values.yaml>
+   ```
+
+   With Helm 4, use `--wait=legacy` or no `--wait`. Helm 4's `--wait` uses the `watcher` strategy, which waits for every DaemonSet to roll out. The mounter DaemonSet doesn't roll out by itself, so the upgrade times out and fails.
+2. **Wait for `s3-csi-node`** to roll out:
+
+   ```bash
+   kubectl rollout status daemonset s3-csi-node -n kube-system
+   ```
+
+   Each mounter keeps running the previous release, and serving its mounts. Until it's replaced, the node's `s3-csi-node` logs a warning:
+
+   ```
+   image mismatch on node <node>: s3-csi-node runs "<new image>", s3-csi-mounter runs "<old image>". Mounts are still served. ...
+   ```
+3. **Replace the mounters,** node by node, as described in [Replacing a node's mounter](#replacing-a-nodes-mounter). You can do it later, for example at your next node rotation.
+
+## Rolling back to an earlier v3 release
+
+Roll back with Helm, or update the EKS add-on to the earlier version:
+
+```bash
+helm history aws-mountpoint-s3-csi-driver -n kube-system
+helm rollback aws-mountpoint-s3-csi-driver <revision> -n kube-system
+```
+
+As with an upgrade, `s3-csi-node` rolls back on every node, and each mounter keeps the version it runs, so mounts keep working. Then [replace the mounters](#replacing-a-nodes-mounter).
+
+## Changing the configuration
+
+1. **Apply the change** with `helm upgrade` and your full values file, or by updating the EKS add-on configuration. Don't use `--reuse-values` together with an `additionalDaemonSets` entry set to `null`, since it keeps the entry: see [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md#updating-the-configuration).
+2. **If the change moves a pair to other nodes,** cordon and drain the nodes the pair stops matching before you apply it, then uncordon them.
+3. **If the change is a `mounter` value or a toleration,** [replace the mounters](#replacing-a-nodes-mounter) on the nodes it applies to. Until then, they keep the old settings.
+
+## Replacing a node's mounter
+
+The simplest way is to recycle the node, for example with an EKS managed node group update or Karpenter drift: the new node starts with the current mounter.
+
+If recycling isn't feasible, replace the mounter in place:
+
+```bash
+kubectl cordon <node-name>
+kubectl drain <node-name> --ignore-daemonsets
+kubectl delete pod -n kube-system -l app=s3-csi-mounter --field-selector spec.nodeName=<node-name>
+kubectl wait --for=condition=Ready pod -n kube-system -l app=s3-csi-mounter --field-selector spec.nodeName=<node-name>
+kubectl uncordon <node-name>
+```
+
+Only delete the mounter Pod once `kubectl drain` has succeeded. Deleting it while Pods with S3 volumes still run on the node breaks their mounts: they get `Transport endpoint is not connected` errors, and a `FailedMount` event saying to recreate them. Recreating the Pods mounts their volumes again.
+
+If `kubectl drain` fails:
+
+- **"cannot delete Pods with local storage"**: add `--delete-emptydir-data`.
+- **"cannot delete Pods that declare no controller"** or **"cannot delete Pods with local storage"** for `mount-s3/mp-*` Pods: these are v2 Mountpoint Pods left after an upgrade from v2. Add `--force --delete-emptydir-data` (see [TROUBLESHOOTING.md](TROUBLESHOOTING.md#my-node-drain-fails-with-cannot-delete-pods-that-declare-no-controller)). `--force` also deletes any of your own Pods that no controller manages.
+- **It times out waiting for `mount-s3/mp-*` Pods:** v2 Mountpoint Pods keep their mount for up to 10 minutes after they're asked to stop, so their workloads can shut down. Give `kubectl drain` a `--timeout` longer than that, or replace the mounter once your own Pods have left the node: v2 mounts don't go through the mounter.

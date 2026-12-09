@@ -3,9 +3,10 @@
 In v3, every Mountpoint process on a node runs in one mounter Pod, `s3-csi-mounter`, instead of in a Mountpoint Pod per volume. See [ARCHITECTURE.md](ARCHITECTURE.md). This guide covers:
 
 - [Upgrading from v1 or v2 to v3](#upgrading-from-v1-or-v2-to-v3)
-- [Upgrading to a newer v3 release](#upgrading-to-a-newer-v3-release)
-- [Rolling back](#rolling-back), to an earlier v3 release or to v2 or v1
+- [Rolling back to v2 or v1](#rolling-back-to-v2-or-v1)
 - [Upgrading PVs that use the cache](#upgrading-pvs-that-use-the-cache), and [workloads that use v2's headroom scheduling gate](#upgrading-workloads-that-use-v2s-headroom-scheduling-gate)
+
+To upgrade from one v3 release to another, roll back to an earlier v3 release, or change the configuration of v3, see [UPGRADING.md](UPGRADING.md).
 
 ## Upgrading from v1 or v2 to v3
 
@@ -72,46 +73,27 @@ If a mounter Pod doesn't become ready, fix its values and upgrade again, then de
   Turning it off while v2 Mountpoint Pods are left stops the credential refresh and unmounting of their volumes.
 - **Once no v1 mounts are left,** that is, every Pod that used an S3 volume on v1 has been recreated since, or every node has been replaced, you can set `supportLegacySystemDMounts: false`. Turning it off earlier means the driver no longer recognises those mounts, so it can't unmount them.
 
-## Upgrading to a newer v3 release
-
-Upgrade with Helm or the EKS add-on as usual. The upgrade replaces `s3-csi-node` on every node, which doesn't affect active mounts. Each node's mounter keeps running the previous version, because the mounter uses the `OnDelete` update strategy, and replacing it ends every mount on its node. Until it's replaced, the node's `s3-csi-node` logs a warning:
-
-```
-image mismatch on node <node>: s3-csi-node runs "<new image>", s3-csi-mounter runs "<old image>". Mounts are still served. ...
-```
-
-With Helm 4, use `--wait=legacy` or no `--wait`. Helm 4's `--wait` uses the `watcher` strategy, which waits for every DaemonSet to roll out. An `OnDelete` DaemonSet doesn't roll out by itself, so the upgrade times out and fails.
-
-To move a node's mounter to the new version, recycle the node, for example with an EKS node group update or Karpenter drift. If that's not feasible, replace the mounter in place:
-
-```bash
-kubectl cordon <node-name>
-kubectl drain <node-name> --ignore-daemonsets
-kubectl delete pod -n kube-system -l app=s3-csi-mounter --field-selector spec.nodeName=<node-name>
-kubectl uncordon <node-name>
-```
-
-Don't delete a mounter Pod without draining its node first: it breaks every S3 mount on the node. Changed `mounter` values, such as its memory request or `maxVolumesPerNode`, also reach a node only when its mounter is replaced.
-
-## Rolling back
-
-### To an earlier v3 release
-
-Roll back with Helm, or update the EKS add-on to the earlier version:
-
-```bash
-helm history aws-mountpoint-s3-csi-driver -n kube-system
-helm rollback aws-mountpoint-s3-csi-driver <revision> -n kube-system
-```
-
-As with an upgrade, `s3-csi-node` is replaced, and each mounter keeps its version until it's replaced, so mounts keep working. Replace the mounters as described in [Upgrading to a newer v3 release](#upgrading-to-a-newer-v3-release).
-
-### To v2 or v1
+## Rolling back to v2 or v1
 
 Rolling back to v2 or v1 removes the mounter Pods, which ends the v3 mounts. Pods that have run since before the upgrade keep their v2 Mountpoint Pods or v1 mounts, which don't go through the mounter, so they keep running through the rollback, and v2 or v1 serves them again.
 
 1. **If your PVs cache:** v2 rejects `cache: enabled` and `cache: disabled`, so before you downgrade to v2, recreate every PV that sets either value, and its PVC, while every pod that uses them is stopped. v1 ignores both values, so on v1 such a PV mounts without a cache. To keep a PV caching, give it v2 cache attributes for v2, or the `cache <dir>` mount option for v1, which needs that directory on each node.
-2. **Stop the Pods on v3 mounts**: those that started using an S3 volume after the upgrade. To list them (it needs `jq`), set `UPGRADE_TIME` to when you started the upgrade to v3, in UTC:
+2. **Stop the Pods on v3 mounts**, and scale down or delete the workloads they belong to. These commands need `jq`.
+
+   **If you upgraded from v2**, the Pods on v2 mounts are the ones listed in a `MountpointS3PodAttachment`, so this lists every other Pod that uses an S3 volume:
+
+   ```bash
+   kubectl get s3pa -o json | jq -r '.items[].spec.mountpointS3PodAttachments[]?[]?.workloadPodUID' > v2-pod-uids.txt
+   kubectl get pv -o json | jq -r '.items[] | select(.spec.csi.driver == "s3.csi.aws.com") | .spec.claimRef | select(.) | "\(.namespace)/\(.name)"' > s3-pvcs.txt
+   kubectl get pods -A -o json | jq -r --rawfile uids v2-pod-uids.txt --rawfile pvcs s3-pvcs.txt '
+     ($uids | split("\n")) as $v2 | ($pvcs | split("\n")) as $s3pvcs | .items[] | .metadata.namespace as $ns
+     | select(.metadata.uid as $u | $v2 | index($u) | not)
+     | select(any(.spec.volumes[]?; .csi.driver == "s3.csi.aws.com"
+         or (.persistentVolumeClaim.claimName as $c | $c != null and ($s3pvcs | index("\($ns)/\($c)")) != null)))
+     | "\($ns)/\(.metadata.name)"'
+   ```
+
+   **If you upgraded from v1**, nothing in the cluster records which Pods v1 mounted, so this lists the Pods that use an S3 volume and started after the upgrade. Set `UPGRADE_TIME` to when you started the upgrade to v3, in UTC. It misses a Pod that was scheduled before the upgrade but only mounted its volume after it.
 
    ```bash
    UPGRADE_TIME=2026-01-31T12:00:00Z
@@ -123,8 +105,6 @@ Rolling back to v2 or v1 removes the mounter Pods, which ends the v3 mounts. Pod
          or (.persistentVolumeClaim.claimName as $c | $c != null and ($s3pvcs | index("\($ns)/\($c)")) != null)))
      | "\($ns)/\(.metadata.name)"'
    ```
-
-   Scale down or delete the workloads they belong to.
 3. **Roll back the driver**, for example with `helm rollback` to the revision that ran v2 or v1, and wait for the `s3-csi-node` rollout.
 4. **Start the stopped workloads again.** On v2, they mount through Mountpoint Pods; on v1, through systemd.
 
