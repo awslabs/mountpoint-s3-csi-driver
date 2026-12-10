@@ -21,7 +21,7 @@ To upgrade from one v3 release to another, roll back to an earlier v3 release, o
 
 In v1, Mountpoint processes ran on the host, started with `systemd`. In v2 and v3, they run in Pods, so upgrading from v1 also brings these changes:
 
-- **Mountpoint needs IMDS from a Pod.** The mounter doesn't use the node's network, so automatic Region and network bandwidth detection, and [driver-level credentials with node IAM profiles](CONFIGURATION.md#driver-level-credentials-with-node-iam-profiles), need the [IMDS hop limit](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-options.html) set to `2` or greater. To check, run a test Pod:
+- **Mountpoint can't reach IMDS through the node's network.** Mountpoint runs in the mounter Pod, not on the host, so on nodes where Pods can't reach the [Instance Metadata Service (IMDS)](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html), which is the recommended setup, it can't detect the Region and network bandwidth by itself, and [driver-level credentials with node IAM profiles](CONFIGURATION.md#driver-level-credentials-with-node-iam-profiles) don't work. To check whether Pods on your nodes can reach IMDS, run a test Pod:
 
   ```bash
   kubectl run imds-test --restart=Never --rm -it --image=amazonlinux:2 -- bash -c '
@@ -33,7 +33,9 @@ In v1, Mountpoint processes ran on the host, started with `systemd`. In v2 and v
     fi'
   ```
 
-  If it's not accessible, raise the hop limit, or set `region` and `maximum-throughput-gbps` in each PV's `mountOptions`.
+  If it prints `NOT accessible`, before you upgrade:
+  - Set `region` and `maximum-throughput-gbps` in each PV's `mountOptions`.
+  - If the driver uses the node's IAM role for credentials, move it to [EKS Pod Identity](CONFIGURATION.md#driver-level-credentials-with-eks-pod-identity) or [IRSA](CONFIGURATION.md#driver-level-credentials-with-irsa).
 - **Mountpoint runs as a non-root user.** The driver sets the permissions on the cache and the mount for you. Only a workload that relies on Mountpoint running as root (`0`) is affected.
 - **The driver respects `fsGroup`** in a Pod's `securityContext`. See [Delegating volume permission and ownership change to CSI driver](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#delegating-volume-permission-and-ownership-change-to-csi-driver).
 - **Mountpoint logs go to `kubectl logs`** of the mounter Pod, not to `journalctl` or a `--log-directory`. See [LOGGING.md](LOGGING.md).
