@@ -1,5 +1,125 @@
 # Upgrading Mountpoint for Amazon S3 CSI Driver to v3
 
+In v3, every Mountpoint process on a node runs in one mounter Pod, `s3-csi-mounter`, instead of in a Mountpoint Pod per volume. See [ARCHITECTURE.md](ARCHITECTURE.md). This guide covers:
+
+- [Upgrading from v1 or v2 to v3](#upgrading-from-v1-or-v2-to-v3)
+- [Rolling back to v2 or v1](#rolling-back-to-v2-or-v1)
+- [Upgrading PVs that use the cache](#upgrading-pvs-that-use-the-cache), and [workloads that use v2's headroom scheduling gate](#upgrading-workloads-that-use-v2s-headroom-scheduling-gate)
+
+To upgrade from one v3 release to another, roll back to an earlier v3 release, or change the configuration of v3, see [UPGRADING.md](UPGRADING.md).
+
+## Upgrading from v1 or v2 to v3
+
+### Before you upgrade
+
+v3 has these breaking changes compared to v2. Check each one against your cluster, and make the changes it needs before you upgrade.
+
+- **Every node reserves room for the mounter.** The mounter Pod reserves its memory and CPU on every node that runs the driver, 4Gi and 500m by default, whether or not any S3 volume is mounted. Size it for your nodes and workloads with [MEMORY.md](MEMORY.md). To give different nodes different settings, see [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md), and make sure no node matches more than one pair, including the default pair.
+- **Each node mounts a limited number of S3 volumes,** 4 by default. The scheduler doesn't place a Pod on a node that would go over it. Set it with `mounter.maxVolumesPerNode`: see [Limit S3 volumes per node](CONFIGURATION.md#limit-s3-volumes-per-node-maxvolumespernode).
+- **PVs no longer set their Mountpoint's resources.** v3 ignores the `mountpointContainerResources*` volume attributes. Each volume's memory comes from the mounter's memory request and `mounter.memoryLimitStrategy`, and with the default `equalSplit`, a `--memory-target` in a PV's `mountOptions` is ignored too. See [MEMORY.md](MEMORY.md).
+- **The cache is one volume per node.** v3 ignores the cache type and size a PV asks for, and uses its node's cache volume. If your PVs cache, follow [Upgrading PVs that use the cache](#upgrading-pvs-that-use-the-cache).
+- **v2's headroom feature is gone.** If your workloads add v2's headroom scheduling gate, follow [Upgrading workloads that use v2's headroom scheduling gate](#upgrading-workloads-that-use-v2s-headroom-scheduling-gate).
+- **Some Helm values are removed.** v3 has no Mountpoint Pods or Headroom Pods, so it ignores `mountpointPod.priorityClassName`, `mountpointPod.preemptingPriorityClassName`, `mountpointPod.headroomPriorityClassName`, `mountpointPod.podLabels`, `experimental.headroomPodImage` and `experimental.headroomPodLabels`, without an error. For labels on the mounter Pods, use `mounter.podLabels`.
+- **The driver doesn't run on EKS Auto Mode's built-in `system` NodePool.** The default `node.affinity` now skips it, as well as Fargate and hybrid nodes. Pods that use S3 volumes need to run on other nodes.
+- **A node's mounter changes only when its Pod is replaced.** Mounter settings and new releases reach a node's mounter only when its Pod is replaced, as it uses the `OnDelete` update strategy. See [UPGRADING.md](UPGRADING.md).
+- **Kustomize isn't available for v3.** Upgrade with Helm or the EKS add-on.
+- **Rolling back to v2 or v1 ends the v3 mounts.** See [Rolling back to v2 or v1](#rolling-back-to-v2-or-v1).
+
+If you're upgrading from v1, also read the changes below.
+
+### If you're upgrading from v1
+
+In v1, Mountpoint processes ran on the host, started with `systemd`. In v2 and v3, they run in Pods, so upgrading from v1 also brings these changes:
+
+- **Mountpoint can't use the node's access to IMDS.** Mountpoint runs in the mounter Pod, not on the host, so it can only reach the [Instance Metadata Service (IMDS)](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html) if Pods on the node can. [Amazon EKS best practices](https://docs.aws.amazon.com/eks/latest/best-practices/identity-and-access-management.html#_restrict_access_to_the_instance_profile_assigned_to_the_worker_node) recommend blocking Pods' access to IMDS, by requiring IMDSv2 and setting the hop limit to `1`. On such nodes, Mountpoint can't detect the Region and network bandwidth by itself, and [driver-level credentials with node IAM profiles](CONFIGURATION.md#driver-level-credentials-with-node-iam-profiles) don't work. To check whether Pods on your nodes can reach IMDS, run a test Pod:
+
+  ```bash
+  kubectl run imds-test --restart=Never --rm -it --image=amazonlinux:2 -- bash -c '
+    TOKEN=$(curl -s --connect-timeout 3 -X PUT -f -H "X-aws-ec2-metadata-token-ttl-seconds: 60" http://169.254.169.254/latest/api/token)
+    if curl -s --connect-timeout 3 -f -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/ >/dev/null || curl -s --connect-timeout 3 -f http://169.254.169.254/latest/meta-data/ >/dev/null; then
+      echo "IMDS: accessible"
+    else
+      echo "IMDS: NOT accessible"
+    fi'
+  ```
+
+  If it prints `NOT accessible`, before you upgrade:
+  - Set `region` and `maximum-throughput-gbps` in each PV's `mountOptions`.
+  - If the driver uses the node's IAM role for credentials, move it to [EKS Pod Identity](CONFIGURATION.md#driver-level-credentials-with-eks-pod-identity) or [IRSA](CONFIGURATION.md#driver-level-credentials-with-irsa).
+- **Mountpoint runs as a non-root user.** The driver sets the permissions on the cache and the mount for you. Only a workload that relies on Mountpoint running as root (`0`) is affected.
+- **The driver respects `fsGroup`** in a Pod's `securityContext`. See [Delegating volume permission and ownership change to CSI driver](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#delegating-volume-permission-and-ownership-change-to-csi-driver).
+- **Mountpoint logs go to `kubectl logs`** of the mounter Pod, not to `journalctl` or a `--log-directory`. See [LOGGING.md](LOGGING.md).
+- **The driver tolerates all taints by default.** To keep v1's behaviour, set `node.tolerateAllTaints: false`. See [Configure driver toleration settings](CONFIGURATION.md#configure-driver-toleration-settings).
+
+### Upgrade
+
+Keep `supportLegacyPodMounts` and `supportLegacySystemDMounts` at their default, `true`, so the driver keeps serving the volumes v2 and v1 mounted. Then upgrade with Helm:
+
+```bash
+helm repo update
+helm upgrade aws-mountpoint-s3-csi-driver aws-mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver \
+    --namespace kube-system --values <your-values.yaml>
+```
+
+or update the EKS add-on to a v3 version, with your configuration: see [Update an Amazon EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/updating-an-add-on.html) in the Amazon EKS User Guide. Don't use `--reuse-values`: it renders the v3 chart on v2's values, which miss v3 values such as `mounter.maxVolumesPerNode`.
+
+Then check that each node runs one `s3-csi-node` Pod and one `s3-csi-mounter` Pod:
+
+```bash
+kubectl rollout status daemonset s3-csi-node -n kube-system
+kubectl get pods -n kube-system -l app=s3-csi-mounter -o wide
+```
+
+If a mounter Pod doesn't become ready, fix its values and upgrade again, then delete that Pod so that it's recreated with the new values, as the mounter uses the `OnDelete` update strategy.
+
+### After you upgrade
+
+- **Running Pods keep their v1 or v2 mounts** until they're recreated, and the driver keeps refreshing their credentials. New Pods, and recreated ones, use v3 mounts.
+- **The controller cleans up after v2.** Once no Pod uses a v2 Mountpoint Pod, the controller has it unmounted and deletes it, within a few minutes.
+- **Once no v2 Mountpoint Pods are left,** you can set `supportLegacyPodMounts: false`. The chart then deploys no controller. To check:
+
+  ```bash
+  kubectl get pods -n mount-s3
+  ```
+
+  Turning it off while v2 Mountpoint Pods are left stops the driver refreshing their credentials, so their volumes lose access to S3 once the credentials expire. It also stops the cleanup: when their workloads stop, the v2 Mountpoint Pods keep running until you delete them.
+- **Once no v1 mounts are left,** that is, every Pod that used an S3 volume on v1 has been recreated since, or every node has been replaced, you can set `supportLegacySystemDMounts: false`. Turning it off earlier stops the driver refreshing those mounts' credentials, so they lose access to S3 once the credentials expire.
+
+## Rolling back to v2 or v1
+
+Rolling back to v2 or v1 removes the mounter Pods, which ends the v3 mounts. Pods that have run since before the upgrade keep their v2 Mountpoint Pods or v1 mounts, which don't go through the mounter, so they keep running through the rollback, and v2 or v1 serves them again.
+
+1. **If your PVs cache:** v2 rejects `cache: enabled` and `cache: disabled`, so before you downgrade to v2, recreate every PV that sets either value, and its PVC, while every pod that uses them is stopped. v1 ignores both values, so on v1 such a PV mounts without a cache. To keep a PV caching, give it v2 cache attributes for v2, or the `cache <dir>` mount option for v1, which needs that directory on each node.
+2. **Stop the Pods on v3 mounts**, and scale down or delete the workloads they belong to. These commands need `jq`.
+
+   **If you upgraded from v2**, the Pods on v2 mounts are the ones listed in a `MountpointS3PodAttachment`, so this lists every other Pod that uses an S3 volume:
+
+   ```bash
+   kubectl get s3pa -o json | jq -r '.items[].spec.mountpointS3PodAttachments[]?[]?.workloadPodUID' > v2-pod-uids.txt
+   kubectl get pv -o json | jq -r '.items[] | select(.spec.csi.driver == "s3.csi.aws.com") | .spec.claimRef | select(.) | "\(.namespace)/\(.name)"' > s3-pvcs.txt
+   kubectl get pods -A -o json | jq -r --rawfile uids v2-pod-uids.txt --rawfile pvcs s3-pvcs.txt '
+     ($uids | split("\n")) as $v2 | ($pvcs | split("\n")) as $s3pvcs | .items[] | .metadata.namespace as $ns
+     | select(.metadata.uid as $u | $v2 | index($u) | not)
+     | select(any(.spec.volumes[]?; .csi.driver == "s3.csi.aws.com"
+         or (.persistentVolumeClaim.claimName as $c | $c != null and ($s3pvcs | index("\($ns)/\($c)")) != null)))
+     | "\($ns)/\(.metadata.name)"'
+   ```
+
+   **If you upgraded from v1**, nothing in the cluster records which Pods v1 mounted, so this lists the Pods that use an S3 volume and started after the upgrade. Set `UPGRADE_TIME` to when you started the upgrade to v3, in UTC. It misses a Pod that was scheduled before the upgrade but only mounted its volume after it.
+
+   ```bash
+   UPGRADE_TIME=2026-01-31T12:00:00Z
+   kubectl get pv -o json | jq -r '.items[] | select(.spec.csi.driver == "s3.csi.aws.com") | .spec.claimRef | select(.) | "\(.namespace)/\(.name)"' > s3-pvcs.txt
+   kubectl get pods -A -o json | jq -r --arg t "$UPGRADE_TIME" --rawfile pvcs s3-pvcs.txt '
+     ($pvcs | split("\n")) as $s3pvcs | .items[] | .metadata.namespace as $ns
+     | select((.status.startTime // "") >= $t)
+     | select(any(.spec.volumes[]?; .csi.driver == "s3.csi.aws.com"
+         or (.persistentVolumeClaim.claimName as $c | $c != null and ($s3pvcs | index("\($ns)/\($c)")) != null)))
+     | "\($ns)/\(.metadata.name)"'
+   ```
+3. **Roll back the driver**, with `helm rollback` to the revision that ran v2 or v1, or by updating the EKS add-on to that version (see [Update an Amazon EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/updating-an-add-on.html)), and wait for the `s3-csi-node` rollout.
+4. **Start the stopped workloads again.** On v2, they mount through Mountpoint Pods; on v1, through systemd.
+
 ## Upgrading PVs that use the cache
 
 ### What changes for a PV that caches
@@ -60,25 +180,17 @@ If you choose `none` strategy, add `max-cache-size` (in MiB) to every PV that ca
 
 You can add the option to a live PV on v2, for example with `kubectl edit pv <name>`.
 
-### Upgrade the driver
+### When you upgrade the driver
 
 Upgrade the driver to v3 with a cache volume, and the `cache.limitStrategy` you chose, in your Helm values or EKS add-on configuration. On v3, a PV that caches fails to mount on a node without a cache volume. Start from the `mounter` examples in [CACHING.md](CACHING.md#step-2-give-each-node-a-cache-volume), and size the volume depending on your strategy. The largest v2 size used is a good starting point for the cache volume size. On a node-disk cache, remember to leave room for the v1 or v2 caches of pods that are still running.
 
 Running pods keep their v1 or v2 mount and cache until they are recreated.
-
-<!-- TODO: link to the general v3 upgrade steps once they exist: check that no node matches more than one `additionalDaemonSets` pair, including the default pair; check that each mounter DaemonSet is ready (if one is not, fix its values, upgrade again, and delete its Pods that are not ready, since it uses OnDelete); then wait for the s3-csi-node rollout. -->
 
 ### After you upgrade the driver
 
 Once you no longer plan to downgrade to v2, we recommend switching each PV to `cache: enabled`, so the PV no longer shows a cache type and size that v3 ignores. Kubernetes does not allow editing a PV's `volumeAttributes`, so switching a PV means stopping every pod that uses the PV, and recreating it and its PVC with `cache: enabled` in place of its v1 or v2 cache settings.
 
 <!-- TODO: link to the guide on changing a PV's volumeAttributes, with the steps (recreate in place, or move the workload to a new PV and PVC), once it exists. -->
-
-### Downgrading to v2 or v1
-
-v2 rejects `cache: enabled` and `cache: disabled`, so before you downgrade to v2, recreate every PV that sets either value, and its PVC, while every pod that uses them is stopped. v1 ignores both values, so on v1 such a PV mounts without a cache. To keep a PV caching, give it v2 cache attributes for v2, or the `cache <dir>` mount option for v1, which needs that directory on each node.
-
-<!-- TODO: link to the general v3 downgrade steps once they exist: stop every workload that uses an S3 volume, since the downgrade removes the mounter Pods that serve every v3 mount; downgrade the driver and wait for the s3-csi-node rollout; then start the workloads again. -->
 
 ## Upgrading workloads that use v2's headroom scheduling gate
 
