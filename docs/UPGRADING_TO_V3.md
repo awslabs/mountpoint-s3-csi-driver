@@ -12,10 +12,20 @@ To upgrade from one v3 release to another, roll back to an earlier v3 release, o
 
 ### Before you upgrade
 
-- **Make room for the mounter.** The mounter Pod reserves its memory and CPU on every node that runs the driver, 4Gi and 500m by default, whether or not any S3 volume is mounted, and each node mounts up to 4 S3 volumes. Size them for your nodes and workloads with [MEMORY.md](MEMORY.md) and [Limit S3 volumes per node](CONFIGURATION.md#limit-s3-volumes-per-node-maxvolumespernode). To give different nodes different settings, see [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md), and make sure no node matches more than one pair, including the default pair.
-- **If your PVs cache,** follow [Before you upgrade the driver](#before-you-upgrade-the-driver).
-- **If your workloads use v2's headroom scheduling gate,** follow [step 1](#upgrading-workloads-that-use-v2s-headroom-scheduling-gate).
-- **If you're upgrading from v1,** read the changes below.
+v3 has these breaking changes compared to v2. Check each one against your cluster, and make the changes it needs before you upgrade.
+
+- **Every node reserves room for the mounter.** The mounter Pod reserves its memory and CPU on every node that runs the driver, 4Gi and 500m by default, whether or not any S3 volume is mounted. Size it for your nodes and workloads with [MEMORY.md](MEMORY.md). To give different nodes different settings, see [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md), and make sure no node matches more than one pair, including the default pair.
+- **Each node mounts a limited number of S3 volumes,** 4 by default. The scheduler doesn't place a Pod on a node that would go over it. Set it with `mounter.maxVolumesPerNode`: see [Limit S3 volumes per node](CONFIGURATION.md#limit-s3-volumes-per-node-maxvolumespernode).
+- **PVs no longer set their Mountpoint's resources.** v3 ignores the `mountpointContainerResources*` volume attributes. Each volume's memory comes from the mounter's memory request and `mounter.memoryLimitStrategy`, and with the default `equalSplit`, a `--memory-target` in a PV's `mountOptions` is ignored too. See [MEMORY.md](MEMORY.md).
+- **The cache is one volume per node.** v3 ignores the cache type and size a PV asks for, and uses its node's cache volume. If your PVs cache, follow [Upgrading PVs that use the cache](#upgrading-pvs-that-use-the-cache).
+- **v2's headroom feature is gone.** If your workloads add v2's headroom scheduling gate, follow [Upgrading workloads that use v2's headroom scheduling gate](#upgrading-workloads-that-use-v2s-headroom-scheduling-gate).
+- **Some Helm values are removed.** v3 has no Mountpoint Pods or Headroom Pods, so it ignores `mountpointPod.priorityClassName`, `mountpointPod.preemptingPriorityClassName`, `mountpointPod.headroomPriorityClassName`, `mountpointPod.podLabels`, `experimental.headroomPodImage` and `experimental.headroomPodLabels`, without an error. For labels on the mounter Pods, use `mounter.podLabels`.
+- **The driver doesn't run on EKS Auto Mode's built-in `system` NodePool.** The default `node.affinity` now skips it, as well as Fargate and hybrid nodes. Pods that use S3 volumes need to run on other nodes.
+- **A node's mounter changes only when its Pod is replaced.** Mounter settings and new releases reach a node's mounter only when its Pod is replaced, as it uses the `OnDelete` update strategy. See [UPGRADING.md](UPGRADING.md).
+- **Kustomize isn't available for v3.** Upgrade with Helm or the EKS add-on.
+- **Rolling back to v2 or v1 ends the v3 mounts.** See [Rolling back to v2 or v1](#rolling-back-to-v2-or-v1).
+
+If you're upgrading from v1, also read the changes below.
 
 ### If you're upgrading from v1
 
