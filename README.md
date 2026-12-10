@@ -1,13 +1,5 @@
 # Mountpoint for Amazon S3 CSI Driver
 
-> [!TIP]
-> [Mountpoint for Amazon S3 CSI Driver v2](https://github.com/awslabs/mountpoint-s3-csi-driver/issues/504) is available!
->
-> The v2 introduces [Mountpoint Pod sharing](docs/MOUNTPOINT_POD_SHARING.md), [EKS Pod Identity support](docs/CONFIGURATION.md#driver-level-credentials-with-eks-pod-identity), support for running on SELinux-enabled environments like [ROSA](https://aws.amazon.com/rosa/), [simplified caching configuration](docs/CACHING.md) and more!
->
-> See [Mountpoint for Amazon S3 CSI Driver v2](https://github.com/awslabs/mountpoint-s3-csi-driver/issues/504) for new features, and [Upgrading Mountpoint for Amazon S3 CSI Driver from v1 to v2](docs/UPGRADING_TO_V2.md) for more details on breaking changes and necessary steps for upgrading to v2.
-
-
 ## Overview
 The Mountpoint for Amazon S3 Container Storage Interface (CSI) Driver allows your Kubernetes applications to access Amazon S3 objects through a file system interface. Built on [Mountpoint for Amazon S3](https://github.com/awslabs/mountpoint-s3), the Mountpoint CSI driver presents an Amazon S3 bucket as a storage volume accessible by containers in your Kubernetes cluster. The Mountpoint CSI driver implements the [CSI](https://github.com/container-storage-interface/spec/blob/master/spec.md) specification for container orchestrators (CO) to manage storage volumes.
 
@@ -16,7 +8,7 @@ For Amazon EKS clusters, the Mountpoint for Amazon S3 CSI driver is also availab
 ## Features
 * **Static Provisioning** - Associate an existing S3 bucket with a [PersistentVolume](https://kubernetes.io/docs/concepts/storage/persistent-volumes/) (PV) for consumption within Kubernetes.
 * **Mount Options** - Mount options can be specified in the PersistentVolume (PV) resource to define how the volume should be mounted. For Mountpoint-specific options, take a look at the [Mountpoint docs for configuration](https://github.com/awslabs/mountpoint-s3/blob/main/doc/CONFIGURATION.md).
-* **Mountpoint Pod Sharing** - Multiple workloads can share a single Mountpoint instance when appropriate, improving resource utilization. See [Mountpoint Pod Sharing](docs/MOUNTPOINT_POD_SHARING.md) for more details.
+* **Mountpoint Process Sharing** - Pods on the same node that use the same volume share a single Mountpoint process when appropriate, improving resource utilization. See [Mountpoint Process Sharing](docs/MOUNTPOINT_PROCESS_SHARING.md) for more details.
 * **Managed Local Cache** - Use an [emptyDir](https://kubernetes.io/docs/concepts/storage/volumes/#emptydir) or a [generic ephemeral volume](https://kubernetes.io/docs/concepts/storage/ephemeral-volumes/#generic-ephemeral-volumes) as a local cache with Mountpoint. See [Caching Configuration](docs/CACHING.md) for more details.
 
 Mountpoint for Amazon S3 does not implement all the features of a POSIX file system, and there are some differences that may affect compatibility with your application. See [Mountpoint file system behavior](https://github.com/awslabs/mountpoint-s3/blob/main/doc/SEMANTICS.md) for a detailed description of Mountpoint's behavior and POSIX support and how they could affect your application.

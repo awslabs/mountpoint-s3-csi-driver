@@ -129,7 +129,7 @@ It will be created when the Mountpoint CSI driver is installed.
 
 > [!IMPORTANT]
 > The same service account name (`s3-csi-driver-sa`) must be specified both in this command and when creating a driver
-> pod (in the pod spec `deploy/kubernetes/base/node-daemonset.yaml`, Helm value `node.serviceAccount.name`).
+> pod (Helm value `node.serviceAccount.name`).
 
 ```
 eksctl create iamserviceaccount \
@@ -675,8 +675,7 @@ See [Reserving a PersistentVolume](https://kubernetes.io/docs/concepts/storage/p
 
 ### Process sharing
 
-For how several workloads share one Mountpoint instance, see [MOUNTPOINT_POD_SHARING.md](MOUNTPOINT_POD_SHARING.md).
-<!-- TODO: PROCESS_SHARING.md replaces MOUNTPOINT_POD_SHARING.md later. -->
+For how several workloads share one Mountpoint process, see [MOUNTPOINT_PROCESS_SHARING.md](MOUNTPOINT_PROCESS_SHARING.md).
 
 ## Other features
 
