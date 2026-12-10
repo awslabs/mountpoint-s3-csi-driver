@@ -28,6 +28,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/errors"
 	yamlutil "k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/kubernetes/test/e2e/framework"
+	e2enode "k8s.io/kubernetes/test/e2e/framework/node"
 	e2epod "k8s.io/kubernetes/test/e2e/framework/pod"
 	e2eskipper "k8s.io/kubernetes/test/e2e/framework/skipper"
 	storageframework "k8s.io/kubernetes/test/e2e/storage/framework"
@@ -134,6 +135,16 @@ func isV2ToV3Upgrade(from, to string) bool {
 	fromMajor, okFrom := majorVersion(from)
 	toMajor, okTo := majorVersion(to)
 	return okFrom && okTo && fromMajor == 2 && toMajor >= 3
+}
+
+// isDaemonsetSkewUpgrade reports whether upgrading from chart version from to chart version to stays within one major
+// version with the mounter DaemonSet, V3 or later. Its update strategy is OnDelete, so after the upgrade every mounter
+// still runs the previous version under the new CSI node, and the test recycles one node's mounter to also run the
+// previous CSI node on the new mounter after the rollback. A major-version upgrade isn't one: its rollback can't serve
+// the new version's mounts.
+func isDaemonsetSkewUpgrade(from, to string) bool {
+	fromMajor, ok := majorVersion(from)
+	return ok && fromMajor >= 3 && !crossesMajorVersion(from, to)
 }
 
 // v2UnschedulableMemoryRequest is a V2 Mountpoint Pod memory request no test node can fit, so the Pod stays Pending.
@@ -257,12 +268,13 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		framework.ExpectNoError(errors.NewAggregate(errs), "while cleanup resource")
 	}
 
-	createPod := func(ctx context.Context, serviceAccount string) *v1.Pod {
+	createPod := func(ctx context.Context, serviceAccount string, place placement) *v1.Pod {
 		vol := createVolumeResourceWithMountOptions(ctx, l.config, pattern, []string{"debug", "debug-crt", "allow-delete"})
 		deferCleanup(vol.CleanupResource)
 
 		pod := e2epod.MakePod(f.Namespace.Name, nil, []*v1.PersistentVolumeClaim{vol.Pvc}, admissionapi.LevelBaseline, "")
 		pod.Spec.ServiceAccountName = serviceAccount
+		place.apply(pod)
 
 		pod, err := createPod(ctx, f.ClientSet, f.Namespace.Name, pod)
 		framework.ExpectNoError(err)
@@ -320,11 +332,11 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		return contextWithVolumeAttributes(ctx, map[string]string{"authenticationSource": "pod"})
 	}
 
-	// createTestWorkloads creates workloads with different access levels
-	createTestWorkloads := func(ctx context.Context, pliFullAccessSA, pliReadOnlyAccessSA *v1.ServiceAccount) (fullAccessPods, readOnlyAccessPods []*v1.Pod) {
-		dliReadOnlyAccessPod := createPod(ctx, "default")
-		pliFullAccessPod := createPod(enablePLI(ctx), pliFullAccessSA.Name)
-		pliReadOnlyAccessPod := createPod(enablePLI(ctx), pliReadOnlyAccessSA.Name)
+	// createTestWorkloads creates workloads with different access levels, placed by place.
+	createTestWorkloads := func(ctx context.Context, pliFullAccessSA, pliReadOnlyAccessSA *v1.ServiceAccount, place placement) (fullAccessPods, readOnlyAccessPods []*v1.Pod) {
+		dliReadOnlyAccessPod := createPod(ctx, "default", place)
+		pliFullAccessPod := createPod(enablePLI(ctx), pliFullAccessSA.Name, place)
+		pliReadOnlyAccessPod := createPod(enablePLI(ctx), pliReadOnlyAccessSA.Name, place)
 		return []*v1.Pod{pliFullAccessPod}, []*v1.Pod{dliReadOnlyAccessPod, pliReadOnlyAccessPod}
 	}
 
@@ -465,18 +477,31 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		framework.Logf("Testing upgrade from %q to %q...", fromVersion, toVersion)
 		isMajorVersionUpgrade := crossesMajorVersion(fromVersion, toVersion)
 		isV2ToV3Migration := isV2ToV3Upgrade(fromVersion, toVersion)
-		framework.Logf("Major version upgrade: %t, V2 to V3 migration: %t", isMajorVersionUpgrade, isV2ToV3Migration)
+		isV3Skew := isDaemonsetSkewUpgrade(fromVersion, toVersion)
+		framework.Logf("Major version upgrade: %t, V2 to V3 migration: %t, V3 skew: %t", isMajorVersionUpgrade, isV2ToV3Migration, isV3Skew)
 
 		// Install the previous version with token expiration patching
 		chartPath := pullCSIDriver(settings, cfg, fromVersion)
 		installCSIDriver(cfg, fromVersion, chartPath)
+
+		// On a V3 skew run, skewNode is the node whose mounter is recycled after the upgrade, so the rolled-back CSI
+		// node serves mounts on a new mounter there. Set A to D stay off it: recycling a mounter breaks every mount on
+		// its node. Set E and F run on it. On other runs, every set goes anywhere.
+		var skewNode, oldImage string
+		var placeOffSkewNode, placeOnSkewNode placement
+		if isV3Skew {
+			skewNode = pickSkewNode(ctx, f)
+			placeOffSkewNode, placeOnSkewNode = offNode(skewNode), onNode(skewNode)
+			oldImage = csiNodeImageOn(ctx, f, skewNode)
+			framework.Logf("Node %q will run the new mounter under the rolled-back CSI node", skewNode)
+		}
 
 		// Configure driver-level IRSA with "S3ReadOnlyAccess" policy
 		updateCSIDriversServiceAccountRole(ctx, oidcProvider, iamPolicyS3ReadOnlyAccess)
 		// Create two SAs for pod-level IRSA with "S3FullAccess" and "S3ReadOnlyAccess" policies
 		pliFullAccessSA, pliReadOnlyAccessSA := createServiceAccountWithPolicy(ctx, iamPolicyS3FullAccess), createServiceAccountWithPolicy(ctx, iamPolicyS3ReadOnlyAccess)
 
-		// To test both upgrade termination and rollback scenarios, we create 5 sets of workloads:
+		// To test both upgrade termination and rollback scenarios, we create 5 sets of workloads, and a 6th on V3 skew runs:
 
 		// Set		|Created When	| Purpose									|Terminated When
 		//__________|_______________|___________________________________________|_________________________
@@ -485,11 +510,23 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		// Set C	|After upgrade	| Test upgrade + termination after upgrade	|After upgrade monitoring
 		// Set D	|After upgrade	| Test new version works; on same-major runs, verify it survives rollback	|Major-version upgrade: before rollback. Otherwise: after rollback monitoring
 		// Set E	|After rollback	| Test new workload creation post-rollback	|After rollback monitoring
+		// Set F	|After upgrade	| V3 skew runs: test the previous CSI node on the new mounter	|After rollback monitoring
+		//
+		// On a V3 skew run, the mounter uses OnDelete, so the sets are served by (CSI node / mounter):
+		//
+		// Set		|Node			|After upgrade	|After rollback
+		//__________|_______________|_______________|_______________
+		// Set A	|not skewNode	|new / old		|old / old
+		// Set B	|not skewNode	|new / old		|-
+		// Set C	|not skewNode	|new / old		|-
+		// Set D	|not skewNode	|new / old		|old / old
+		// Set E	|skewNode		|-				|old / new
+		// Set F	|skewNode		|new / new		|old / new
 
 		// Create Set A + Set B (for upgrade test + rollback test)
 		framework.Logf("Creating Set A and Set B workloads before upgrade...")
-		fullAccessPodsSetA, readOnlyAccessPodsSetA := createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA)
-		fullAccessPodsSetB, readOnlyAccessPodsSetB := createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA)
+		fullAccessPodsSetA, readOnlyAccessPodsSetA := createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA, placeOffSkewNode)
+		fullAccessPodsSetB, readOnlyAccessPodsSetB := createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA, placeOffSkewNode)
 
 		// One seed for all sets: monitoring verifies every pod against a single seed.
 		seed := time.Now().UTC().UnixNano()
@@ -517,10 +554,24 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		}
 		upgradeCSIDriver(cfg, f, toVersion, chartPath, useSourceBuild, isV2ToV3Migration)
 
+		var newImage string
+		if isV3Skew {
+			// The mounter uses OnDelete, so every mounter still runs the previous version under the new CSI node.
+			newImage = waitForCSINodeImageChange(ctx, f, skewNode, oldImage)
+			By(fmt.Sprintf("Recycling the mounter on %s, so it runs the new version", skewNode))
+			killMounterPodOnNode(ctx, f, skewNode)
+			waitForMounterImage(ctx, f, skewNode, newImage)
+		}
+
 		// Create Set C + Set D after the upgrade
 		framework.Logf("Creating Set C and Set D workloads after upgrade...")
-		fullAccessPodsSetC, readOnlyAccessPodsSetC := createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA)
-		fullAccessPodsSetD, readOnlyAccessPodsSetD := createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA)
+		fullAccessPodsSetC, readOnlyAccessPodsSetC := createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA, placeOffSkewNode)
+		fullAccessPodsSetD, readOnlyAccessPodsSetD := createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA, placeOffSkewNode)
+		var fullAccessPodsSetF, readOnlyAccessPodsSetF []*v1.Pod
+		if isV3Skew {
+			framework.Logf("Creating Set F workloads on %s, which runs the new mounter...", skewNode)
+			fullAccessPodsSetF, readOnlyAccessPodsSetF = createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA, placeOnSkewNode)
+		}
 
 		// Test Set C workloads
 		framework.Logf("Testing Set C workloads...")
@@ -532,6 +583,12 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		testFile, testWriteSize = writeAndVerifyTestFile(ctx, fullAccessPodsSetD, seed)
 		verifyReadOnlyAccess(ctx, readOnlyAccessPodsSetD, testFile, testWriteSize, seed)
 
+		if isV3Skew {
+			framework.Logf("Testing Set F workloads...")
+			testFile, testWriteSize = writeAndVerifyTestFile(ctx, fullAccessPodsSetF, seed)
+			verifyReadOnlyAccess(ctx, readOnlyAccessPodsSetF, testFile, testWriteSize, seed)
+		}
+
 		var migrationPods []*v1.Pod
 		if isV2ToV3Migration {
 			migrationPods = verifyMigrationWorkloadsRecover(ctx, migration)
@@ -540,16 +597,17 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		}
 
 		// Ensure the workloads are still healthy
-		framework.Logf("Monitoring all 12 workloads (Set A + B + C + D), and the %d that were stuck on V2, for %d minutes...", len(migrationPods), UPGRADE_TEST_DURATION_IN_MINUTES)
-		allFullAccessAfterUpgrade := slices.Concat(fullAccessPodsSetA, fullAccessPodsSetB, fullAccessPodsSetC, fullAccessPodsSetD, migrationPods)
-		allReadOnlyAfterUpgrade := slices.Concat(readOnlyAccessPodsSetA, readOnlyAccessPodsSetB, readOnlyAccessPodsSetC, readOnlyAccessPodsSetD)
+		framework.Logf("Monitoring all 12 workloads (Set A + B + C + D), the %d of Set F, and the %d that were stuck on V2, for %d minutes...",
+			len(fullAccessPodsSetF)+len(readOnlyAccessPodsSetF), len(migrationPods), UPGRADE_TEST_DURATION_IN_MINUTES)
+		allFullAccessAfterUpgrade := slices.Concat(fullAccessPodsSetA, fullAccessPodsSetB, fullAccessPodsSetC, fullAccessPodsSetD, fullAccessPodsSetF, migrationPods)
+		allReadOnlyAfterUpgrade := slices.Concat(readOnlyAccessPodsSetA, readOnlyAccessPodsSetB, readOnlyAccessPodsSetC, readOnlyAccessPodsSetD, readOnlyAccessPodsSetF)
 
 		monitorWorkloadsForDuration(ctx, allFullAccessAfterUpgrade, allReadOnlyAfterUpgrade, testFile, testWriteSize, seed, UPGRADE_TEST_DURATION_IN_MINUTES*time.Minute, "upgrade", verifyWorkloadHealth)
 
 		// Terminate Set B + Set C (test termination after upgrade)
 		framework.Logf("Terminating Set B and Set C workloads to test termination after upgrade...")
 		for _, pod := range slices.Concat(fullAccessPodsSetB, readOnlyAccessPodsSetB, fullAccessPodsSetC, readOnlyAccessPodsSetC) {
-			e2epod.DeletePodWithWait(ctx, f.ClientSet, pod)
+			framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod), "terminating %s", pod.Name)
 		}
 		framework.Logf("Set B and Set C terminated successfully.")
 
@@ -564,7 +622,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		if isMajorVersionUpgrade {
 			framework.Logf("Major version upgrade: Set A remains running, terminating Set D workloads before rollback (new-version workloads can't survive rollback to the previous major)...")
 			for _, pod := range slices.Concat(fullAccessPodsSetD, readOnlyAccessPodsSetD) {
-				e2epod.DeletePodWithWait(ctx, f.ClientSet, pod)
+				framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod), "terminating %s", pod.Name)
 			}
 		} else {
 			framework.Logf("Set A and Set D remain running.")
@@ -587,9 +645,15 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 			// Perform rollback
 			rollbackCSIDriver(cfg, f)
 
+			if isV3Skew {
+				// Set F's mounts, and Set E's below, are now served by the previous CSI node on the new mounter.
+				waitForCSINodeImage(ctx, f, skewNode, oldImage)
+				waitForMounterImage(ctx, f, skewNode, newImage)
+			}
+
 			// Create Set E after rollback
 			framework.Logf("Creating Set E workloads after rollback...")
-			fullAccessPodsSetE, readOnlyAccessPodsSetE := createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA)
+			fullAccessPodsSetE, readOnlyAccessPodsSetE := createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA, placeOnSkewNode)
 
 			// Test Set E workloads
 			framework.Logf("Testing Set E workloads...")
@@ -597,25 +661,27 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 			verifyReadOnlyAccess(ctx, readOnlyAccessPodsSetE, testFile, testWriteSize, seed)
 
 			// Monitor Set A + E (+ Set D on non-major version upgrade runs) after rollback.
-			allFullAccessAfterRollback := slices.Concat(fullAccessPodsSetA, fullAccessPodsSetE)
-			allReadOnlyAfterRollback := slices.Concat(readOnlyAccessPodsSetA, readOnlyAccessPodsSetE)
+			allFullAccessAfterRollback := slices.Concat(fullAccessPodsSetA, fullAccessPodsSetE, fullAccessPodsSetF)
+			allReadOnlyAfterRollback := slices.Concat(readOnlyAccessPodsSetA, readOnlyAccessPodsSetE, readOnlyAccessPodsSetF)
 			if !isMajorVersionUpgrade {
 				allFullAccessAfterRollback = slices.Concat(allFullAccessAfterRollback, fullAccessPodsSetD)
 				allReadOnlyAfterRollback = slices.Concat(allReadOnlyAfterRollback, readOnlyAccessPodsSetD)
 			}
-			framework.Logf("Monitoring workloads (Set A + E%s) for %d minutes after rollback...",
-				map[bool]string{true: "", false: " + D"}[isMajorVersionUpgrade], ROLLBACK_TEST_DURATION_IN_MINUTES)
+			framework.Logf("Monitoring workloads (Set A + E%s%s) for %d minutes after rollback...",
+				map[bool]string{true: "", false: " + D"}[isMajorVersionUpgrade], map[bool]string{true: " + F", false: ""}[isV3Skew],
+				ROLLBACK_TEST_DURATION_IN_MINUTES)
 
 			monitorWorkloadsForDuration(ctx, allFullAccessAfterRollback, allReadOnlyAfterRollback, testFile, testWriteSize, seed, ROLLBACK_TEST_DURATION_IN_MINUTES*time.Minute, "rollback", verifyWorkloadHealth)
 
 			// Terminate the monitored workloads (Set A + E, plus Set D on non-major version upgrade runs).
 			framework.Logf("Terminating post-rollback workloads to test termination after rollback...")
-			podsToTerminate := slices.Concat(fullAccessPodsSetA, readOnlyAccessPodsSetA, fullAccessPodsSetE, readOnlyAccessPodsSetE)
+			podsToTerminate := slices.Concat(fullAccessPodsSetA, readOnlyAccessPodsSetA, fullAccessPodsSetE, readOnlyAccessPodsSetE,
+				fullAccessPodsSetF, readOnlyAccessPodsSetF)
 			if !isMajorVersionUpgrade {
 				podsToTerminate = slices.Concat(podsToTerminate, fullAccessPodsSetD, readOnlyAccessPodsSetD)
 			}
 			for _, pod := range podsToTerminate {
-				e2epod.DeletePodWithWait(ctx, f.ClientSet, pod)
+				framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod), "terminating %s", pod.Name)
 			}
 			framework.Logf("Post-rollback workloads terminated successfully")
 		}()
@@ -669,8 +735,12 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 	}
 }
 
-// buildHelmValuesBase creates Helm values for installation of the previous version,
+// buildHelmValuesBase creates Helm values for installation of the previous version, and the base of the new version's,
 // without image overrides so the chart's default image would be used.
+//
+// Both get the V3 mounter values. A V3 previous version's mounters keep serving after the upgrade (OnDelete), with the
+// volume limit they were installed with, so they need room for the sets created then. V1 and V2 charts have no
+// `mounter` values, so they ignore them.
 func buildHelmValuesBase() map[string]any {
 	return map[string]any{
 		"unsupportedDevInstall": true,
@@ -678,6 +748,12 @@ func buildHelmValuesBase() map[string]any {
 			"podInfoOnMountCompat": map[string]any{
 				"enable": "true",
 			},
+		},
+		// Disable maxVolumesPerNode limit for tests — the upgrade test creates 12+ PVs on a single node.
+		"mounter": map[string]any{
+			"maxVolumesPerNode":   0,
+			"memoryLimitStrategy": "none",
+			"resources":           map[string]any{"requests": map[string]any{"cpu": "500m", "memory": "2Gi"}},
 		},
 	}
 }
@@ -698,12 +774,6 @@ func buildHelmValuesForUpgrade(useSourceBuild, isV2ToV3Migration bool) map[strin
 	if isV2ToV3Migration {
 		// The workload carrying V2's headroom scheduling gate needs V3 to remove it.
 		values["experimental"] = map[string]any{"reserveHeadroomForMountpointPods": true}
-	}
-	// Disable maxVolumesPerNode limit for tests — the upgrade test creates 12+ PVs on a single node.
-	values["mounter"] = map[string]any{
-		"maxVolumesPerNode":   0,
-		"memoryLimitStrategy": "none",
-		"resources":           map[string]any{"requests": map[string]any{"cpu": "500m", "memory": "2Gi"}},
 	}
 	return values
 }
@@ -1010,4 +1080,125 @@ func v2MountpointPodForWorkload(ctx context.Context, f *framework.Framework, wor
 		}
 	}
 	return "", fmt.Errorf("no MountpointS3PodAttachment references workload %q yet", workload.Name)
+}
+
+// placement places a workload on the nodes it allows. The zero placement allows every node.
+type placement struct {
+	node string
+	on   bool
+}
+
+// onNode allows only node.
+func onNode(node string) placement { return placement{node: node, on: true} }
+
+// offNode allows every node but node.
+func offNode(node string) placement { return placement{node: node} }
+
+// apply sets pod's node affinity to p.
+func (p placement) apply(pod *v1.Pod) {
+	if p.node == "" {
+		return
+	}
+	op := v1.NodeSelectorOpNotIn
+	if p.on {
+		op = v1.NodeSelectorOpIn
+	}
+	pod.Spec.Affinity = &v1.Affinity{NodeAffinity: &v1.NodeAffinity{
+		RequiredDuringSchedulingIgnoredDuringExecution: &v1.NodeSelector{NodeSelectorTerms: []v1.NodeSelectorTerm{{
+			MatchFields: []v1.NodeSelectorRequirement{{Key: metav1.ObjectNameField, Operator: op, Values: []string{p.node}}},
+		}}},
+	}}
+}
+
+// pickSkewNode returns a ready, schedulable node running both a CSI node and a mounter to recycle the mounter on,
+// failing if no other such node is left for the sets that must stay off it.
+func pickSkewNode(ctx context.Context, f *framework.Framework) string {
+	GinkgoHelper()
+	nodes, err := e2enode.GetReadySchedulableNodes(ctx, f.ClientSet)
+	framework.ExpectNoError(err)
+	var candidates []string
+	for _, node := range nodes.Items {
+		_, csiErr := soleContainerImageOn(ctx, f, csiNodePodLabel, csiNodeContainerName, node.Name)
+		_, mounterErr := soleContainerImageOn(ctx, f, mounterPodLabel, mounterContainerName, node.Name)
+		if csiErr == nil && mounterErr == nil {
+			candidates = append(candidates, node.Name)
+		}
+	}
+	if len(candidates) < 2 {
+		Fail(fmt.Sprintf("a V3 skew upgrade test needs at least 2 ready schedulable nodes running the driver, got %d: %v",
+			len(candidates), candidates))
+	}
+	slices.Sort(candidates)
+	return candidates[0]
+}
+
+// csiNodeImageOn returns the s3-plugin image of the CSI node pod on node.
+func csiNodeImageOn(ctx context.Context, f *framework.Framework, node string) string {
+	GinkgoHelper()
+	var image string
+	gomega.Eventually(ctx, func(ctx context.Context) error {
+		img, err := soleContainerImageOn(ctx, f, csiNodePodLabel, csiNodeContainerName, node)
+		image = img
+		return err
+	}).WithTimeout(3 * time.Minute).WithPolling(5 * time.Second).Should(gomega.Succeed())
+	return image
+}
+
+// waitForCSINodeImageChange waits until the CSI node pod on node runs an image other than old, and returns it.
+func waitForCSINodeImageChange(ctx context.Context, f *framework.Framework, node, old string) string {
+	GinkgoHelper()
+	var image string
+	gomega.Eventually(ctx, func(ctx context.Context) (string, error) {
+		img, err := soleContainerImageOn(ctx, f, csiNodePodLabel, csiNodeContainerName, node)
+		if err != nil {
+			return old, err
+		}
+		image = img
+		return img, nil
+	}).WithTimeout(3*time.Minute).WithPolling(5*time.Second).ShouldNot(gomega.Equal(old),
+		"the CSI node on %s should run an image other than %q after the upgrade", node, old)
+	framework.Logf("CSI node on %s: %q -> %q", node, old, image)
+	return image
+}
+
+// waitForCSINodeImage waits until the CSI node pod on node runs image, and is Ready.
+func waitForCSINodeImage(ctx context.Context, f *framework.Framework, node, image string) {
+	GinkgoHelper()
+	gomega.Eventually(ctx, func(ctx context.Context) (string, error) {
+		return soleContainerImageOn(ctx, f, csiNodePodLabel, csiNodeContainerName, node)
+	}).WithTimeout(3*time.Minute).WithPolling(5*time.Second).Should(gomega.Equal(image), "CSI node image on %s", node)
+	waitForCSINodePodReady(ctx, f, node)
+}
+
+// waitForMounterImage waits until the mounter pod on node runs image, and is Ready.
+func waitForMounterImage(ctx context.Context, f *framework.Framework, node, image string) {
+	GinkgoHelper()
+	gomega.Eventually(ctx, func(ctx context.Context) (string, error) {
+		return soleContainerImageOn(ctx, f, mounterPodLabel, mounterContainerName, node)
+	}).WithTimeout(3*time.Minute).WithPolling(5*time.Second).Should(gomega.Equal(image), "mounter image on %s", node)
+	waitForMounterPodReady(ctx, f, node)
+}
+
+// soleContainerImageOn returns the image of container in the one pod matching label on node, with an error for
+// Eventually to retry on while there isn't exactly one such pod running and not being deleted.
+func soleContainerImageOn(ctx context.Context, f *framework.Framework, label, container, node string) (string, error) {
+	pods, err := podsOn(ctx, f, label, node)
+	if err != nil {
+		return "", err
+	}
+	var images []string
+	for _, pod := range pods {
+		if pod.DeletionTimestamp != nil || pod.Status.Phase != v1.PodRunning {
+			continue
+		}
+		for _, c := range pod.Spec.Containers {
+			if c.Name == container {
+				images = append(images, c.Image)
+			}
+		}
+	}
+	if len(images) != 1 {
+		return "", fmt.Errorf("want 1 running %s pod on %s, got %d", label, node, len(images))
+	}
+	return images[0], nil
 }
