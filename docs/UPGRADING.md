@@ -23,7 +23,7 @@ A node's volume limit comes from its running mounter Pod, so a new `mounter.maxV
 
 ## Upgrading to a newer v3 release
 
-1. **Upgrade** with Helm, with your values, or update the EKS add-on:
+1. **Upgrade** with Helm, with your values, or update the EKS add-on to the new version (see [Update an Amazon EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/updating-an-add-on.html) in the Amazon EKS User Guide):
 
    ```bash
    helm repo update
@@ -47,7 +47,7 @@ A node's volume limit comes from its running mounter Pod, so a new `mounter.maxV
 
 ## Rolling back to an earlier v3 release
 
-Roll back with Helm, or update the EKS add-on to the earlier version:
+Roll back with Helm, or update the EKS add-on to the earlier version (see [Update an Amazon EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/updating-an-add-on.html)):
 
 ```bash
 helm history aws-mountpoint-s3-csi-driver -n kube-system
@@ -58,7 +58,7 @@ As with an upgrade, `s3-csi-node` rolls back on every node, and each mounter kee
 
 ## Changing the configuration
 
-1. **Apply the change** with `helm upgrade` and your full values file, or by updating the EKS add-on configuration. Don't use `--reuse-values` together with an `additionalDaemonSets` entry set to `null`, since it keeps the entry: see [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md#updating-the-configuration).
+1. **Apply the change** with `helm upgrade` and your full values file, or by updating the EKS add-on configuration (see [Update an Amazon EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/updating-an-add-on.html)). Don't use `--reuse-values` together with an `additionalDaemonSets` entry set to `null`, since it keeps the entry: see [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md#updating-the-configuration).
 2. **If the change moves a pair to other nodes,** cordon and drain the nodes the pair stops matching before you apply it, then uncordon them.
 3. **If the change is a `mounter` value or a toleration,** [replace the mounters](#replacing-a-nodes-mounter) on the nodes it applies to. Until then, they keep the old settings.
 

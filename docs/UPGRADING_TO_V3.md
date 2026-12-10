@@ -49,7 +49,7 @@ helm upgrade aws-mountpoint-s3-csi-driver aws-mountpoint-s3-csi-driver/aws-mount
     --namespace kube-system --values <your-values.yaml>
 ```
 
-or update the EKS add-on to a v3 version, with your configuration. Don't use `--reuse-values`: it renders the v3 chart on v2's values, which miss v3 values such as `mounter.maxVolumesPerNode`.
+or update the EKS add-on to a v3 version, with your configuration: see [Update an Amazon EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/updating-an-add-on.html) in the Amazon EKS User Guide. Don't use `--reuse-values`: it renders the v3 chart on v2's values, which miss v3 values such as `mounter.maxVolumesPerNode`.
 
 Then check that each node runs one `s3-csi-node` Pod and one `s3-csi-mounter` Pod:
 
@@ -105,7 +105,7 @@ Rolling back to v2 or v1 removes the mounter Pods, which ends the v3 mounts. Pod
          or (.persistentVolumeClaim.claimName as $c | $c != null and ($s3pvcs | index("\($ns)/\($c)")) != null)))
      | "\($ns)/\(.metadata.name)"'
    ```
-3. **Roll back the driver**, for example with `helm rollback` to the revision that ran v2 or v1, and wait for the `s3-csi-node` rollout.
+3. **Roll back the driver**, with `helm rollback` to the revision that ran v2 or v1, or by updating the EKS add-on to that version (see [Update an Amazon EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/updating-an-add-on.html)), and wait for the `s3-csi-node` rollout.
 4. **Start the stopped workloads again.** On v2, they mount through Mountpoint Pods; on v1, through systemd.
 
 ## Upgrading PVs that use the cache
