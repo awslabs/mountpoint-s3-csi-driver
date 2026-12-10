@@ -21,7 +21,7 @@ To upgrade from one v3 release to another, roll back to an earlier v3 release, o
 
 In v1, Mountpoint processes ran on the host, started with `systemd`. In v2 and v3, they run in Pods, so upgrading from v1 also brings these changes:
 
-- **Mountpoint can't reach IMDS through the node's network.** Mountpoint runs in the mounter Pod, not on the host, so on nodes where Pods can't reach the [Instance Metadata Service (IMDS)](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html), which is the recommended setup, it can't detect the Region and network bandwidth by itself, and [driver-level credentials with node IAM profiles](CONFIGURATION.md#driver-level-credentials-with-node-iam-profiles) don't work. To check whether Pods on your nodes can reach IMDS, run a test Pod:
+- **Mountpoint can't use the node's access to IMDS.** Mountpoint runs in the mounter Pod, not on the host, so it can only reach the [Instance Metadata Service (IMDS)](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html) if Pods on the node can. [Amazon EKS best practices](https://docs.aws.amazon.com/eks/latest/best-practices/identity-and-access-management.html#_restrict_access_to_the_instance_profile_assigned_to_the_worker_node) recommend blocking Pods' access to IMDS, by requiring IMDSv2 and setting the hop limit to `1`. On such nodes, Mountpoint can't detect the Region and network bandwidth by itself, and [driver-level credentials with node IAM profiles](CONFIGURATION.md#driver-level-credentials-with-node-iam-profiles) don't work. To check whether Pods on your nodes can reach IMDS, run a test Pod:
 
   ```bash
   kubectl run imds-test --restart=Never --rm -it --image=amazonlinux:2 -- bash -c '
