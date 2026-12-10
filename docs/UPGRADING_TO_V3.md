@@ -82,8 +82,8 @@ If a mounter Pod doesn't become ready, fix its values and upgrade again, then de
   kubectl get pods -n mount-s3
   ```
 
-  Turning it off while v2 Mountpoint Pods are left stops the credential refresh and unmounting of their volumes.
-- **Once no v1 mounts are left,** that is, every Pod that used an S3 volume on v1 has been recreated since, or every node has been replaced, you can set `supportLegacySystemDMounts: false`. Turning it off earlier means the driver no longer recognises those mounts, so it can't unmount them.
+  Turning it off while v2 Mountpoint Pods are left stops the driver refreshing their credentials, so their volumes lose access to S3 once the credentials expire. It also stops the cleanup: when their workloads stop, the v2 Mountpoint Pods keep running until you delete them.
+- **Once no v1 mounts are left,** that is, every Pod that used an S3 volume on v1 has been recreated since, or every node has been replaced, you can set `supportLegacySystemDMounts: false`. Turning it off earlier stops the driver refreshing those mounts' credentials, so they lose access to S3 once the credentials expire.
 
 ## Rolling back to v2 or v1
 
