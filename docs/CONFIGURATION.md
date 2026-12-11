@@ -545,9 +545,11 @@ Whatever tolerations you give the driver, make sure your workloads are never mor
 Prefer giving the driver every toleration your workloads have, with no `tolerationSeconds` limit. If you must use `tolerationSeconds` for a `NoExecute` taint, set the driver's value longer than your workloads' `tolerationSeconds` plus their `terminationGracePeriodSeconds`. That keeps the driver running until your workloads have stopped and their volumes are unmounted; if the driver is evicted first, those mounts are not cleaned up.
 
 #### Configure node startup taint
-There are potential race conditions on node startup (especially when a node is first joining the cluster) where pods/processes that rely on the Mountpoint CSI Driver can act on a node before the Mountpoint CSI Driver is able to startup up and become fully ready. To combat this, the Mountpoint CSI Driver contains a feature to automatically remove a taint from the node on startup. Users can taint their nodes when they join the cluster and/or on startup, to prevent other pods from running and/or being scheduled on the node prior to the Mountpoint CSI Driver becoming ready.
+Taint every node that runs the driver with `s3.csi.aws.com/agent-not-ready:NoExecute` when it joins the cluster. The driver tolerates the taint and removes it once it has registered on the node and its mounter is running. Any effect works, but `NoExecute` is recommended. Don't taint nodes the driver doesn't run on, since nothing removes the taint there.
 
-This feature is activated by default, and cluster administrators should use the taint `s3.csi.aws.com/agent-not-ready:NoExecute` (any effect will work, but `NoExecute` is recommended). For example, EKS Managed Node Groups [support automatically tainting nodes](https://docs.aws.amazon.com/eks/latest/userguide/node-taints-managed-node-groups.html).
+Without the taint, Pods can be scheduled on a new node before the driver registers there. This happens with autoscalers, and also during a node group's rolling update. Until then, the Kubernetes scheduler doesn't know the node's [S3 volume limit](#limit-s3-volumes-per-node-maxvolumespernode), so it can place more S3 volumes there than the limit. The mounter refuses the mounts past the limit, and their Pods stay in `ContainerCreating`.
+
+To set the taint with Karpenter or Cluster Autoscaler, see [AUTOSCALING.md](AUTOSCALING.md). EKS Managed Node Groups [support tainting nodes](https://docs.aws.amazon.com/eks/latest/userguide/node-taints-managed-node-groups.html) at creation.
 
 ### Mounter Pods (`mounter`)
 
