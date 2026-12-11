@@ -66,7 +66,7 @@ spec:
 
 The CSI Driver allows you to configure an [emptyDir](https://kubernetes.io/docs/concepts/storage/volumes/#emptydir) or a [generic ephemeral volume](https://kubernetes.io/docs/concepts/storage/ephemeral-volumes/#generic-ephemeral-volumes) as the cache volume.
 
-Add a `cache` block, with exactly one of `emptyDir` or `ephemeral`, to `mountpointRunner`, or to `additionalDaemonSets.<name>.mountpointRunner` if using `additionalDaemonSets`, for the nodes whose S3 workloads require cache. Here are some examples, with example changes to `values.yaml` for Helm installation method. EKS Add-on users can set the same keys in the add-on's configuration values, as its JSON schema describes.
+Add a `cache` block, with exactly one of `emptyDir` or `ephemeral`, to `mountpointRunner`, or to `additionalDaemonSets.<name>.mountpointRunner` if using `additionalDaemonSets`, for the nodes whose S3 workloads require cache. Here are some examples, with example changes to `values.yaml` for Helm installation method. EKS Add-on users can set the same keys in the add-on's configuration values, as its JSON schema describes. [values.yaml overview](CONFIGURATION.md#valuesyaml-overview) in CONFIGURATION.md shows how to check whether your add-on version accepts them.
 
 An `additionalDaemonSets` entry without a `cache` block copies the top-level `mounter.cache`. An entry's own `cache` block replaces it whole, and `cache: null` gives the entry no cache. See [How it works](MIXED_FLEET_CONFIG.md#how-it-works) in MIXED_FLEET_CONFIG.md, which also covers a Helm `--reuse-values` caveat for `cache: null`.
 
@@ -311,7 +311,7 @@ spec:
 | anything else        | the PV fails to mount |
 
 > [!WARNING]
-> On a node with no configured cache volume, a PV that sets `cache: enabled` will fail to mount.
+> On a node with no configured cache volume, a PV that sets `cache: enabled` will fail to mount. If only some nodes have a cache volume, give the Pods that use such a PV a `nodeSelector` or node affinity for those nodes, as [Running workloads on the right nodes](MIXED_FLEET_CONFIG.md#running-workloads-on-the-right-nodes) describes.
 
 #### Legacy support
 
@@ -327,6 +327,12 @@ cache.limitStrategy=equalSplit: each Mountpoint gets --max-cache-size=2432 (95% 
 ```
 
 With `none` strategy, the line is `cache.limitStrategy=none: --max-cache-size is left to each PV's mountOptions.` instead. [Verifying the configuration](MEMORY.md#verifying-the-configuration) in MEMORY.md shows how to find `<mountpoint-runner-pod>`.
+
+### Changing the cache configuration
+
+The mounter uses the `OnDelete` update strategy, so a changed `cache` block reaches a node only when you replace the node's mounter Pod. A changed top-level `mounter.cache` also applies to every `additionalDaemonSets` entry that copies it, so replace those entries' mounter Pods too. Replacing a mounter Pod breaks every S3 mount on its node. After you apply the change with `helm upgrade` or in the EKS add-on's configuration values, cordon and drain each node, delete its mounter Pod, and uncordon the node, as [Updating the configuration](MIXED_FLEET_CONFIG.md#updating-the-configuration) in MIXED_FLEET_CONFIG.md shows.
+
+<!-- TODO: How to change cache PV configurations (point towards guide on PV) -->
 
 ### Shared Cache
 
@@ -368,7 +374,3 @@ spec:
 ```
 
 See [Mountpoint's documentation](https://github.com/awslabs/mountpoint-s3/blob/main/doc/CONFIGURATION.md#combined-local-and-shared-cache) for more details about combined local and shared cache.
-
-
-<!-- TODO: How to change cache volume configurations (point towards guide on updating config with drain / delete process) -->
-<!-- TODO: How to change cache PV configurations (point towards guide on PV) -->
