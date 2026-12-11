@@ -45,8 +45,15 @@ for example because of an AWS credential issue or unsupported filesystem operati
 you can inspect Mountpoint logs to understand what's going on.
 
 The mounter runs Mountpoint in foreground mode, so Mountpoint's logs are in the `mounter` container's logs.
-Every line about a volume, from Mountpoint or from the mounter itself, starts with `[<pv-name>]`,
-the name of the volume's PersistentVolume. To get the Mountpoint logs of a volume, find the node its workload runs on,
+Every line about a volume contains `[<pv-name>]`, the name of the volume's PersistentVolume:
+Mountpoint's lines start with it, and the mounter's own lines have it after their log header, for example:
+
+```
+I1208 12:01:20.325049       1 handler.go:38] [my-pv] Received mount request, bucket amzn-s3-demo-bucket
+[my-pv] 2026-12-08T12:01:20.641122Z  INFO ThreadId(01) mountpoint_s3::run: successfully mounted bucket amzn-s3-demo-bucket at /dev/fd/3
+```
+
+To get the Mountpoint logs of a volume, find the node its workload runs on,
 then filter that node's mounter logs by the PersistentVolume name:
 
 ```bash
@@ -72,7 +79,7 @@ These lines are worth searching for, or setting up log-based alarms on (for exam
 
 In the mounter log (`-c mounter`):
 
-* `Status: ...`, every 30 seconds: how many Mountpoint processes are running against `max_volumes_per_node`, each one's memory and cache share, and every volume on the node with the UID its Mountpoint runs as, for example `mounts=[my-pv:65537]`.
+* `Status: ...`, every 30 seconds: how many Mountpoint processes are running (`actual_children`) against `max_volumes_per_node`, the `--memory-target` and `--max-cache-size` each Mountpoint gets under `equalSplit` (`share_mib` and `cache_share_mib`, `0` under `none`), and every volume on the node with the UID its Mountpoint runs as, for example `mounts=[my-pv:65537]`. It doesn't show how much memory or cache each volume uses; for that, see [Metrics for each volume](./METRICS.md#metrics-for-each-volume).
 * `[<pv-name>] Mountpoint (UID <uid>) exited with code <code>` or `[<pv-name>] Mountpoint (UID <uid>) was killed by signal <signal>`: the volume's Mountpoint stopped. The lines before it, starting with the same `[<pv-name>]`, show why. A Mountpoint that stops after its volume was mounted leaves the volume broken in every Pod using it on that node, see [Troubleshooting](./TROUBLESHOOTING.md#my-workload-pod-gets-transport-endpoint-is-not-connected-errors). `[<pv-name>] Mountpoint (UID <uid>) exited cleanly` is a normal unmount.
 
 In the node component's log (`-c s3-plugin`):
@@ -82,3 +89,17 @@ In the node component's log (`-c s3-plugin`):
 * `multiple running mounter pods found`: the node matches more than one mounter DaemonSet. See [Troubleshooting](./TROUBLESHOOTING.md#my-node-runs-more-than-one-s3-csi-node-pod).
 * `another CSI node on this node holds`: a second node component on the node waits, serving nothing. See [Troubleshooting](./TROUBLESHOOTING.md#my-s3-csi-node-pod-logs-another-csi-node-on-this-node-holds--nodelock).
 * `the volume limit kubelet has for node`: kubelet schedules S3 volumes on the node against an old volume limit. The line says how to fix it.
+
+## The Controller Component (`aws-s3-csi-controller`)
+
+The chart deploys the controller only with `supportLegacyPodMounts: true` (the default), to clean up the Mountpoint Pods of mounts from V2 once their workloads are gone, and, with `experimental.reserveHeadroomForMountpointPods: true`, to remove V2's headroom scheduling gate from new Pods.
+Check its logs if those Mountpoint Pods aren't removed after their workloads are gone, or if your Pods are [stuck in `SchedulingGated`](./TROUBLESHOOTING.md#my-pods-are-stuck-in-schedulinggated-after-upgrading-from-v2):
+
+```bash
+$ kubectl logs -n kube-system -l app=s3-csi-controller
+```
+
+## Mounts from V1 or V2
+
+Volumes mounted before an upgrade to V3 keep their V1 or V2 mount until their workloads are recreated.
+To get their logs, see the logging guide of [V1](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v1/docs/LOGGING.md) or [V2](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2/docs/LOGGING.md).
