@@ -1,7 +1,7 @@
 # Unreleased
 
 ### Notable changes
-* Fix workloads waiting for an S3 volume getting stuck when their Mountpoint Pod fails (for example, evicted by kubelet because of node pressure). The controller now moves such workloads to a new Mountpoint Pod and deletes the failed one. Workloads that are already running keep a broken mount and need to be restarted. ([#575](https://github.com/awslabs/mountpoint-s3-csi-driver/issues/575))
+* Fix workloads waiting for an S3 volume getting stuck when their Mountpoint Pod fails (for example, evicted by kubelet because of node pressure). The controller now moves such workloads to a new Mountpoint Pod and deletes the failed one. Workloads that are already running keep a broken mount and need to be restarted. ([#1086](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1086))
 
 # v2.10.0
 
