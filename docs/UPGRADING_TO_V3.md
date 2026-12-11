@@ -157,7 +157,7 @@ spec:
 
 v3 treats `cache: emptyDir` and `cache: ephemeral` as `cache: enabled`. The PV caches in its node's cache volume, with the node's type, size and `cache.limitStrategy`, even if the PV asked for another type or StorageClass, such as memory, local NVMe or an encrypted EBS class. v3 ignores the four `cacheEmptyDir*` and `cacheEphemeral*` attributes, so `cacheEmptyDirSizeLimit` and `cacheEphemeralStorageResourceRequest` no longer cap the cache.
 
-v3 also accepts the v1 `cache <dir>` mount option, and ignores its path.
+v3 also accepts the v1 `cache <dir>` mount option, and ignores its path. Like v2, v3 fails to mount a PV that sets it together with any `cache` volume attribute, even `cache: disabled`.
 
 ### Before you upgrade the driver
 

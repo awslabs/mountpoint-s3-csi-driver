@@ -68,6 +68,8 @@ The CSI Driver allows you to configure an [emptyDir](https://kubernetes.io/docs/
 
 Add a `cache` block, with exactly one of `emptyDir` or `ephemeral`, to `mountpointRunner`, or to `additionalDaemonSets.<name>.mountpointRunner` if using `additionalDaemonSets`, for the nodes whose S3 workloads require cache. Here are some examples, with example changes to `values.yaml` for Helm installation method. EKS Add-on users can set the same keys in the add-on's configuration values, as its JSON schema describes.
 
+An `additionalDaemonSets` entry without a `cache` block copies the top-level `mounter.cache`. An entry's own `cache` block replaces it whole, and `cache: null` gives the entry no cache. See [How it works](MIXED_FLEET_CONFIG.md#how-it-works) in MIXED_FLEET_CONFIG.md, which also covers a Helm `--reuse-values` caveat for `cache: null`.
+
 | Cache volume                                      | Use it when                                                                  | Cost                                         |
 | ------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------- |
 | Node disk (`emptyDir`)                            | you want the simplest setup                                                  | shares the node's disk with other processes  |
@@ -217,7 +219,7 @@ You can now specify StorageClass `nvme-ssd` in the `cache` block of an `addition
 node:
   nodeSelector:
     alpha.eksctl.io/nodegroup-name: general     # your default node group
-...
+# ...
 additionalDaemonSets:
   nvme:
     node:
@@ -236,7 +238,7 @@ Set `resourceRequests` to at most the PV's `CAPACITY` above. The claim binds a w
 
 One thing to note is that, since the local NVMe instance storage disks are local to the nodes, you need to ensure your workload is scheduled onto a node with local NVMe. You can use [`nodeSelector`](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#nodeselector) or [Node affinity](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#affinity-and-anti-affinity) rules to achieve that. 
 
-Also note that the label in `nodeSelector` must not clash with the default group in `node.nodeSelector`. In the example above, the `nvme` pair (`s3-csi-node-nvme` and `s3-csi-mountpoint-runner-nvme`) runs only on the `storage-nvme` nodes, and the default pair on the `general` nodes.
+Also note that no node may match both pairs. Once you add an entry, the chart requires `node.nodeSelector`, or a `node.affinity` other than the default, to keep the default pair off the entry's nodes. The chart can't detect every overlap, so check that your labels keep the pairs apart: see the warning in [How it works](MIXED_FLEET_CONFIG.md#how-it-works). In the example above, the `nvme` pair (`s3-csi-node-nvme` and `s3-csi-mountpoint-runner-nvme`) runs only on the `storage-nvme` nodes, and the default pair on the `general` nodes.
 
 For example, this configuration would ensure that your workload is scheduled on a node from the `eksctl` node group `storage-nvme`:
 
@@ -307,7 +309,7 @@ spec:
 
 #### Legacy support
 
-The v2 values `emptyDir` and `ephemeral`, and the v1 `cache <dir>` mount option, also turn the cache on with the node's cache volume. We recommend `cache: enabled` instead. The v2 attributes `cacheEmptyDirMedium`, `cacheEmptyDirSizeLimit`, `cacheEphemeralStorageClassName` and `cacheEphemeralStorageResourceRequest` are ignored. For a PV that still uses any of these v1 or v2 settings, s3-csi-node logs a warning when a pod mounts it.
+The v2 values `emptyDir` and `ephemeral`, and the v1 `cache <dir>` mount option, also turn the cache on with the node's cache volume. We recommend `cache: enabled` instead. When you switch, remove the `cache <dir>` mount option: a PV that sets it together with any `cache` volume attribute, even `cache: disabled`, fails to mount. The v2 attributes `cacheEmptyDirMedium`, `cacheEmptyDirSizeLimit`, `cacheEphemeralStorageClassName` and `cacheEphemeralStorageResourceRequest` are ignored. For a PV that still uses any of these v1 or v2 settings, s3-csi-node logs a warning when a pod mounts it.
 
 ### Verifying the configuration
 
