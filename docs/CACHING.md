@@ -94,7 +94,7 @@ mountpointRunner:
 On the node's disk, the kubelet enforces `sizeLimit` by evicting the Pod, and it never evicts the `system-node-critical` Mountpoint Runner Pod, so only the cap from Step 1 bounds the cache.
 
 > [!WARNING]
-> Choose a `sizeLimit` that fits in the disk's free space and still leaves 10% of the disk free, kubelet's default [eviction threshold](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction). Otherwise when the cache fills up, kubelet will evict workload pods on that node.
+> Choose a `sizeLimit` that fits in the disk's free space and still leaves 15% of the disk free. Otherwise when the cache fills up, kubelet will evict workload pods on that node. With Kubernetes' default thresholds, kubelet evicts pods once the disk has less than 10% free (`nodefs.available`), or less than 15% (`imagefs.available`) if container images are stored on the same disk. Your nodes' kubelet configuration may set other [eviction thresholds](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/#eviction-thresholds): for example, EKS-optimized Amazon Linux 2023 nodes set [`nodefs.available<10%` and no `imagefs.available` threshold](https://github.com/awslabs/amazon-eks-ami/blob/e0f89b599cf4d51c7305ed359bdb7c908f94ba4b/nodeadm/internal/kubelet/config.go#L116-L120).
 
 `medium` controls the storage medium for the `emptyDir` volume. If not specified, the cache uses the node's default medium (disk, SSD, or network storage). Set it to `"Memory"` to use a `tmpfs` ramdisk instead, which offers lower latency at the cost of consuming node memory.
 
