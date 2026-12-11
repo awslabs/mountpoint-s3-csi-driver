@@ -1216,7 +1216,7 @@ func createRole(ctx context.Context, f *framework.Framework, assumeRolePolicyDoc
 	}
 
 	framework.Logf("Waiting until all policies are attached to IAM role")
-	framework.Gomega().Eventually(ctx, framework.HandleRetry(func(ctx context.Context) (bool, error) {
+	gomega.Eventually(ctx, func(ctx context.Context) (bool, error) {
 		policies, err := client.ListAttachedRolePolicies(ctx, &iam.ListAttachedRolePoliciesInput{
 			RoleName: new(roleName),
 		})
@@ -1236,7 +1236,7 @@ func createRole(ctx context.Context, f *framework.Framework, assumeRolePolicyDoc
 		}
 
 		return true, nil
-	})).WithTimeout(iamListAttachedRolePoliciesTimeout).WithPolling(iamListAttachedRolePoliciesPolling).Should(gomega.BeTrue())
+	}).WithTimeout(iamListAttachedRolePoliciesTimeout).WithPolling(iamListAttachedRolePoliciesPolling).Should(gomega.BeTrue())
 
 	return role.Role, func(ctx context.Context) error {
 		var errs []error
