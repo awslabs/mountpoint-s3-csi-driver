@@ -212,6 +212,11 @@ $ kubectl describe pod -n kube-system <mountpoint-runner-pod-name>
 ```
 
 - A `Pending` Mountpoint Runner usually doesn't fit on its node: its events show `Insufficient memory` or `Insufficient cpu` when the node has less free than its pair's `mountpointRunner.resources.requests`. Free up the node, use larger nodes for that pair, or lower its `resources.requests`.
+- A `Pending` Mountpoint Runner with an `ephemeral` cache may be waiting for its cache volume. The Mountpoint Runner Pod's events, or those of its PVC, `<mountpoint-runner-pod-name>-cache`, say why: for example, a misspelled `storageClassName`, a StorageClass whose provisioner isn't installed, or no free local PV on the node.
+  ```bash
+  $ kubectl describe pvc -n kube-system <mountpoint-runner-pod-name>-cache
+  ```
+  If you fix the `cache` values, delete the `Pending` Mountpoint Runner Pod so it's recreated with them, since the Mountpoint Runner uses the `OnDelete` update strategy. A `Pending` Mountpoint Runner serves no mounts, so deleting it breaks nothing.
 - More than one Mountpoint Runner Pod on the node means more than one pair matches it: see [My node runs more than one `s3-csi-node` Pod](#my-node-runs-more-than-one-s3-csi-node-pod).
 
 Until a Mountpoint Runner runs, the node's volume limit is its pair's `mountpointRunner.maxVolumesPerNode`. When the Mountpoint Runner runs, it becomes that Mountpoint Runner's `maxVolumesPerNode`. On EKS 1.34 and later, and Kubernetes 1.35 and later, the kubelet reads the new limit within 10 seconds. On earlier versions, the kubelet reads it only when `s3-csi-node` starts, so if the `s3-csi-node` Pod logs "the volume limit kubelet has for node", restart it:

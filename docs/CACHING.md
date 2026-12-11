@@ -128,6 +128,9 @@ You can specify `ephemeral` in the `cache` block, alongside a StorageClass and a
 
 The cache volume must let root change file ownership: the Mountpoint Runner makes each PV's cache directory private to that PV's Mountpoint process, and fails to start if it cannot. So NFS with `root_squash` and EFS access points are not supported; EBS and instance store volumes work.
 
+> [!WARNING]
+> If a node's cache volume can't be provisioned, for example because `storageClassName` is misspelled or the StorageClass's provisioner isn't installed, its mounter Pod stays `Pending`, and no S3 volume mounts on that node, cached or not. See [My Pod is stuck at `ContainerCreating` with error "no usable mounter on node"](TROUBLESHOOTING.md#my-pod-is-stuck-at-containercreating-with-error-no-usable-mounter-on-node).
+
 ##### Using EBS CSI Driver to provision an EBS volume dynamically
 
 Using `ephemeral`, you can use the [Amazon Elastic Block Store (EBS) CSI driver](https://github.com/kubernetes-sigs/aws-ebs-csi-driver) to dynamically provision an EBS volume. 
