@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/mountpoint/mountoptions"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	. "github.com/onsi/ginkgo/v2"
@@ -138,7 +140,7 @@ func (t *s3CSIDaemonsetCacheTestSuite) DefineTests(driver storageframework.TestD
 	f := framework.NewFrameworkWithCustomTimeouts(NamespacePrefix+"daemonset-cache", storageframework.GetDriverTimeouts(driver))
 	f.NamespacePodSecurityLevel = admissionapi.LevelBaseline
 
-	// Serial and Ordered: each cache type reinstalls the mounter via Helm, which restarts every Mountpoint on every node.
+	// Serial and Ordered: each cache type reinstalls the mounter, which restarts every Mountpoint on every node.
 	// ContinueOnFailure, so a failed spec does not skip the cache types after it (a failed BeforeAll still does).
 	Describe("Local cache on the mounter DaemonSet", Ordered, ContinueOnFailure, Serial, func() {
 		var (
@@ -192,7 +194,7 @@ func (t *s3CSIDaemonsetCacheTestSuite) DefineTests(driver storageframework.TestD
 					// The mounter holds CAP_DAC_OVERRIDE to remove cache directories, so use another UID to simulate a different mount's Mountpoint
 					By("Confirming another UID cannot read inside the PV's cache or credential directory")
 					otherUID := m.uid + 1
-					for _, dir := range []string{m.cacheDir, filepath.Join("/comm", m.vol.Pv.Name)} {
+					for _, dir := range []string{m.cacheDir, filepath.Join("/comm", mountoptions.VolumeKey(m.vol.Pv.Name))} {
 						out, stderr, err := execInMounterPod(ctx, f, m.node,
 							fmt.Sprintf("setpriv --reuid=%d --regid=%d --clear-groups ls %s", otherUID, otherUID, dir))
 						Expect(err).To(HaveOccurred(), "UID %d listed %s: %q", otherUID, dir, out)
@@ -312,7 +314,7 @@ func (t *s3CSIDaemonsetCacheTestSuite) DefineTests(driver storageframework.TestD
 						e2epod.MakePod(f.Namespace.Name, tc.nodeSelector, []*v1.PersistentVolumeClaim{vol.Pvc}, admissionapi.LevelBaseline, ""))
 					framework.ExpectNoError(err)
 					DeferCleanup(func(ctx context.Context) error { return e2epod.DeletePodWithWait(ctx, f.ClientSet, pod) })
-					uid := statPath(ctx, f, pod.Spec.NodeName, filepath.Join(commDirHostPath(ctx, f, pod.Spec.NodeName), vol.Pv.Name)).uid
+					uid := statPath(ctx, f, pod.Spec.NodeName, filepath.Join(commDirHostPath(ctx, f, pod.Spec.NodeName), mountoptions.VolumeKey(vol.Pv.Name))).uid
 					m := cachedMount{vol: vol, pod: pod, node: pod.Spec.NodeName, uid: uid,
 						cacheDir: filepath.Join(cacheMountPath, fmt.Sprintf("uid-%d", uid))}
 
@@ -398,12 +400,11 @@ func withMounterCache(r *driverRelease, cache map[string]any, nodeSelector map[s
 	}
 	mounter["maxVolumesPerNode"] = defaultMaxVolumesPerNode
 
-	// Placement from the chart, not the install: an install pinned to the NVMe nodes would leave unpinned workloads on nodes
-	// without s3-csi-node. Both DaemonSets read node.nodeSelector.
+	// Placement as s3-csi-node had it at setup, narrowed to nodeSelector's nodes. Both DaemonSets read node.nodeSelector.
 	installedNode, _ := r.installed["node"].(map[string]any)
 	node := map[string]any{}
 	maps.Copy(node, installedNode)
-	node["affinity"] = r.chart.Values["node"].(map[string]any)["affinity"]
+	node["affinity"] = r.affinity
 	selector := map[string]any{}
 	for k, v := range nodeSelector {
 		selector[k] = v
@@ -436,7 +437,7 @@ func mountCachedVolume(ctx context.Context, f *framework.Framework, config *stor
 	framework.ExpectNoError(err)
 	DeferCleanup(func(ctx context.Context) error { return e2epod.DeletePodWithWait(ctx, f.ClientSet, pod) })
 	// s3-csi-node chowns the mount's credential directory to the UID it allocated, so the UID does not come from the mounter.
-	uid := statPath(ctx, f, pod.Spec.NodeName, filepath.Join(commDirHostPath(ctx, f, pod.Spec.NodeName), vol.Pv.Name)).uid
+	uid := statPath(ctx, f, pod.Spec.NodeName, filepath.Join(commDirHostPath(ctx, f, pod.Spec.NodeName), mountoptions.VolumeKey(vol.Pv.Name))).uid
 	return cachedMount{vol: vol, pod: pod, node: pod.Spec.NodeName, uid: uid,
 		cacheDir: filepath.Join(cacheMountPath, fmt.Sprintf("uid-%d", uid))}
 }
