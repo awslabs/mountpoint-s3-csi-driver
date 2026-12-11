@@ -70,11 +70,12 @@ Add a `cache` block, with exactly one of `emptyDir` or `ephemeral`, to `mountpoi
 
 An `additionalDaemonSets` entry without a `cache` block copies the top-level `mounter.cache`. An entry's own `cache` block replaces it whole, and `cache: null` gives the entry no cache. See [How it works](MIXED_FLEET_CONFIG.md#how-it-works) in MIXED_FLEET_CONFIG.md, which also covers a Helm `--reuse-values` caveat for `cache: null`.
 
-| Cache volume                                      | Use it when                                                                  | Cost                                         |
-| ------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------- |
-| Node disk (`emptyDir`)                            | you want the simplest setup                                                  | shares the node's disk with other processes  |
-| Memory (`emptyDir` with `medium: "Memory"`)       | you want the lowest latency, and the data you read repeatedly fits in memory | reserves `sizeLimit` of memory on every node |
-| EBS volume (`ephemeral` with an EBS StorageClass) | you want the cache to be away from the node's root disk                      | an EBS volume for every node                 |
+| Cache volume                                           | Use it when                                                                  | Cost                                                         |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Node disk (`emptyDir`)                                 | you want the simplest setup                                                  | shares the node's disk with other processes                  |
+| Memory (`emptyDir` with `medium: "Memory"`)            | you want the lowest latency, and the data you read repeatedly fits in memory | reserves `sizeLimit` of memory on every node                 |
+| EBS volume (`ephemeral` with an EBS StorageClass)      | you want the cache to be away from the node's root disk                      | an EBS volume for every node                                 |
+| Instance store (`ephemeral` with a local StorageClass) | your nodes have NVMe instance store disks                                    | needs a local volume provisioner, and uses one disk per node |
 
 #### `emptyDir`
 
@@ -235,6 +236,8 @@ additionalDaemonSets:
 ```
 
 Set `resourceRequests` to at most the PV's `CAPACITY` above. The claim binds a whole disk, but `equalSplit` divides `resourceRequests`, not the disk.
+
+Each mounter Pod's claim binds one local PV, so the mounter caches on one disk of its node: an `i3.8xlarge` node uses one of its four. To cache on all of a node's instance store disks, combine them into one RAID0 array that holds the kubelet's directory, and use an `emptyDir` cache instead. Karpenter does this with [`instanceStorePolicy: RAID0`](https://karpenter.sh/docs/concepts/nodeclasses/#specinstancestorepolicy) in the EC2NodeClass, and Amazon Linux 2023 nodes with [`localStorage.strategy: RAID0`](https://awslabs.github.io/amazon-eks-ami/nodeadm/doc/api/#localstorageoptions) under `spec.instance` in nodeadm's NodeConfig.
 
 One thing to note is that, since the local NVMe instance storage disks are local to the nodes, you need to ensure your workload is scheduled onto a node with local NVMe. You can use [`nodeSelector`](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#nodeselector) or [Node affinity](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#affinity-and-anti-affinity) rules to achieve that. 
 
