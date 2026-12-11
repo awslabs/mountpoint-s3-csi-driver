@@ -1,10 +1,16 @@
 # Unreleased
 
 ### Notable changes
-* Add support for Kubernetes 1.37.
-* Add support for Ubuntu 26.04 on Kubernetes 1.35+.
-* Drop support for Kubernetes 1.31.
-* Add opt-in `preventPodSchedulingIfMissing` Helm value. On Kubernetes 1.37 and later, it keeps Pods that use S3 volumes off nodes where the CSI Driver doesn't run. It doesn't replace the node startup taint. If you use Cluster Autoscaler, check its requirements first. See the [configuration guide](./docs/CONFIGURATION.md#prevent-scheduling-on-nodes-without-the-driver) for more details.
+
+# v2.10.0
+
+[Documentation](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2.10.0/README.md)
+
+### Notable changes
+* Add support for Kubernetes 1.37. ([#981](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/981))
+* Add support for Ubuntu 26.04 on Kubernetes 1.35+. ([#980](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/980))
+* Drop support for Kubernetes 1.31. ([#1097](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1097), [#1098](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1098))
+* Add opt-in `preventPodSchedulingIfMissing` Helm value. On Kubernetes 1.37 and later, it keeps Pods that use S3 volumes off nodes where the CSI Driver doesn't run. It doesn't replace the node startup taint. If you use Cluster Autoscaler, check its requirements first. See the [configuration guide](./docs/CONFIGURATION.md#prevent-scheduling-on-nodes-without-the-driver) for more details. ([#1000](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1000))
 * Support Mountpoint [version 1.25.0](https://github.com/awslabs/mountpoint-s3/releases/tag/mountpoint-s3-1.25.0) ([#1064](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1064))
   * **Breaking**: Mountpoint now fails to start when `AWS_MAX_ATTEMPTS`, set with the `aws-max-attempts` mount option, is not a positive integer. Previously `0` selected 4 attempts and other invalid values were silently ignored. `aws-max-attempts 1` no longer retries failed S3 requests, and values above 64 no longer prevent Mountpoint from starting. ([#1996](https://github.com/awslabs/mountpoint-s3/pull/1996), [#2010](https://github.com/awslabs/mountpoint-s3/pull/2010))
   * Mountpoint now detects the EC2 instance type from the instance's DMI tables before querying IMDS. Where IMDS is not reachable from the Mountpoint Pods (for example, with an IMDS hop limit of 1), the default target throughput now matches the instance's network bandwidth instead of falling back to 10 Gbps. This can increase memory and network usage; use the `maximum-throughput-gbps 10` mount option to keep the previous target. ([#2006](https://github.com/awslabs/mountpoint-s3/pull/2006))
@@ -12,7 +18,13 @@
   * Fix existing directories appearing as missing, and directory listings ending early, when S3 returns an empty page of listing results. ([#1954](https://github.com/awslabs/mountpoint-s3/pull/1954), [#2023](https://github.com/awslabs/mountpoint-s3/pull/2023))
   * Fix a deadlock that could make the file system hang when the kernel forgets a file or directory while another file in the same directory is renamed, or while the directory is opened for listing with files still being written in it. ([#1995](https://github.com/awslabs/mountpoint-s3/pull/1995))
   * Make `incremental-upload` consistently check for concurrent writes when appending (i.e. without `O_TRUNC`), even at offset 0. Previously, appending to an existing empty object could silently overwrite another writer's changes instead of failing with `EIO`. ([#1970](https://github.com/awslabs/mountpoint-s3/pull/1970))
+  * Add the AWS European Sovereign Cloud (`aws-eusc`) partition to the STS credential provider, resolving IRSA authentication issues in that partition. ([awslabs/aws-c-auth#309](https://github.com/awslabs/aws-c-auth/pull/309))
 * Ignore `aws-max-attempts` mount option values that are not positive integers, and log a warning. Mountpoint fails to start with them since v1.25.0; with the value ignored, it uses its default number of attempts, as before. ([#1064](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1064))
+* Fix workload Pods staying scheduling-gated when they also use a non-S3 PVC with `WaitForFirstConsumer` volume binding. This only affects clusters with `experimental.reserveHeadroomForMountpointPods` enabled, where the controller's RBAC now also grants read access to StorageClasses. ([#856](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/856) by @Kathir163)
+* Fix a race between dangling mount cleanup and other operations on the same Mountpoint Pod ([#818](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/818) by @guessi)
+* Use the node driver registrar's `/healthz` endpoint for its liveness probe ([#1049](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1049))
+* Update Go to 1.27.4 ([#1052](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1052))
+* Update sidecar images to csi-node-driver-registrar:v2.18.0-eksbuild.6 and livenessprobe:v2.20.0-eksbuild.6 ([#1075](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1075))
 
 # v2.9.2
 
@@ -190,6 +202,35 @@
 
 ### Breaking changes
 See [Mountpoint for Amazon S3 CSI Driver v2](https://github.com/awslabs/mountpoint-s3-csi-driver/issues/504) for new features, and [Upgrading Mountpoint for Amazon S3 CSI Driver from v1 to v2](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/UPGRADING_TO_V2.md) for more details on breaking changes and necessary steps for upgrading to v2.
+
+# v1.16.0
+
+[Documentation](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v1.16.0/README.md)
+
+### Notable changes
+* Support Mountpoint [version 1.25.0](https://github.com/awslabs/mountpoint-s3/releases/tag/mountpoint-s3-1.25.0)
+  * Amazon Linux 2 reached end of support on June 30, 2026, and Mountpoint is no longer tested on it (1.25.0, [#2033](https://github.com/awslabs/mountpoint-s3/pull/2033)). The `mount-s3` bundled with the CSI Driver still runs on Amazon Linux 2 hosts.
+  * Breaking change (1.25.0): Mountpoint fails to start when `AWS_MAX_ATTEMPTS`, set with the `aws-max-attempts` mount option, is not a positive integer. Previously `0` selected 4 attempts and other invalid values were silently ignored. `aws-max-attempts 1` no longer retries failed S3 requests, and values above 64 no longer prevent Mountpoint from starting. ([#1996](https://github.com/awslabs/mountpoint-s3/pull/1996), [#2010](https://github.com/awslabs/mountpoint-s3/pull/2010))
+  * Mountpoint detects the EC2 instance type from the instance's DMI tables before querying IMDS (1.25.0). Where IMDS is disabled or unreachable, the default target throughput now matches the instance's network bandwidth instead of falling back to 10 Gbps. This can increase memory and network usage; use the `maximum-throughput-gbps 10` mount option to keep the previous target. ([#2006](https://github.com/awslabs/mountpoint-s3/pull/2006))
+  * Breaking change (1.22.0): Opening a new file handle after close now succeeds and triggers completion of a deferred upload if required; duplicate references to the closed file handle become invalid. See SEMANTICS.md#close-and-re-open. ([mountpoint-s3#1704](https://github.com/awslabs/mountpoint-s3/pull/1704))
+  * Breaking change (1.24.0): Mountpoint limits how many files can be open for writing at the same time, derived from `--memory-target` and `--write-part-size`; beyond the limit `open()` for write fails with `ENOMEM`. See CONFIGURATION.md#maximum-number-of-files-open-for-writing. ([mountpoint-s3#1936](https://github.com/awslabs/mountpoint-s3/pull/1936))
+  * Add `--memory-target` to set a target for total memory usage (1.24.0). Mountpoint now fails at startup if `--read-part-size` exceeds the memory available for data buffers and `--memory-target` was set explicitly; with the default target the read part size is reduced with a warning. ([mountpoint-s3#1936](https://github.com/awslabs/mountpoint-s3/pull/1936))
+  * The default memory target now respects cgroup memory limits (1.23.0, [#1806](https://github.com/awslabs/mountpoint-s3/pull/1806)), including limits inherited from parent slices (1.24.0, [#1933](https://github.com/awslabs/mountpoint-s3/pull/1933)).
+  * Adopt a unified memory pool to reduce overall memory usage (1.20.0, [#1511](https://github.com/awslabs/mountpoint-s3/pull/1511)).
+  * Change default logging level from WARN to INFO (1.21.0, [#1605](https://github.com/awslabs/mountpoint-s3/pull/1605), [#1668](https://github.com/awslabs/mountpoint-s3/pull/1668)). Log lines now include the thread ID (1.20.0, [#1460](https://github.com/awslabs/mountpoint-s3/pull/1460)); FUSE/S3 request metric names and format changed (1.21.0, [#1630](https://github.com/awslabs/mountpoint-s3/pull/1630), [#1653](https://github.com/awslabs/mountpoint-s3/pull/1653), [#1677](https://github.com/awslabs/mountpoint-s3/pull/1677)); cache metrics changed (1.22.0, [#1716](https://github.com/awslabs/mountpoint-s3/pull/1716), [#1721](https://github.com/awslabs/mountpoint-s3/pull/1721), [#1738](https://github.com/awslabs/mountpoint-s3/pull/1738)); memory pool metrics renamed (`pool.reserved_bytes` -> `pool.acquired_bytes`/`pool.bytes_in_use`, `size` dimension -> `buffer_size`) (1.24.0, [#1936](https://github.com/awslabs/mountpoint-s3/pull/1936)).
+  * Add OTLP metrics export via `--otlp-endpoint` (1.21.0, [#1685](https://github.com/awslabs/mountpoint-s3/pull/1685)).
+  * Add `--infer-content-type` (1.23.0, [#1790](https://github.com/awslabs/mountpoint-s3/pull/1790)) and `crc64nvme` for `--upload-checksums` (1.23.0, [#1838](https://github.com/awslabs/mountpoint-s3/pull/1838)).
+  * Support `NO_PROXY` (1.20.0, [#1520](https://github.com/awslabs/mountpoint-s3/pull/1520)).
+  * Fixes: incremental upload with very large write part sizes ([#1538](https://github.com/awslabs/mountpoint-s3/pull/1538)), panic on unlink race ([#1596](https://github.com/awslabs/mountpoint-s3/pull/1596)), "file does not exist" during concurrent listing ([#1648](https://github.com/awslabs/mountpoint-s3/pull/1648)), I/O errors after closing a truncated file ([#1781](https://github.com/awslabs/mountpoint-s3/pull/1781)), default data cache limit validation ([#1779](https://github.com/awslabs/mountpoint-s3/pull/1779)), STS Web Identity with source profile ([#1889](https://github.com/awslabs/mountpoint-s3/pull/1889)); reduced append-upload memory ([#1882](https://github.com/awslabs/mountpoint-s3/pull/1882)); CRT updates ([#1778](https://github.com/awslabs/mountpoint-s3/pull/1778), [#1819](https://github.com/awslabs/mountpoint-s3/pull/1819)).
+  * Fixes (1.25.0): new files reported as missing with negative metadata caching ([#1985](https://github.com/awslabs/mountpoint-s3/pull/1985)), directories appearing as missing and listings ending early on empty S3 listing pages ([#1954](https://github.com/awslabs/mountpoint-s3/pull/1954), [#2023](https://github.com/awslabs/mountpoint-s3/pull/2023)), a file system hang on concurrent forget and rename or listing ([#1995](https://github.com/awslabs/mountpoint-s3/pull/1995)), `incremental-upload` not detecting concurrent writes when appending at offset 0 ([#1970](https://github.com/awslabs/mountpoint-s3/pull/1970)).
+* Ignore `aws-max-attempts` mount option values that are not positive integers, and log a warning. Mountpoint fails to start with them since v1.25.0; with the value ignored, it uses its default number of attempts, as before.
+* Add support for Kubernetes 1.37. ([#1055](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1055))
+* Add support for Ubuntu 24.04, and Ubuntu 26.04 on Kubernetes 1.35+. ([#1046](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1046), [#1053](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1053), [#1056](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1056))
+* Drop support for Kubernetes 1.25 to 1.30. The Helm chart now requires Kubernetes 1.31 or later. ([#775](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/775), [#874](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/874))
+* Deprecate Amazon Linux 2, Ubuntu 20.04 and Ubuntu 22.04. ([#1053](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1053))
+* Update container base image from Amazon Linux 2 to Amazon Linux 2023. ([#1053](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1053))
+* Migrate CSI sidecar images in Helm chart values to `public.ecr.aws/csi-components` registry, and update sidecar images to csi-node-driver-registrar:v2.18.0-eksbuild.6 and livenessprobe:v2.20.0-eksbuild.6. ([#1053](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1053), [#1079](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1079))
+* Update Go to 1.27.4 and Go dependencies with known vulnerabilities. ([#1045](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1045), [#1079](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1079))
 
 # v1.15.0
 
