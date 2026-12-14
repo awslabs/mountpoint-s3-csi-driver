@@ -198,7 +198,6 @@ To recover:
    ```bash
    $ kubectl get csinode <node-name> -o jsonpath='{.spec.drivers[*].name}'
    ```
-   <!-- TODO: the EKS add-on path is true once the add-on's configuration schema accepts additionalDaemonSets, which is being added in parallel. -->
 
 ### My Pod is stuck at `ContainerCreating` with error "no usable Mountpoint Runner Pod on node"
 
@@ -230,7 +229,6 @@ $ kubectl delete pod -n kube-system -l app=s3-csi-node --field-selector spec.nod
 The PV requests a local cache (`cache: enabled` in its `volumeAttributes`), but the node's Mountpoint Runner Pod (`s3-csi-mountpoint-runner`, or `s3-csi-mountpoint-runner-<name>` for an `additionalDaemonSets` entry) has no cache volume. If the Pod should run on nodes whose pair has a cache, give it a `nodeSelector` or node affinity for them instead. To give this node's Mountpoint Runner a cache:
 
 1. Add `mountpointRunner.cache`, or `additionalDaemonSets.<name>.mountpointRunner.cache` for the entry whose nodes need it, to the driver's values, and apply the change (`helm upgrade`, or update the EKS add-on's configuration values). See [CACHING.md](CACHING.md).
-   <!-- TODO: the EKS add-on path is true once its schema accepts additionalDaemonSets. -->
 2. The Mountpoint Runner uses the `OnDelete` update strategy, so replace the Mountpoint Runner Pod on each node that needs the cache. Replacing it breaks every S3 mount on the node, so drain the node first: see [Replacing a node's Mountpoint Runner Pod](UPGRADING.md#replacing-a-nodes-mountpoint-runner-pod).
 
 ### My workload Pod gets "Transport endpoint is not connected" errors
