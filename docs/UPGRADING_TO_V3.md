@@ -188,13 +188,13 @@ You can add the option to a live PV on v2, for example with `kubectl edit pv <na
 
 ### When you upgrade the driver
 
-Upgrade the driver to v3 with a cache volume, and the `cache.limitStrategy` you chose, in your Helm values or EKS add-on configuration. On v3, a PV that caches fails to mount on a node without a cache volume. Start from the `mountpointRunner` examples in [CACHING.md](CACHING.md#step-2-give-each-node-a-cache-volume), and size the volume depending on your strategy. The largest v2 size used is a good starting point for the cache volume size. On a node-disk cache, remember to leave room for the v1 or v2 caches of pods that are still running.
+[Upgrade the driver to v3](#upgrade) with a cache volume, and the `cache.limitStrategy` you chose, in your Helm values or EKS add-on configuration. On v3, a PV that caches fails to mount on a node without a cache volume. Start from the `mountpointRunner` examples in [CACHING.md](CACHING.md#step-2-give-each-node-a-cache-volume), and size the volume depending on your strategy. The largest v2 size used is a good starting point for the cache volume size. On a node-disk cache, remember to leave room for the v1 or v2 caches of pods that are still running.
 
 Running pods keep their v1 or v2 mount and cache until they are recreated.
 
 ### After you upgrade the driver
 
-Once you no longer plan to downgrade to v2, we recommend switching each PV to `cache: enabled`, so the PV no longer shows a cache type and size that v3 ignores. Kubernetes does not allow editing a PV's `volumeAttributes`, so switching a PV means stopping every pod that uses the PV, and recreating it and its PVC with `cache: enabled` in place of its v1 or v2 cache settings.
+Once you no longer plan to [downgrade to v2](#rolling-back-to-v2-or-v1), we recommend switching each PV to `cache: enabled`, so the PV no longer shows a cache type and size that v3 ignores. Kubernetes does not allow editing a PV's `volumeAttributes`, so switching a PV means stopping every pod that uses the PV, and recreating it and its PVC with `cache: enabled` in place of its v1 or v2 cache settings.
 
 <!-- TODO: link to the guide on changing a PV's volumeAttributes, with the steps (recreate in place, or move the workload to a new PV and PVC), once it exists. -->
 
