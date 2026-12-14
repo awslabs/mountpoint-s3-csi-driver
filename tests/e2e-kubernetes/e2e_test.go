@@ -117,7 +117,7 @@ var CSITestSuites = []func() framework.TestSuite{
 	custom_testsuites.InitS3CSIMultiVolumeTestSuite,
 	custom_testsuites.InitS3MountOptionsTestSuite,
 	custom_testsuites.InitS3CSICredentialsTestSuite,
-	custom_testsuites.InitS3CSIPodSharingDaemonsetTestSuite,
+	custom_testsuites.InitS3CSIProcessSharingDaemonsetTestSuite,
 	custom_testsuites.InitS3CSIResourceCleanupDaemonsetTestSuite,
 	custom_testsuites.InitS3CSIProcessIsolationDaemonsetTestSuite,
 	custom_testsuites.InitS3CSIDrainOnlyDaemonsetTestSuite,

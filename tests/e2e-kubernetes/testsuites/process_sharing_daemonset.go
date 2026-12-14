@@ -23,14 +23,14 @@ import (
 	admissionapi "k8s.io/pod-security-admission/api"
 )
 
-type s3CSIPodSharingDaemonsetTestSuite struct {
+type s3CSIProcessSharingDaemonsetTestSuite struct {
 	tsInfo storageframework.TestSuiteInfo
 }
 
-func InitS3CSIPodSharingDaemonsetTestSuite() storageframework.TestSuite {
-	return &s3CSIPodSharingDaemonsetTestSuite{
+func InitS3CSIProcessSharingDaemonsetTestSuite() storageframework.TestSuite {
+	return &s3CSIProcessSharingDaemonsetTestSuite{
 		tsInfo: storageframework.TestSuiteInfo{
-			Name: "podsharingdaemonset",
+			Name: "processsharingdaemonset",
 			TestPatterns: []storageframework.TestPattern{
 				storageframework.DefaultFsPreprovisionedPV,
 			},
@@ -38,21 +38,21 @@ func InitS3CSIPodSharingDaemonsetTestSuite() storageframework.TestSuite {
 	}
 }
 
-func (t *s3CSIPodSharingDaemonsetTestSuite) GetTestSuiteInfo() storageframework.TestSuiteInfo {
+func (t *s3CSIProcessSharingDaemonsetTestSuite) GetTestSuiteInfo() storageframework.TestSuiteInfo {
 	return t.tsInfo
 }
 
-func (t *s3CSIPodSharingDaemonsetTestSuite) SkipUnsupportedTests(_ storageframework.TestDriver, _ storageframework.TestPattern) {
+func (t *s3CSIProcessSharingDaemonsetTestSuite) SkipUnsupportedTests(_ storageframework.TestDriver, _ storageframework.TestPattern) {
 }
 
-func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.TestDriver, pattern storageframework.TestPattern) {
+func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframework.TestDriver, pattern storageframework.TestPattern) {
 	type local struct {
 		resources []*storageframework.VolumeResource
 		config    *storageframework.PerTestConfig
 	}
 	var l local
 
-	f := framework.NewFrameworkWithCustomTimeouts(NamespacePrefix+"podsharing-ds", storageframework.GetDriverTimeouts(driver))
+	f := framework.NewFrameworkWithCustomTimeouts(NamespacePrefix+"processsharing-ds", storageframework.GetDriverTimeouts(driver))
 	f.NamespacePodSecurityLevel = admissionapi.LevelBaseline
 
 	cleanup := func(ctx context.Context) {
@@ -63,7 +63,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 		framework.ExpectNoError(errors.NewAggregate(errs), "while cleanup resource")
 	}
 
-	ginkgo.Describe("Pod Sharing (Daemonset Architecture)", func() {
+	ginkgo.Describe("Process Sharing (Daemonset Architecture)", func() {
 		ginkgo.BeforeEach(func(ctx context.Context) {
 			l = local{}
 			l.config = driver.PrepareTest(ctx, f)
