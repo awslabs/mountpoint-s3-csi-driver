@@ -38,7 +38,7 @@ func TestNodePublishVolumeErrorHasNoControlCharacters(t *testing.T) {
 			AccessType: &csi.VolumeCapability_Mount{Mount: &csi.VolumeCapability_MountVolume{}},
 			AccessMode: &csi.VolumeCapability_AccessMode{Mode: csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER},
 		},
-		TargetPath:    "/var/lib/kubelet/target/path",
+		TargetPath:    "/var/lib/kubelet/pods/0b9c3e6a-1111-2222-3333-444455556666/volumes/kubernetes.io~csi/s3-pv/mount",
 		VolumeContext: map[string]string{"bucketName": "test-bucket-name"},
 	}
 	_, err := logErrorsInterceptor(context.Background(), req, &grpc.UnaryServerInfo{FullMethod: "/csi.v1.Node/NodePublishVolume"},

@@ -818,6 +818,10 @@ func (dm *DaemonsetMounter) releaseTarget(target string, volumeID string, creden
 	}
 	defer entry.mu.Unlock()
 
+	if entry.Params.VolumeHandle != "" && entry.Params.VolumeHandle != credentialCtx.VolumeID {
+		return fmt.Errorf("target %q is not a target of volume %q", target, credentialCtx.VolumeID)
+	}
+
 	// Unmount the bind mount at target.
 	if err := dm.unmountIfMounted(target); err != nil {
 		return fmt.Errorf("failed to unmount bind mount at %q: %w", target, err)

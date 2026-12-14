@@ -3,6 +3,8 @@ package targetpath
 import (
 	"errors"
 	"regexp"
+
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 var (
@@ -30,8 +32,20 @@ func Parse(path string) (TargetPath, error) {
 		return TargetPath{}, ErrInvalidTargetPath
 	}
 
+	podID := matches[targetPathRegexpPodIdIndex]
+	volumeID := matches[targetPathRegexpVolumeIdIndex]
+
+	// The volume name is a PV name or a Pod volume name, both DNS-1123 names.
+	if isDotSegment(podID) || len(validation.IsDNS1123Subdomain(volumeID)) > 0 {
+		return TargetPath{}, ErrInvalidTargetPath
+	}
+
 	return TargetPath{
-		VolumeID: matches[targetPathRegexpVolumeIdIndex],
-		PodID:    matches[targetPathRegexpPodIdIndex],
+		VolumeID: volumeID,
+		PodID:    podID,
 	}, nil
+}
+
+func isDotSegment(s string) bool {
+	return s == "." || s == ".."
 }

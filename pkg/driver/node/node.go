@@ -20,6 +20,7 @@ import (
 	"context"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -126,6 +127,10 @@ func (ns *S3NodeServer) NodePublishVolume(ctx context.Context, req *csi.NodePubl
 		return nil, status.Errorf(codes.InvalidArgument, "Failed to translate target path %q: %v", targetHost, err)
 	}
 
+	if err := validateTargetPath(targetContainer); err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "Invalid target path %q: %v", targetHost, err)
+	}
+
 	volCap := req.GetVolumeCapability()
 	if volCap == nil {
 		return nil, status.Error(codes.InvalidArgument, "Volume capability not provided")
@@ -224,6 +229,9 @@ func (ns *S3NodeServer) NodeUnpublishVolume(ctx context.Context, req *csi.NodeUn
 	targetContainer, err := util.KubeletHostPathToContainerPath(targetHost)
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "Failed to translate target path %q: %v", targetHost, err)
+	}
+	if err := validateTargetPath(targetContainer); err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "Invalid target path %q: %v", targetHost, err)
 	}
 
 	mounted, err := ns.Mounter.IsMountPoint(targetContainer)
@@ -357,6 +365,20 @@ func credentialCleanupContextFromUnpublishRequest(req *csi.NodeUnpublishVolumeRe
 		VolumeID: req.GetVolumeId(),
 		PodID:    podID,
 	}
+}
+
+// validateTargetPath checks that target is exactly
+// <kubelet path>/pods/<pod UID>/volumes/kubernetes.io~csi/<volume name>/mount, the form the kubelet generates.
+func validateTargetPath(target string) error {
+	parsed, err := targetpath.Parse(target)
+	if err != nil {
+		return err
+	}
+	expected := filepath.Join(util.ContainerKubeletPath(), "pods", parsed.PodID, "volumes", "kubernetes.io~csi", parsed.VolumeID, "mount")
+	if target != expected {
+		return targetpath.ErrInvalidTargetPath
+	}
+	return nil
 }
 
 func podIDFromTargetPath(target string) (string, bool) {

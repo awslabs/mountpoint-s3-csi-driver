@@ -30,27 +30,27 @@ func TestNodePublishVolumeRejectsLineBreaks(t *testing.T) {
 		"bucketName": {
 			VolumeId:         "test-volume-id",
 			VolumeCapability: mountVolCap(),
-			TargetPath:       "/var/lib/kubelet/target/path",
+			TargetPath:       "/var/lib/kubelet/pods/0b9c3e6a-1111-2222-3333-444455556666/volumes/kubernetes.io~csi/s3-pv/mount",
 			VolumeContext:    map[string]string{"bucketName": "bucket_" + injected},
 		},
 		// stsRegion becomes Mountpoint's AWS_REGION, which Mountpoint logs as is at debug level.
 		"stsRegion": {
 			VolumeId:         "test-volume-id",
 			VolumeCapability: mountVolCap(),
-			TargetPath:       "/var/lib/kubelet/target/path",
+			TargetPath:       "/var/lib/kubelet/pods/0b9c3e6a-1111-2222-3333-444455556666/volumes/kubernetes.io~csi/s3-pv/mount",
 			VolumeContext:    map[string]string{"bucketName": "test-bucket-name", "stsRegion": "us-east-1" + injected},
 		},
 		// A mountpointEnv.* attribute becomes an environment variable of Mountpoint.
 		"mountpointEnv": {
 			VolumeId:         "test-volume-id",
 			VolumeCapability: mountVolCap(),
-			TargetPath:       "/var/lib/kubelet/target/path",
+			TargetPath:       "/var/lib/kubelet/pods/0b9c3e6a-1111-2222-3333-444455556666/volumes/kubernetes.io~csi/s3-pv/mount",
 			VolumeContext:    map[string]string{"bucketName": "test-bucket-name", "mountpointEnv.HTTPS_PROXY": "http://proxy" + injected},
 		},
 		"mount option": {
 			VolumeId:         "test-volume-id",
 			VolumeCapability: mountVolCap("--prefix=" + injected + "/"),
-			TargetPath:       "/var/lib/kubelet/target/path",
+			TargetPath:       "/var/lib/kubelet/pods/0b9c3e6a-1111-2222-3333-444455556666/volumes/kubernetes.io~csi/s3-pv/mount",
 			VolumeContext:    map[string]string{"bucketName": "test-bucket-name"},
 		},
 	} {
@@ -92,7 +92,7 @@ func TestNodePublishVolumeAcceptsTabInMountOption(t *testing.T) {
 			AccessType: &csi.VolumeCapability_Mount{Mount: &csi.VolumeCapability_MountVolume{MountFlags: []string{"prefix data\tset/"}}},
 			AccessMode: &csi.VolumeCapability_AccessMode{Mode: csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER},
 		},
-		TargetPath:    "/var/lib/kubelet/target/path",
+		TargetPath:    "/var/lib/kubelet/pods/0b9c3e6a-1111-2222-3333-444455556666/volumes/kubernetes.io~csi/s3-pv/mount",
 		VolumeContext: map[string]string{"bucketName": "test-bucket-name"},
 	})
 	if err != nil {
@@ -113,7 +113,7 @@ func TestNodePublishVolumeDoesNotEchoMountpointEnvValue(t *testing.T) {
 			AccessType: &csi.VolumeCapability_Mount{Mount: &csi.VolumeCapability_MountVolume{}},
 			AccessMode: &csi.VolumeCapability_AccessMode{Mode: csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER},
 		},
-		TargetPath:    "/var/lib/kubelet/target/path",
+		TargetPath:    "/var/lib/kubelet/pods/0b9c3e6a-1111-2222-3333-444455556666/volumes/kubernetes.io~csi/s3-pv/mount",
 		VolumeContext: map[string]string{"bucketName": "test-bucket-name", "mountpointEnv.HTTPS_PROXY": "http://user:secret@proxy.example.com\n"},
 	})
 	if status.Code(err) != codes.InvalidArgument {
@@ -138,7 +138,7 @@ func TestNodePublishVolumeRejectsUnicodeLineBreaks(t *testing.T) {
 				AccessType: &csi.VolumeCapability_Mount{Mount: &csi.VolumeCapability_MountVolume{MountFlags: []string{"prefix a" + lineBreak + "b/"}}},
 				AccessMode: &csi.VolumeCapability_AccessMode{Mode: csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER},
 			},
-			TargetPath:    "/var/lib/kubelet/target/path",
+			TargetPath:    "/var/lib/kubelet/pods/0b9c3e6a-1111-2222-3333-444455556666/volumes/kubernetes.io~csi/s3-pv/mount",
 			VolumeContext: map[string]string{"bucketName": "test-bucket-name"},
 		})
 		if status.Code(err) != codes.InvalidArgument {
@@ -166,7 +166,7 @@ func TestNodePublishVolumeDoesNotLogHTTPSProxyValue(t *testing.T) {
 					AccessType: &csi.VolumeCapability_Mount{Mount: &csi.VolumeCapability_MountVolume{}},
 					AccessMode: &csi.VolumeCapability_AccessMode{Mode: csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER},
 				},
-				TargetPath: "/var/lib/kubelet/target/path",
+				TargetPath: "/var/lib/kubelet/pods/0b9c3e6a-1111-2222-3333-444455556666/volumes/kubernetes.io~csi/s3-pv/mount",
 				VolumeContext: map[string]string{
 					"bucketName":                "test-bucket-name",
 					"mountpointEnv.HTTPS_PROXY": proxy,
