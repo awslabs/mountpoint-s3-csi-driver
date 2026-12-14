@@ -529,49 +529,49 @@ aws eks describe-addon-configuration --addon-name aws-mountpoint-s3-csi-driver -
 
 ### Driver node Pods (`node`)
 
-- `node.nodeSelector`: the labels a node needs to run the default pair, `s3-csi-node` and `s3-csi-mounter`. [Mixed fleet](#mixed-fleet) entries set their own.
+- `node.nodeSelector`: the labels a node needs to run the default pair, `s3-csi-node` and `s3-csi-mountpoint-runner`. [Mixed fleet](#mixed-fleet) entries set their own.
 - `node.affinity`: node affinity for the default pair. The default skips Fargate, hybrid nodes and EKS Auto Mode's built-in `system` NodePool. [Mixed fleet](#mixed-fleet) entries set their own.
-- `node.tolerations`, `node.tolerateAllTaints` and `node.defaultTolerations`: the taints the node pod and its mounter pod tolerate. See [Configure driver toleration settings](#configure-driver-toleration-settings).
+- `node.tolerations`, `node.tolerateAllTaints` and `node.defaultTolerations`: the taints the node pod and its Mountpoint Runner Pod tolerate. See [Configure driver toleration settings](#configure-driver-toleration-settings).
 - `node.podLabels`: extra labels on the `s3-csi-node` Pods.
 - `node.podAnnotations`: extra annotations on the `s3-csi-node` Pods.
 
 #### Configure driver toleration settings
 Toleration of all taints for the node daemon is set to `true` by default. If you don't want to deploy the driver on all tainted nodes, set `node.tolerateAllTaints` to `false` and add policies to `node.tolerations` for the taints it should tolerate. `node.defaultTolerations`, on by default, also tolerates `CriticalAddonsOnly`, the startup taint and any `NoExecute` taint for 300 seconds.
 
-The mounter DaemonSet inherits these same `node.*` settings, so you configure tolerations once for both driver pods.
+The Mountpoint Runner DaemonSet inherits these same `node.*` settings, so you configure tolerations once for both driver pods.
 
 Whatever tolerations you give the driver, make sure your workloads are never more tolerant of a `NoExecute` taint than the driver is. Because the driver serves your mounts, a workload that out-tolerates it keeps running after the driver is evicted, on a mount that no longer works.
 
 Prefer giving the driver every toleration your workloads have, with no `tolerationSeconds` limit. If you must use `tolerationSeconds` for a `NoExecute` taint, set the driver's value longer than your workloads' `tolerationSeconds` plus their `terminationGracePeriodSeconds`. That keeps the driver running until your workloads have stopped and their volumes are unmounted; if the driver is evicted first, those mounts are not cleaned up.
 
 #### Configure node startup taint
-Taint every node that runs the driver with `s3.csi.aws.com/agent-not-ready:NoExecute` when it joins the cluster. The driver tolerates the taint and removes it once it has registered on the node and its mounter is running. It only does so in the first 10 minutes after `s3-csi-node` finds the mounter, so add the taint when the node joins. Any effect works, but `NoExecute` is recommended. Don't taint nodes the driver doesn't run on, since nothing removes the taint there.
+Taint every node that runs the driver with `s3.csi.aws.com/agent-not-ready:NoExecute` when it joins the cluster. The driver tolerates the taint and removes it once it has registered on the node and its Mountpoint Runner is running. It only does so in the first 10 minutes after `s3-csi-node` finds the Mountpoint Runner, so add the taint when the node joins. Any effect works, but `NoExecute` is recommended. Don't taint nodes the driver doesn't run on, since nothing removes the taint there.
 
-Without the taint, Pods can be scheduled on a new node before the driver registers there. This happens with autoscalers, and also during a node group's rolling update. Until then, the Kubernetes scheduler doesn't know the node's [S3 volume limit](#limit-s3-volumes-per-node-maxvolumespernode), so it can place more S3 volumes there than the limit. The mounter refuses the mounts past the limit, and their Pods stay in `ContainerCreating`.
+Without the taint, Pods can be scheduled on a new node before the driver registers there. This happens with autoscalers, and also during a node group's rolling update. Until then, the Kubernetes scheduler doesn't know the node's [S3 volume limit](#limit-s3-volumes-per-node-maxvolumespernode), so it can place more S3 volumes there than the limit. The Mountpoint Runner refuses the mounts past the limit, and their Pods stay in `ContainerCreating`.
 
 To set the taint with Karpenter or Cluster Autoscaler, see [AUTOSCALING.md](AUTOSCALING.md). EKS Managed Node Groups [support tainting nodes](https://docs.aws.amazon.com/eks/latest/userguide/node-taints-managed-node-groups.html) at creation.
 
-### Mounter Pods (`mounter`)
+### Mountpoint Runner Pods (`mountpointRunner`)
 
-- `mounter.maxVolumesPerNode`: how many distinct S3 volumes one node can mount. See [Limit S3 volumes per node](#limit-s3-volumes-per-node-maxvolumespernode).
-- `mounter.memoryLimitStrategy` and `mounter.resources`: memory for the mounter. See [MEMORY.md](MEMORY.md).
-- `mounter.cache`: an optional local cache. See [CACHING.md](CACHING.md).
-- `mounter.podLabels` and `mounter.podAnnotations`: extra labels and annotations on the `s3-csi-mounter` Pods.
+- `mountpointRunner.maxVolumesPerNode`: how many distinct S3 volumes one node can mount. See [Limit S3 volumes per node](#limit-s3-volumes-per-node-maxvolumespernode).
+- `mountpointRunner.memoryLimitStrategy` and `mountpointRunner.resources`: memory for the Mountpoint Runner. See [MEMORY.md](MEMORY.md).
+- `mountpointRunner.cache`: an optional local cache. See [CACHING.md](CACHING.md).
+- `mountpointRunner.podLabels` and `mountpointRunner.podAnnotations`: extra labels and annotations on the `s3-csi-mountpoint-runner` Pods.
 
-The mounter uses the `OnDelete` update strategy, so a changed mounter setting reaches a node only when its mounter Pod is replaced. See [Updating the configuration](MIXED_FLEET_CONFIG.md#updating-the-configuration).
+The Mountpoint Runner uses the `OnDelete` update strategy, so a changed Mountpoint Runner setting reaches a node only when its Mountpoint Runner Pod is replaced. See [Updating the configuration](MIXED_FLEET_CONFIG.md#updating-the-configuration).
 
-<!-- TODO: MOUNTER_CONFIG.md (or similar) replaces MEMORY.md, with maxVolumesPerNode, memory and CPU. -->
+<!-- TODO: MOUNTPOINT_RUNNER_CONFIG.md (or similar) replaces MEMORY.md, with maxVolumesPerNode, memory and CPU. -->
 
 #### Limit S3 volumes per node (`maxVolumesPerNode`)
 
-`maxVolumesPerNode` sets how many distinct S3 volumes one node can mount at once. The driver advertises it to the Kubernetes scheduler, which places Pods within it, and the mounter refuses mounts past it. The default is 4.
+`maxVolumesPerNode` sets how many distinct S3 volumes one node can mount at once. The driver advertises it to the Kubernetes scheduler, which places Pods within it, and the Mountpoint Runner refuses mounts past it. The default is 4.
 
 A single Pod that needs more S3 volumes than the limit never schedules on a node that runs the driver: it stays `Pending` with `node(s) exceed max volume count`.
 
-When you raise the limit, also raise the mounter's memory request and cache size, since with `memoryLimitStrategy` and `cache.limitStrategy` set to `equalSplit` each volume gets an equal share of both values. Also check that they still fit your smallest node. See [MEMORY.md](MEMORY.md#sizing-the-mounter-memory-request) and [CACHING.md](CACHING.md) for more details.
+When you raise the limit, also raise the Mountpoint Runner's memory request and cache size, since with `memoryLimitStrategy` and `cache.limitStrategy` set to `equalSplit` each volume gets an equal share of both values. Also check that they still fit your smallest node. See [MEMORY.md](MEMORY.md#sizing-the-mountpoint-runner-memory-request) and [CACHING.md](CACHING.md) for more details.
 <!-- TODO: link to correct section in CACHING.md -->
 
-If you are using autoscalers or are creating new nodes, use the [node startup taint](#configure-node-startup-taint) so Pods wait until the driver has registered and its mounter runs. On a new node, the scheduler only sees the limit once the driver has registered there, so before that it can place more S3 volumes there than the limit. To set a different limit on some nodes, give them their own entry; see [Mixed fleet](#mixed-fleet).
+If you are using autoscalers or are creating new nodes, use the [node startup taint](#configure-node-startup-taint) so Pods wait until the driver has registered and its Mountpoint Runner runs. On a new node, the scheduler only sees the limit once the driver has registered there, so before that it can place more S3 volumes there than the limit. To set a different limit on some nodes, give them their own entry; see [Mixed fleet](#mixed-fleet).
 
 ### Prevent scheduling on nodes without the driver
 On Kubernetes 1.37 and later, the Kubernetes scheduler can keep Pods that use S3 volumes off nodes where the Mountpoint CSI Driver isn't registered, such as nodes that `node.affinity` or `node.nodeSelector` exclude. Otherwise, these Pods can be scheduled on such nodes and get stuck in `ContainerCreating`. To enable it, set `preventPodSchedulingIfMissing` to `true`.
@@ -586,14 +586,14 @@ If you use Cluster Autoscaler, only enable this when Cluster Autoscaler runs wit
 
 ### Other values
 
-- `podAnnotations`: annotations on every driver Pod. A Pod's own `podAnnotations` (`node`, `mounter`, `controller`) win on the same key.
-- `imagePullSecrets`: pull secrets for every driver Pod: the `s3-csi-node`, mounter and controller Pods.
+- `podAnnotations`: annotations on every driver Pod. A Pod's own `podAnnotations` (`node`, `mountpointRunner`, `controller`) win on the same key.
+- `imagePullSecrets`: pull secrets for every driver Pod: the `s3-csi-node`, Mountpoint Runner and controller Pods.
 
 For the controller (`controller`) and the other values, see the comments in [values.yaml](../charts/aws-mountpoint-s3-csi-driver/values.yaml).
 
 ### Mixed fleet
 
-To give different nodes different mounter settings, add `additionalDaemonSets` entries. See [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md).
+To give different nodes different Mountpoint Runner settings, add `additionalDaemonSets` entries. See [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md).
 
 ## Configuring PVs
 
