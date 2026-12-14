@@ -17,7 +17,7 @@ The driver runs two DaemonSets on each node, `s3-csi-node` and `s3-csi-mounter`,
 |---|---|
 | `node` values, such as `node.logLevel` or `node.serviceAccount` | When you apply it, as `s3-csi-node` restarts on each node. Mounts aren't affected. |
 | `mounter` values, such as `mounter.resources`, `mounter.maxVolumesPerNode`, `mounter.cache` or `mounter.logLevel` | Only when the node's mounter Pod is replaced. See [Replacing a node's mounter](#replacing-a-nodes-mounter). |
-| Tolerations: `node.tolerateAllTaints`, `node.defaultTolerations` and `node.tolerations`, which both `s3-csi-node` and the mounter use | For `s3-csi-node`, right away, as it restarts on every node. For the mounter, when its Pod is replaced. If the new tolerations no longer allow a taint a node has, its `s3-csi-node` can be removed right away and not come back, and for a `NoExecute` taint Kubernetes also deletes the mounter Pod, even with `OnDelete`, which ends every S3 mount there. Cordon and drain those nodes first. |
+| Tolerations: `node.tolerateAllTaints`, `node.defaultTolerations` and `node.tolerations`, which both `s3-csi-node` and the mounter use | Right away, without waiting for the mounter to be replaced: `s3-csi-node` restarts on every node with the new tolerations. On a node with a taint the new tolerations don't allow, `s3-csi-node` is removed and not recreated, so new mounts there fail and credentials stop being refreshed. For a `NoExecute` taint, Kubernetes also deletes the node's mounter Pod, even with `OnDelete`, which ends every S3 mount there. Cordon and drain those nodes first. |
 | Placement: adding, removing or renaming an `additionalDaemonSets` entry, or changing a pair's `nodeSelector` or `affinity`. Changing a node's labels has the same effect. | Right away. Kubernetes deletes the mounter Pod on each node a pair stops matching, even with `OnDelete`, which ends every S3 mount there. Cordon and drain those nodes first. See [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md#updating-the-configuration). |
 
 A node's volume limit comes from its running mounter Pod, so a new `mounter.maxVolumesPerNode` reaches the scheduler when the mounter is replaced: within about 10 seconds on Kubernetes 1.35 and later and EKS 1.34 and later, and on earlier versions when the node's `s3-csi-node` restarts.
@@ -61,7 +61,7 @@ As with an upgrade, `s3-csi-node` rolls back on every node, and each mounter kee
 
 1. **Apply the change** with `helm upgrade` and your full values file, or by updating the EKS add-on configuration (see [Update an Amazon EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/updating-an-add-on.html)). Don't use `--reuse-values` together with an `additionalDaemonSets` entry set to `null`, since it keeps the entry: see [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md#updating-the-configuration).
 2. **If the change moves a pair to other nodes, or no longer tolerates a taint some nodes have,** cordon and drain those nodes before you apply it, then uncordon them.
-3. **If the change is a `mounter` value or a toleration,** [replace the mounters](#replacing-a-nodes-mounter) on the nodes it applies to. Until then, they keep the old settings.
+3. **If the change is a `mounter` value,** [replace the mounters](#replacing-a-nodes-mounter) on the nodes it applies to. Until then, they keep the old settings.
 
 ## Replacing a node's mounter
 
