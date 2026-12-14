@@ -31,7 +31,7 @@ If you're upgrading from v1, also read the changes below.
 
 In v1, Mountpoint processes ran on the host, started with `systemd`. In v2 and v3, they run in Pods, so upgrading from v1 also brings these changes:
 
-- **Mountpoint can't use the node's access to IMDS.** Mountpoint runs in the mounter Pod, not on the host, so it can only reach the [Instance Metadata Service (IMDS)](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html) if Pods on the node can. [Amazon EKS best practices](https://docs.aws.amazon.com/eks/latest/best-practices/identity-and-access-management.html#_restrict_access_to_the_instance_profile_assigned_to_the_worker_node) recommend blocking Pods' access to IMDS, by requiring IMDSv2 and setting the hop limit to `1`. On such nodes, Mountpoint can't detect the Region and network bandwidth by itself, and [driver-level credentials with node IAM profiles](CONFIGURATION.md#driver-level-credentials-with-node-iam-profiles) don't work. To check whether Pods on your nodes can reach IMDS, run a test Pod:
+- **Mountpoint can't use the node's access to IMDS.** Mountpoint runs in the mounter Pod, not on the host, so it can only reach the [Instance Metadata Service (IMDS)](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html) if Pods on the node can. [Amazon EKS best practices](https://docs.aws.amazon.com/eks/latest/best-practices/identity-and-access-management.html#_restrict_access_to_the_instance_profile_assigned_to_the_worker_node) recommend blocking Pods' access to IMDS, by requiring IMDSv2 and setting the hop limit to `1`. On such nodes, Mountpoint can't detect the Region by itself, and [driver-level credentials with node IAM profiles](CONFIGURATION.md#driver-level-credentials-with-node-iam-profiles) don't work. To check whether Pods on your nodes can reach IMDS, run a test Pod:
 
   ```bash
   kubectl run imds-test --restart=Never --rm -it --image=amazonlinux:2 -- bash -c '
@@ -44,7 +44,7 @@ In v1, Mountpoint processes ran on the host, started with `systemd`. In v2 and v
   ```
 
   If it prints `NOT accessible`, before you upgrade:
-  - Set `region` and `maximum-throughput-gbps` in each PV's `mountOptions`.
+  - Set `region` in each PV's `mountOptions`. Mountpoint still sets its target throughput from the instance type, which it reads from the instance's DMI tables without IMDS.
   - If the driver uses the node's IAM role for credentials, move it to [EKS Pod Identity](CONFIGURATION.md#driver-level-credentials-with-eks-pod-identity) or [IRSA](CONFIGURATION.md#driver-level-credentials-with-irsa).
 - **Mountpoint runs as a non-root user.** The driver sets the permissions on the cache and the mount for you. Only a workload that relies on Mountpoint running as root (`0`) is affected.
 - **The driver respects `fsGroup`** in a Pod's `securityContext`. See [Delegating volume permission and ownership change to CSI driver](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#delegating-volume-permission-and-ownership-change-to-csi-driver).
@@ -124,7 +124,7 @@ Rolling back to v2 or v1 removes the mounter Pods, which ends the v3 mounts. Pod
 
 ### What changes for a PV that caches
 
-In v2, each mount ran in its own Mountpoint Pod, with a cache volume the PV described. In v3, every Mountpoint process on a node runs in one mounter Pod, `s3-csi-mounter`, so the node has [one cache volume](CACHING.md#local-data-cache), set in your Helm values or EKS add-on configuration.
+In v2, each mount ran in its own Mountpoint Pod, with [a cache volume the PV described](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2/docs/CACHING.md). In v3, every Mountpoint process on a node runs in one mounter Pod, `s3-csi-mounter`, so the node has [one cache volume](CACHING.md#local-data-cache), set in your Helm values or EKS add-on configuration.
 
 PVs now only need to opt in to use the cache volume. See the comparison below for cache `volumeAttributes`:
 
@@ -194,7 +194,7 @@ Once you no longer plan to downgrade to v2, we recommend switching each PV to `c
 
 ## Upgrading workloads that use v2's headroom scheduling gate
 
-If you used v2's "Reserving headroom for Mountpoint Pods" feature, your workloads add the `s3.csi.aws.com/reserve-headroom-for-mppod` [scheduling gate](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-scheduling-readiness/) to their Pods. v3 needs no headroom, but a Pod with the gate isn't scheduled until something removes it. With `experimental.reserveHeadroomForMountpointPods: true`, the v3 controller does.
+If you used v2's ["Reserving headroom for Mountpoint Pods"](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2/docs/HEADROOM_FOR_MPPOD.md) feature, your workloads add the `s3.csi.aws.com/reserve-headroom-for-mppod` [scheduling gate](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-scheduling-readiness/) to their Pods. v3 needs no headroom, but a Pod with the gate isn't scheduled until something removes it. With `experimental.reserveHeadroomForMountpointPods: true`, the v3 controller does.
 
 1. **Before you upgrade**, keep the gate in your workloads, and keep `experimental.reserveHeadroomForMountpointPods: true` in the Helm values or EKS add-on configuration you upgrade with.
 2. **Upgrade.** The v3 controller removes the gate from new Pods. A Pod created while the controller is being replaced waits until the v3 controller is up.

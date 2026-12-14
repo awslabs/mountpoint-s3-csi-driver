@@ -226,14 +226,7 @@ The PV requests a local cache (`cache: enabled` in its `volumeAttributes`), but 
 
 1. Add `mounter.cache`, or `additionalDaemonSets.<name>.mounter.cache` for the entry whose nodes need it, to the driver's values, and apply the change (`helm upgrade`, or update the EKS add-on's configuration values). See [CACHING.md](CACHING.md).
    <!-- TODO: the EKS add-on path is true once its schema accepts additionalDaemonSets. -->
-2. The mounter uses the `OnDelete` update strategy, so replace the mounter Pod on each node that needs the cache. Replacing it breaks every S3 mount on the node, so drain the node first:
-   ```bash
-   $ kubectl cordon <node-name>
-   $ kubectl drain <node-name> --ignore-daemonsets
-   $ kubectl delete pod -n kube-system -l app=s3-csi-mounter --field-selector spec.nodeName=<node-name>
-   $ kubectl uncordon <node-name>
-   ```
-   If `kubectl drain` reports "cannot delete Pods with local storage", add `--delete-emptydir-data`.
+2. The mounter uses the `OnDelete` update strategy, so replace the mounter Pod on each node that needs the cache. Replacing it breaks every S3 mount on the node, so drain the node first: see [Replacing a node's mounter](UPGRADING.md#replacing-a-nodes-mounter).
 
 ### My workload Pod gets "Transport endpoint is not connected" errors
 
