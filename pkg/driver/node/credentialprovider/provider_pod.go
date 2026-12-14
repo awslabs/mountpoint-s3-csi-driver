@@ -77,8 +77,10 @@ func (c *Provider) provideFromPod(ctx context.Context, provideCtx ProvideContext
 		// This is only needed for `SystemdMounter` to ensure cache folders are not shared accidentally,
 		// with `PodMounter`, cache folders are unique to the Mountpoint Pods.
 		env[envprovider.EnvMountpointCacheKey] = cacheKey
-		env[envprovider.EnvConfigFile] = filepath.Join(provideCtx.EnvPath, "disable-config")
-		env[envprovider.EnvSharedCredentialsFile] = filepath.Join(provideCtx.EnvPath, "disable-credentials")
+		// Mountpoint runs on the host: an empty file keeps it from reading the host's AWS config and
+		// credentials files. The file must exist, since Mountpoint logs a configured path that doesn't.
+		env[envprovider.EnvConfigFile] = os.DevNull
+		env[envprovider.EnvSharedCredentialsFile] = os.DevNull
 	}
 
 	// 3. Provide credentials with IRSA. If not configured, provide credentials with EKS Pod Identity instead.
