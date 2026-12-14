@@ -301,7 +301,7 @@ $ kubectl logs -n kube-system <s3-csi-node-pod-name> -c s3-plugin | grep "Mountp
 
 Each line names the volume and the Pod, usually as `<namespace>/<name> (<uid>)`. Delete and recreate those Pods; when they start again, they get a new mount.
 
-To find out why Mountpoint stopped, check the mounter Pod's logs. The mounter runs Mountpoint in foreground mode, so Mountpoint emits its logs to stdout ([Mountpoint logging](https://github.com/awslabs/mountpoint-s3/blob/main/doc/LOGGING.md)), and every mounter line about a volume starts with `[<pv-name>]`. When a volume's Mountpoint exits, the mounter logs `[<pv-name>] Mountpoint (UID <uid>) exited with code <code>` or `... was killed by signal <signal>`, or `... exited cleanly` for exit code 0. If there is no such line, the whole mounter container stopped, for example because it ran out of memory; check the mounter Pod's `Last State` and its reason (for example `OOMKilled`):
+To find out why Mountpoint stopped, check the mounter Pod's logs. The mounter runs Mountpoint in foreground mode, so Mountpoint emits its logs to stdout ([Mountpoint logging](https://github.com/awslabs/mountpoint-s3/blob/main/doc/LOGGING.md)), and every mounter line about a volume contains `[<pv-name>]`. When a volume's Mountpoint exits, the mounter logs `[<pv-name>] Mountpoint (UID <uid>) exited with code <code>` or `... was killed by signal <signal>`, or `... exited cleanly` for exit code 0. If there is no such line, the whole mounter container stopped, for example because it ran out of memory; check the mounter Pod's `Last State` and its reason (for example `OOMKilled`):
 
 ```bash
 $ kubectl logs -n kube-system <mounter-pod-name> -c mounter | grep -F '[<pv-name>]'
