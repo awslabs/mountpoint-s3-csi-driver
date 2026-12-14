@@ -31,13 +31,13 @@ Sharing is per node and per PersistentVolume:
 Pods on the same node share a Mountpoint process only if they use the same PersistentVolume and all of the following match:
 
 * **Mount options.** These come from the PersistentVolume, so they are the same for every Pod using it, except for two settings that come from the Pod:
-  * **Read-only access.** A Pod that mounts the volume read-only can't share a process with a Pod that mounts it read-write.
+  * **Read-only access.** A Pod that mounts the volume read-only, with `readOnly: true` under `persistentVolumeClaim` in its `volumes`, can't share a process with a Pod that mounts it read-write. `readOnly` in a container's `volumeMounts` doesn't affect sharing, because kubelet applies it to that container's mount only.
   * **`fsGroup`.** The `fsGroup` in each Pod's security context must be the same, or unset in all of them.
 * **Authentication source** (`authenticationSource` in the volume attributes, `driver` or `pod`). Since this is set on the PersistentVolume, it is always the same.
 * **For pod-level credentials** (`authenticationSource: pod`), each Pod must also have the same:
   * namespace,
   * service account,
-  * IAM role ARN: the service account's `eks.amazonaws.com/role-arn` annotation for IRSA, or none for EKS Pod Identity. The role is fixed when the volume is first mounted on the node, so after you change the annotation, new Pods mount with the new role only once every Pod using the volume on that node is gone.
+  * IAM role ARN: the service account's `eks.amazonaws.com/role-arn` annotation for IRSA, or none for EKS Pod Identity. The annotation's role is fixed when the volume is first mounted on the node, so after you add, change or remove the annotation, new Pods mount with it only once every Pod using the volume on that node is gone.
 
   This keeps one workload from reading S3 with another workload's credentials. With driver-level credentials, the namespace and service account don't matter, because the Mountpoint process uses the driver's credentials for every Pod.
 

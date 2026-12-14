@@ -2,7 +2,7 @@
 
 The Mountpoint for Amazon S3 CSI Driver conforms to the [v1.9.0 version of Container Storage Interface (CSI)](https://github.com/container-storage-interface/spec/blob/v1.9.0/spec.md). The CSI Driver uses [Mountpoint for Amazon S3](https://github.com/awslabs/mountpoint-s3) under the hood to present an Amazon S3 bucket as a storage volume accessible by containers in your Kubernetes cluster.
 
-In v3, every Mountpoint process on a node runs inside one long-lived Pod on that node, the mounter, instead of in a Mountpoint Pod per volume. The mounter runs before any workload, so its memory and CPU are already reserved on the node when the scheduler and autoscalers place workloads.
+Every Mountpoint process on a node runs inside one long-lived Pod on that node, the mounter. The mounter is a DaemonSet Pod, so the scheduler and autoscalers count its memory and CPU on every node when they place workloads. With the [node startup taint](./CONFIGURATION.md#configure-node-startup-taint), workloads also wait to be scheduled on a new node until the driver and its mounter run there.
 
 The CSI Driver consists of three components deployed to your cluster.
 
@@ -16,7 +16,7 @@ This component is deployed as a Pod to each node in the cluster using the `s3-cs
 
 Pods on the same node that use the same volume share its Mountpoint process if they're compatible with it: the same mount options, authentication source and `fsGroup`, and for Pod-level credentials the same namespace, service account and IAM role. A Pod that isn't compatible fails to mount until every Pod using the volume on that node is gone. See [MOUNTPOINT_PROCESS_SHARING.md](./MOUNTPOINT_PROCESS_SHARING.md).
 
-This component writes each volume's credentials into a directory on the mounter's `comm` volume that only that volume's Mountpoint process can read. For Pod-level credentials, the IAM role is fixed when the volume is first mounted on the node, and refreshes keep using it.
+This component writes each volume's credentials into a directory on the mounter's `comm` volume that only that volume's Mountpoint process can read. For Pod-level credentials, the credential source is fixed when the volume is first mounted on the node, and refreshes keep using it: the IRSA role in the service account's `eks.amazonaws.com/role-arn` annotation, or EKS Pod Identity if the service account has no annotation. With EKS Pod Identity, the role comes from the service account's Pod Identity association, which EKS looks up whenever Mountpoint gets credentials.
 
 When it starts, this component takes a lock so that only one `s3-csi-node` works on a node at a time. It then recovers the volumes already mounted on the node from the files it keeps for each of them, finds the mounter Pod on its node, and removes the node's `s3.csi.aws.com/agent-not-ready` [startup taint](./CONFIGURATION.md#configure-node-startup-taint). Every 2 minutes, it also cleans up volumes whose Mountpoint process or last Pod is gone.
 

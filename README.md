@@ -115,7 +115,7 @@ The following table provides the support status for various distros with regards
 * [Configuring Mountpoint memory](docs/MEMORY.md)
 * [Troubleshooting](docs/TROUBLESHOOTING.md)
 * [Kubernetes Static Provisioning Example](/examples/kubernetes/static_provisioning)
-* [Driver Uninstallation](docs/INSTALL.md#uninstalling-the-driver)
+* [Driver Uninstallation](docs/INSTALL.md#uninstalling-mountpoint-for-amazon-s3-csi-driver)
 * [Development and Contributing](CONTRIBUTING.md)
 
 ## Contributing

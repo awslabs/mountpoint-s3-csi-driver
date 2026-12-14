@@ -59,7 +59,7 @@ See [AWS Credentials](CONFIGURATION.md#aws-credentials) for instructions and dif
 
 ### Deploy Mountpoint for Amazon S3 CSI Driver
 
-You may deploy the Mountpoint for Amazon S3 CSI Driver via [Amazon EKS managed add-on](https://docs.aws.amazon.com/eks/latest/userguide/eks-add-ons.html#workloads-add-ons-available-eks) or [Helm](https://helm.sh/). [Kustomize](#kustomize-v2-only) installs v2 only.
+You may deploy the Mountpoint for Amazon S3 CSI Driver via [Amazon EKS managed add-on](https://docs.aws.amazon.com/eks/latest/userguide/eks-add-ons.html#workloads-add-ons-available-eks) or [Helm](https://helm.sh/). Kustomize manifests are only available for v2, see the [v2 installation guide](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2.9.2/docs/INSTALL.md#kustomize).
 
 > [!IMPORTANT]
 > When upgrading the CSI Driver, the [mounter Pods](ARCHITECTURE.md#the-mounter-component-aws-s3-csi-daemonset-mounter) keep running the previous version to avoid disrupting your active workloads, because replacing a node's mounter Pod ends every mount on it. A node's mounter moves to the new version when its Pod is replaced: cordon and drain the node, delete its mounter Pod, then uncordon it, or recycle the node.
@@ -111,17 +111,6 @@ helm upgrade --install aws-mountpoint-s3-csi-driver \
 
 If you keep it, you can use `controller.nodeSelector` to run it apart from the nodes running workloads, as it can delete Pods in the `mount-s3` namespace.
 
-#### Kustomize (v2 only)
-
-> [!WARNING]
-> Kustomize isn't available for v3: the Kustomize manifests stay on the latest v2 release. We recommend Helm or the EKS add-on, which install v3.
-
-To install the latest v2 release with Kustomize:
-
-```sh
-kubectl apply -k "github.com/awslabs/mountpoint-s3-csi-driver/deploy/kubernetes/overlays/stable/"
-```
-
 #### Once Mountpoint for Amazon S3 CSI Driver has been deployed, verify the pods are running:
 
 ```sh
@@ -145,7 +134,7 @@ Follow the [README for examples](https://github.com/awslabs/mountpoint-s3-csi-dr
 > [!WARNING]
 > Uninstalling removes the mounter Pods, which ends every S3 mount in the cluster. Stop the workloads that use S3 volumes first.
 
-Uninstall the self-managed Mountpoint for Amazon S3 CSI Driver with either Helm or Kustomize, depending on your installation method. If you are using the driver as an Amazon EKS add-on, see the [Amazon EKS documentation](https://docs.aws.amazon.com/eks/latest/userguide/managing-add-ons.html).
+Uninstall the self-managed Mountpoint for Amazon S3 CSI Driver with Helm. If you are using the driver as an Amazon EKS add-on, see the [Amazon EKS documentation](https://docs.aws.amazon.com/eks/latest/userguide/managing-add-ons.html).
 
 #### Helm
 
@@ -153,11 +142,3 @@ Uninstall the self-managed Mountpoint for Amazon S3 CSI Driver with either Helm 
 helm uninstall aws-mountpoint-s3-csi-driver --namespace kube-system
 ```
 
-#### Kustomize
-
-```bash
-kubectl delete -k "github.com/awslabs/mountpoint-s3-csi-driver/deploy/kubernetes/overlays/stable/"
-```
-
-> [!WARNING]
-> Executing this command will delete a service account `s3-csi-driver-sa` from your cluster, which may cause problems when installing the driver again on a Amazon EKS cluster (the re-created account won't include the `eks.amazonaws.com/role-arn` annotation). Please refer to [eksctl documentation](https://eksctl.io/usage/iamserviceaccounts/) for details of how to re-create the service account in this case.
