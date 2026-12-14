@@ -53,11 +53,11 @@ func launchAndEndWith(t *testing.T, memory memoryLimit, end func(*fakeProcessHan
 	entries, err := os.ReadDir(commDir)
 	assert.NoError(t, err)
 	for _, e := range entries {
-		if e.Name() != "pv-a.error" {
+		if e.Name() != mountoptions.ErrorFileName("pv-a") {
 			t.Errorf("unexpected file %q left in the comm dir", e.Name())
 		}
 	}
-	content, err := os.ReadFile(filepath.Join(commDir, "pv-a.error"))
+	content, err := os.ReadFile(filepath.Join(commDir, mountoptions.ErrorFileName("pv-a")))
 	if os.IsNotExist(err) {
 		return ""
 	}

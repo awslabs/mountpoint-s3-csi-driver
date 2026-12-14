@@ -65,10 +65,9 @@ import (
 )
 
 const (
-	mounterPodLabel  = "app=s3-csi-mounter"
-	CommVolumeName   = "comm"
-	MountSockName    = "mount.sock"
-	MountErrorSuffix = ".error"
+	mounterPodLabel = "app=s3-csi-mounter"
+	CommVolumeName  = "comm"
+	MountSockName   = "mount.sock"
 
 	// TODO: lower sendOptionsTimeout once secondary has concurrent accept to reduce blocks on Mount -> Send -> dialWithRetry
 	sendOptionsTimeout = 15 * time.Second
@@ -739,6 +738,10 @@ func (dm *DaemonsetMounter) fuseMount(ctx context.Context, bucketName string, mo
 //  2. Decrements refcount in MountMap
 //  3. If refcount reaches 0, unmounts the FUSE source and removes the entry
 //
+// A healthy legacy V1 (systemd) target is unmounted directly. With legacy systemd support on, any
+// V1 credential files of this pod and volume are removed once the target is unmounted, whichever
+// path it took.
+//
 // A reported dead target (see deadTargets) is forgotten only once its unmount succeeds: a failed
 // unmount leaves the dead mount, already reported.
 func (dm *DaemonsetMounter) Unmount(ctx context.Context, target string, credentialCtx credentialprovider.CleanupContext) error {
@@ -752,14 +755,7 @@ func (dm *DaemonsetMounter) Unmount(ctx context.Context, target string, credenti
 			return fmt.Errorf("failed to unmount V1 (systemd) target %q: %w", target, err)
 		}
 		dm.deadTargets.forget(target)
-		credentialCtx.SetAsSystemDMountpoint()
-		credentialCtx.WritePath = hostPluginDirWithDefault()
-		// Best-effort credential cleanup: the unmount above already succeeded, so we
-		// don't fail the RPC over leftover cred files. A retry would skip this branch
-		// (target no longer mounted) anyway.
-		if err := dm.credProvider.Cleanup(credentialCtx); err != nil {
-			klog.Errorf("DaemonsetMounter: failed to clean up V1 (systemd) credentials for %s: %v", target, err)
-		}
+		dm.cleanupSystemDCredentials(target, credentialCtx)
 		return nil
 	}
 
@@ -769,7 +765,29 @@ func (dm *DaemonsetMounter) Unmount(ctx context.Context, target string, credenti
 		return fmt.Errorf("failed to parse target path %q: %w", target, err)
 	}
 	volumeID := parsedTarget.VolumeID // This is the PV name
-	return dm.releaseTarget(target, volumeID, credentialCtx)
+	if err := dm.releaseTarget(target, volumeID, credentialCtx); err != nil {
+		return err
+	}
+
+	// This target may still have V1 (systemd) credential files even though it didn't take the V1 branch
+	// above: a dead V1 mount fails the check (statx returns ENOTCONN) and can't be told apart from a dead
+	// V3 one, and after a node reboot a V1 target is a plain directory or was remounted as V3. The files
+	// are named after this pod and volume, so removing them is a no-op for any other target.
+	if util.SupportLegacySystemdMounts() {
+		dm.cleanupSystemDCredentials(target, credentialCtx)
+	}
+	return nil
+}
+
+// cleanupSystemDCredentials removes the credential files a V1 (systemd) mount of this pod and
+// volume wrote in the host plugin dir. Call it only once the target is unmounted. Best effort: the
+// unmount already succeeded, so the RPC doesn't fail over leftover credential files.
+func (dm *DaemonsetMounter) cleanupSystemDCredentials(target string, credentialCtx credentialprovider.CleanupContext) {
+	credentialCtx.SetAsSystemDMountpoint()
+	credentialCtx.WritePath = hostPluginDirWithDefault()
+	if err := dm.credProvider.Cleanup(credentialCtx); err != nil {
+		klog.Errorf("DaemonsetMounter: failed to clean up V1 (systemd) credentials for %s: %v", target, err)
+	}
 }
 
 // releaseTarget handles the Unmount flow with MountMap refcounting.
@@ -964,7 +982,7 @@ func (dm *DaemonsetMounter) forgetMount(volumeID string, entry *MountEntry) {
 
 // GetErrorFileName returns the error file name for a given volume ID.
 func GetErrorFileName(volumeID string) string {
-	return volumeID + MountErrorSuffix
+	return mountoptions.ErrorFileName(volumeID)
 }
 
 // cleanupMount removes all resources associated with a mount entry.
@@ -1400,7 +1418,7 @@ func (dm *DaemonsetMounter) provideCredentials(ctx context.Context, commDir, vol
 		return nil, "", fmt.Errorf("failed to create credential directory: %w", err)
 	}
 	credentialCtx.WritePath = mountCredDir
-	credentialCtx.EnvPath = filepath.Join("/comm", volumeID)
+	credentialCtx.EnvPath = filepath.Join("/comm", mountoptions.VolumeKey(volumeID))
 	credentialCtx.MountKind = credentialprovider.MountKindDaemonset
 	credentialCtx.Uid = uid
 
@@ -1414,7 +1432,7 @@ func (dm *DaemonsetMounter) provideCredentials(ctx context.Context, commDir, vol
 
 // cleanupCredentials removes the per-mount credential directory.
 func (dm *DaemonsetMounter) cleanupCredentials(commDir, volumeID string, cleanupCtx credentialprovider.CleanupContext) error {
-	mountCredDir := filepath.Join(commDir, volumeID)
+	mountCredDir := filepath.Join(commDir, mountoptions.VolumeKey(volumeID))
 	cleanupCtx.WritePath = mountCredDir
 	cleanupCtx.MountKind = credentialprovider.MountKindDaemonset
 	if err := dm.credProvider.Cleanup(cleanupCtx); err != nil {

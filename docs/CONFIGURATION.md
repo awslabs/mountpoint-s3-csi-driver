@@ -521,6 +521,12 @@ See [Authenticate to another account with IRSA](https://docs.aws.amazon.com/eks/
 
 The driver is configured at install time through Helm values. The chart's [values.yaml](../charts/aws-mountpoint-s3-csi-driver/values.yaml) lists each value with its default.
 
+If you install the driver as an EKS add-on, set these values in the add-on's configuration values. The add-on accepts only some of them. To see which, run:
+
+```bash
+aws eks describe-addon-configuration --addon-name aws-mountpoint-s3-csi-driver --addon-version <version>
+```
+
 ### Driver node Pods (`node`)
 
 - `node.nodeSelector`: the labels a node needs to run the default pair, `s3-csi-node` and `s3-csi-mounter`. [Mixed fleet](#mixed-fleet) entries set their own.

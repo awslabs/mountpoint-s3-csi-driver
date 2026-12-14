@@ -25,7 +25,6 @@ import (
 )
 
 const errorFilePerm = fs.FileMode(0600)
-const errorFileExt = ".error"
 
 // cacheVolumePerm lets a Mountpoint reach its own cache directory but not create or list entries beside it.
 const cacheVolumePerm = fs.FileMode(0711)
@@ -221,7 +220,7 @@ func (pm *ProcessManager) Launch(mountId string, mountpointPath string, options 
 
 	// Delete any error files that earlier Mountpoint of this PV wrote after node deletes error files.
 	// TODO if we add process to ensure Mountpoint exited, this should not be needed.
-	os.Remove(filepath.Join(pm.commDir, mountId+errorFileExt))
+	os.Remove(filepath.Join(pm.commDir, mountoptions.ErrorFileName(mountId)))
 
 	// No leftover check here: every cache directory left behind (by an exited Mountpoint, a failed start, or the startup cleanup)
 	// keeps its UID marked cleanupPending, refused above, until the cache cleaner removes it.
@@ -474,7 +473,7 @@ func (pm *ProcessManager) chownWithDefault(path string, uid, gid int) error {
 // into place, so the driver never reads it part-written. No fsync: the driver needs the rename to be
 // atomic, not durable, and the exit path calls this holding pm.mu, where an fsync would stall launches.
 func (pm *ProcessManager) writeErrorFile(mountId string, msg string) {
-	errPath := filepath.Join(pm.commDir, mountId+errorFileExt)
+	errPath := filepath.Join(pm.commDir, mountoptions.ErrorFileName(mountId))
 	if err := writeFileAtomically(errPath, []byte(msg)); err != nil {
 		klog.Errorf("[%s] Failed to write error file: %v", mountId, err)
 	}

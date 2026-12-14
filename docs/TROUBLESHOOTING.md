@@ -175,62 +175,6 @@ With [`preventPodSchedulingIfMissing`](./CONFIGURATION.md#prevent-scheduling-on-
   The driver doesn't run on nodes that `node.affinity` or `node.nodeSelector` exclude, or on nodes with taints it doesn't tolerate.
 - If the Pod is waiting for Cluster Autoscaler to add a node, check that Cluster Autoscaler runs with `--enable-csi-node-aware-scheduling=true`, and that node groups that scale from zero have the `k8s.io/cluster-autoscaler/node-template/csi-driver` tag with `s3.csi.aws.com` in its value.
 
-## Mountpoint pods are failing with "Failed to receive mount options from /comm/mount.sock"
-
-Mountpoint pods are scheduled immediately when a workload's pod is scheduled.
-Mountpoint pods wait for the CSI Driver's node service to pass options over a socket.
-
-However, sometimes there may be issues creating the workload pod resulting in the node service never receiving a request from `kubelet` to create volumes.
-This results in the Mountpoint pod failing with a log similar to the one below.
-
-```
-I0919 20:23:04.064233       1 main.go:64] Trying to receive mount options from /comm/mount.sock
-F0919 20:25:04.161506       1 main.go:45] Failed to receive mount options from /comm/mount.sock: failed to accept connection from unix socket /comm/mount.sock: accept unix /comm/mount.sock: i/o timeout
-```
-
-One well-known cause of this issue is when <a href="#im-trying-to-use-multiple-s3-volumes-in-the-same-pod-but-my-pod-is-stuck-at-containercreating-status">volumes are specified without using a unique `volumeHandle` value</a>.
-There may be other issues related to the volume or pod spec that can lead to the workload pod being stuck in `ContainerCreating`, and the Mountpoint pod failing with this error.
-
-## My workload pods are getting "Transport endpoint is not connected" errors during node drain
-
-This error occurs when workload pods are terminated before the Mountpoint pod that provides their S3 volume mount. To prevent this, the CSI driver implements graceful eviction:
-
-- Mountpoint pods ignore SIGTERM signals and have a 10-minute termination grace period, which ensures the S3 mount stays available during typical workload pod shutdown.
-- If any workload pod takes longer than 10 minutes to terminate, it may encounter "Transport endpoint is not connected" errors when the Mountpoint pod is force-killed after its grace period expires.
-
-**Recommendation:** Keep workload pod termination grace periods sufficiently low to ensure graceful shutdown completes within the Mountpoint pod's 10-minute window and the grace period specified in the `drain` operation (e.g. via Karpenter NodePool [settings](https://karpenter.sh/docs/concepts/nodepools/#spectemplatespecterminationgraceperiod)).
-
-## My node drain fails with "cannot delete Pods that declare no controller"
-
-`kubectl drain` refuses to evict the Mountpoint pods, failing with:
-
-```
-cannot delete Pods that declare no controller (use --force to override): mount-s3/mp-xxxxx
-```
-
-The Mountpoint pods (`mp-*` in the `mount-s3` namespace) have no owning controller, so `kubectl drain` won't evict them without `--force`. Passing `--force` is safe — the Mountpoint pods keep serving the volume during their grace period so workloads shut down first (see ["Transport endpoint is not connected"](#my-workload-pods-are-getting-transport-endpoint-is-not-connected-errors-during-node-drain) above):
-
-```
-kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --force
-```
-
-[`--delete-emptydir-data`](https://kubernetes.io/docs/reference/generated/kubectl/kubectl-commands#drain) is required because the Mountpoint pods use an [in-memory `emptyDir`](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/e9031e3542fb421ec5a7242a2359a24043b6c6c1/pkg/podmounter/mppod/creator.go#L191-L199) (`/comm`) that `kubectl drain` won't evict otherwise, even with `--force`; `--ignore-daemonsets` is a standard drain flag for the node's DaemonSets, including the driver's `s3-csi-node`.
-
-Note that `--force` does **not** bypass PodDisruptionBudgets. If a workload's PDB does not allow the disruption (for example `maxUnavailable: 0`), the drain stalls with `Cannot evict pod as it would violate the pod's disruption budget.` — that is the PDB protecting your workload. Relax the PDB so the workload can reschedule, rather than deleting its pods to force the drain through.
-
-## Cluster Autoscaler blocked by Mountpoint pods (prior to v2.5.0)
-
-Prior to version v2.5.0, Cluster Autoscaler may stop scaling nodes down due to `mount-s3/mp-*` pods blocking node removal.
-
-**Behavior:** Nodes with MP pods cannot be scaled down, showing logs like:
-```
-I1216 20:28:55.343278       1 cluster.go:169] Node ip-10-112-14-230.ec2.internal cannot be removed: mount-s3/mp-4c5r7 is not replicated
-```
-
-**Recommendation:** Upgrade to Mountpoint S3 CSI driver v2.5.0 or later. The fix adds `cluster-autoscaler.kubernetes.io/daemonset-pod: "true"` annotation to MP pods, allowing the autoscaler to treat them as DaemonSet-managed pods instead of standalone pods that block scale-down.
-
-**Limitation:** Note that this may cause over-provisioning based on the templateNodeInfo mechanism. Overestimation of required pod slots is capped by the distinct S3 PV count (or the number of S3 pods on any running node), see: [podsExpectedOnFreshNode](https://github.com/kubernetes/autoscaler/blob/62b135abda1b345d3faca699d1965729ad3566c8/cluster-autoscaler/simulator/node_info_utils.go#L177) and [how-does-scale-up-work](https://github.com/kubernetes/autoscaler/blob/62b135abda1b345d3faca699d1965729ad3566c8/cluster-autoscaler/FAQ.md#how-does-scale-up-work).
-
 ## V3 (daemonset mounter mode)
 
 A pair is one CSI node and one mounter DaemonSet, which run on the same nodes: `s3-csi-node` and `s3-csi-mounter` from the top-level `node` and `mounter` values, and `s3-csi-node-<name>` and `s3-csi-mounter-<name>` for each `additionalDaemonSets` entry. See [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md).
@@ -282,14 +226,7 @@ The PV requests a local cache (`cache: enabled` in its `volumeAttributes`), but 
 
 1. Add `mounter.cache`, or `additionalDaemonSets.<name>.mounter.cache` for the entry whose nodes need it, to the driver's values, and apply the change (`helm upgrade`, or update the EKS add-on's configuration values). See [CACHING.md](CACHING.md).
    <!-- TODO: the EKS add-on path is true once its schema accepts additionalDaemonSets. -->
-2. The mounter uses the `OnDelete` update strategy, so replace the mounter Pod on each node that needs the cache. Replacing it breaks every S3 mount on the node, so drain the node first:
-   ```bash
-   $ kubectl cordon <node-name>
-   $ kubectl drain <node-name> --ignore-daemonsets
-   $ kubectl delete pod -n kube-system -l app=s3-csi-mounter --field-selector spec.nodeName=<node-name>
-   $ kubectl uncordon <node-name>
-   ```
-   If `kubectl drain` reports "cannot delete Pods with local storage", add `--delete-emptydir-data`.
+2. The mounter uses the `OnDelete` update strategy, so replace the mounter Pod on each node that needs the cache. Replacing it breaks every S3 mount on the node, so drain the node first: see [Replacing a node's mounter](UPGRADING.md#replacing-a-nodes-mounter).
 
 ### My workload Pod gets "Transport endpoint is not connected" errors
 
@@ -301,7 +238,7 @@ $ kubectl logs -n kube-system <s3-csi-node-pod-name> -c s3-plugin | grep "Mountp
 
 Each line names the volume and the Pod, usually as `<namespace>/<name> (<uid>)`. Delete and recreate those Pods; when they start again, they get a new mount.
 
-To find out why Mountpoint stopped, check the mounter Pod's logs. The mounter runs Mountpoint in foreground mode, so Mountpoint emits its logs to stdout ([Mountpoint logging](https://github.com/awslabs/mountpoint-s3/blob/main/doc/LOGGING.md)), and every mounter line about a volume starts with `[<pv-name>]`. When a volume's Mountpoint exits, the mounter logs `[<pv-name>] Mountpoint (UID <uid>) exited with code <code>` or `... was killed by signal <signal>`, or `... exited cleanly` for exit code 0. If there is no such line, the whole mounter container stopped, for example because it ran out of memory; check the mounter Pod's `Last State` and its reason (for example `OOMKilled`):
+To find out why Mountpoint stopped, check the mounter Pod's logs. The mounter runs Mountpoint in foreground mode, so Mountpoint emits its logs to stdout ([Mountpoint logging](https://github.com/awslabs/mountpoint-s3/blob/main/doc/LOGGING.md)), and every mounter line about a volume contains `[<pv-name>]`. When a volume's Mountpoint exits, the mounter logs `[<pv-name>] Mountpoint (UID <uid>) exited with code <code>` or `... was killed by signal <signal>`, or `... exited cleanly` for exit code 0. If there is no such line, the whole mounter container stopped, for example because it ran out of memory; check the mounter Pod's `Last State` and its reason (for example `OOMKilled`):
 
 ```bash
 $ kubectl logs -n kube-system <mounter-pod-name> -c mounter | grep -F '[<pv-name>]'
@@ -313,3 +250,50 @@ If the mounter container restarted, add `--previous` to read its logs from befor
 ### My `s3-csi-node` Pod logs "another CSI node on this node holds ... node.lock"
 
 More than one `s3-csi-node` Pod runs on the node, because more than one pair matches it or a second Helm release runs one. Only the first one works on the node; the others wait, serving nothing, until it exits. If more than one pair matches it, see [My node runs more than one `s3-csi-node` Pod](#my-node-runs-more-than-one-s3-csi-node-pod); if a second release runs one, uninstall it. Don't delete `node.lock` in `/var/lib/kubelet/plugins/s3.csi.aws.com/`, since that can let two of them work on the node for a few seconds.
+
+## v2 Mountpoint Pods on a cluster upgraded from v2
+
+These apply to the v2 Mountpoint Pods (`mp-*` in the `mount-s3` namespace) that keep running after an upgrade to v3, until the workloads using them are recreated. See [UPGRADING_TO_V3.md](UPGRADING_TO_V3.md#after-you-upgrade).
+
+### Mountpoint pods are failing with "Failed to receive mount options from /comm/mount.sock"
+
+Mountpoint pods are scheduled immediately when a workload's pod is scheduled.
+Mountpoint pods wait for the CSI Driver's node service to pass options over a socket.
+
+However, sometimes there may be issues creating the workload pod resulting in the node service never receiving a request from `kubelet` to create volumes.
+This results in the Mountpoint pod failing with a log similar to the one below.
+
+```
+I0919 20:23:04.064233       1 main.go:64] Trying to receive mount options from /comm/mount.sock
+F0919 20:25:04.161506       1 main.go:45] Failed to receive mount options from /comm/mount.sock: failed to accept connection from unix socket /comm/mount.sock: accept unix /comm/mount.sock: i/o timeout
+```
+
+One well-known cause of this issue is when <a href="#im-trying-to-use-multiple-s3-volumes-in-the-same-pod-but-my-pod-is-stuck-at-containercreating-status">volumes are specified without using a unique `volumeHandle` value</a>.
+There may be other issues related to the volume or pod spec that can lead to the workload pod being stuck in `ContainerCreating`, and the Mountpoint pod failing with this error.
+
+### My workload pods are getting "Transport endpoint is not connected" errors during node drain
+
+This error occurs when workload pods are terminated before the Mountpoint pod that provides their S3 volume mount. To prevent this, the CSI driver implements graceful eviction:
+
+- Mountpoint pods ignore SIGTERM signals and have a 10-minute termination grace period, which ensures the S3 mount stays available during typical workload pod shutdown.
+- If any workload pod takes longer than 10 minutes to terminate, it may encounter "Transport endpoint is not connected" errors when the Mountpoint pod is force-killed after its grace period expires.
+
+**Recommendation:** Keep workload pod termination grace periods sufficiently low to ensure graceful shutdown completes within the Mountpoint pod's 10-minute window and the grace period specified in the `drain` operation (e.g. via Karpenter NodePool [settings](https://karpenter.sh/docs/concepts/nodepools/#spectemplatespecterminationgraceperiod)).
+
+### My node drain fails with "cannot delete Pods that declare no controller"
+
+`kubectl drain` refuses to evict the Mountpoint pods, failing with:
+
+```
+cannot delete Pods that declare no controller (use --force to override): mount-s3/mp-xxxxx
+```
+
+The Mountpoint pods (`mp-*` in the `mount-s3` namespace) have no owning controller, so `kubectl drain` won't evict them without `--force`. Passing `--force` is safe — the Mountpoint pods keep serving the volume during their grace period so workloads shut down first (see ["Transport endpoint is not connected"](#my-workload-pods-are-getting-transport-endpoint-is-not-connected-errors-during-node-drain) above):
+
+```
+kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --force
+```
+
+[`--delete-emptydir-data`](https://kubernetes.io/docs/reference/generated/kubectl/kubectl-commands#drain) is required because the Mountpoint pods use an [in-memory `emptyDir`](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/e9031e3542fb421ec5a7242a2359a24043b6c6c1/pkg/podmounter/mppod/creator.go#L191-L199) (`/comm`) that `kubectl drain` won't evict otherwise, even with `--force`; `--ignore-daemonsets` is a standard drain flag for the node's DaemonSets, including the driver's `s3-csi-node`.
+
+Note that `--force` does **not** bypass PodDisruptionBudgets. If a workload's PDB does not allow the disruption (for example `maxUnavailable: 0`), the drain stalls with `Cannot evict pod as it would violate the pod's disruption budget.` — that is the PDB protecting your workload. Relax the PDB so the workload can reschedule, rather than deleting its pods to force the drain through.
