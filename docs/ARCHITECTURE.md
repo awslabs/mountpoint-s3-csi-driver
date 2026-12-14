@@ -2,7 +2,7 @@
 
 The Mountpoint for Amazon S3 CSI Driver conforms to the [v1.9.0 version of Container Storage Interface (CSI)](https://github.com/container-storage-interface/spec/blob/v1.9.0/spec.md). The CSI Driver uses [Mountpoint for Amazon S3](https://github.com/awslabs/mountpoint-s3) under the hood to present an Amazon S3 bucket as a storage volume accessible by containers in your Kubernetes cluster.
 
-Every Mountpoint process on a node runs inside one long-lived Pod on that node, the mounter. The mounter is a DaemonSet Pod, so the scheduler and autoscalers count its memory and CPU on every node when they place workloads. With the [node startup taint](./CONFIGURATION.md#configure-node-startup-taint), workloads also wait to be scheduled on a new node until the driver and its mounter run there.
+Every Mountpoint process on a node runs inside one long-lived Pod on that node, the mounter. The mounter is a DaemonSet Pod, so its memory and CPU requests are reserved on every node: the scheduler leaves room for them when it places workloads, and autoscalers such as Karpenter and Cluster Autoscaler include them when they work out whether new workloads fit on a new node. With the [node startup taint](./CONFIGURATION.md#configure-node-startup-taint), workloads also wait to be scheduled on a new node until the driver and its mounter run there.
 
 The CSI Driver consists of three components deployed to your cluster.
 
