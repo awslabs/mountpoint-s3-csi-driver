@@ -59,7 +59,7 @@ See [AWS Credentials](CONFIGURATION.md#aws-credentials) for instructions and dif
 
 ### Deploy Mountpoint for Amazon S3 CSI Driver
 
-You may deploy the Mountpoint for Amazon S3 CSI Driver via [Amazon EKS managed add-on](https://docs.aws.amazon.com/eks/latest/userguide/eks-add-ons.html#workloads-add-ons-available-eks) or [Helm](https://helm.sh/). Kustomize manifests are only available for v2, see the [v2 installation guide](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2.9.2/docs/INSTALL.md#kustomize).
+You may deploy the Mountpoint for Amazon S3 CSI Driver via [Amazon EKS managed add-on](https://docs.aws.amazon.com/eks/latest/userguide/eks-add-ons.html#workloads-add-ons-available-eks) or [Helm](https://helm.sh/). Kustomize manifests are only available for v2, see the [v2 installation guide](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2/docs/INSTALL.md#kustomize).
 
 > [!IMPORTANT]
 > When upgrading the CSI Driver, the [mounter Pods](ARCHITECTURE.md#the-mounter-component-aws-s3-csi-daemonset-mounter) keep running the previous version to avoid disrupting your active workloads, because replacing a node's mounter Pod ends every mount on it. A node's mounter moves to the new version when its Pod is replaced: cordon and drain the node, delete its mounter Pod, then uncordon it, or recycle the node.
