@@ -307,7 +307,7 @@ func (t *s3CSICacheTestSuite) DefineTests(driver storageframework.TestDriver, pa
 
 				// Now remove the file from S3 and wipe out Express cache
 				deleteObjectFromS3(ctx, bucketName, "first")
-				s3client.New().WipeoutBucket(ctx, expressCacheBucketName)
+				framework.ExpectNoError(s3client.New().WipeoutBucket(ctx, expressCacheBucketName))
 
 				// Reading should still work
 				for range 3 {
