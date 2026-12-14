@@ -1,0 +1,18 @@
+version: "2"
+linters:
+  disable:
+    # TODO: enable govet and staticcheck.
+    - govet
+    - staticcheck
+  settings:
+    errcheck:
+      exclude-functions:
+        - (io.ReadCloser).Close
+  exclusions:
+    rules:
+      - linters:
+          - errcheck
+        path-except: ^tests/e2e-kubernetes/
+formatters:
+  enable:
+    - gofmt

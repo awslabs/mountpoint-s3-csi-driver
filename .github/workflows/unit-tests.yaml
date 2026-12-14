@@ -34,6 +34,18 @@ jobs:
     - name: Check style
       run: make check_style
 
+    # Keep the version in sync with GOLANGCI_LINT_VERSION in the Makefile.
+    - name: Lint
+      uses: golangci/golangci-lint-action@v9
+      with:
+        version: v2.15.0
+
+    - name: Lint e2e tests
+      uses: golangci/golangci-lint-action@v9
+      with:
+        version: v2.15.0
+        working-directory: tests/e2e-kubernetes
+
     - name: Check module tidy
       run: make check_mod_tidy
 
