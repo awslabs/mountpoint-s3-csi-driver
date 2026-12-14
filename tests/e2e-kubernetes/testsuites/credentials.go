@@ -1000,7 +1000,7 @@ func (t *s3CSICredentialsTestSuite) DefineTests(driver storageframework.TestDriv
 					expectFullAccess(ctx, pod)
 
 					// Delete association
-					deletePodIdentityAssociation(ctx, sa, association.AssociationId)
+					framework.ExpectNoError(deletePodIdentityAssociation(ctx, sa, association.AssociationId))
 
 					// Associate SA with read-only access role
 					sa, _ = assignPolicyToServiceAccountEKS(ctx, sa, iamPolicyS3ReadOnlyAccess)

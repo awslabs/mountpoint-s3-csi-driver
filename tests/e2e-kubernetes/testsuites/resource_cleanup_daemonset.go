@@ -376,7 +376,8 @@ func triggerContainerExit(ctx context.Context, f *framework.Framework, pod *v1.P
 	before, err := lastTerminatedID(ctx)
 	framework.ExpectNoError(err)
 	// The container exits right after, so the exec may report an error; the recorded exit is the check.
-	_, _, _ = e2epod.ExecCommandInContainerWithFullOutput(f, pod.Name, pod.Spec.Containers[0].Name, "/bin/sh", "-c", "touch "+marker)
+	stdout, stderr, err := e2epod.ExecCommandInContainerWithFullOutput(f, pod.Name, pod.Spec.Containers[0].Name, "/bin/sh", "-c", "touch "+marker)
+	framework.Logf("exec touch %s: stdout=%q, stderr=%q, err=%v", marker, stdout, stderr, err)
 
 	gomega.Eventually(ctx, func(ctx context.Context) error {
 		id, err := lastTerminatedID(ctx)
