@@ -15,7 +15,7 @@ import (
 //
 // It is the MounterMaxVolumesLabel of this node's running mounter. A node pod with no mounter still serves the
 // volumes already on its node, which need unmounting (and those V1 and V2 mounted, credential refresh), so it
-// registers right away and advertises its pair's mounter.maxVolumesPerNode, the limit its mounter will have. The
+// registers right away and advertises its pair's mountpointRunner.maxVolumesPerNode, the limit its mounter will have. The
 // startup taint, not
 // registration, keeps workloads off a new node until its mounter runs.
 const (
@@ -119,7 +119,7 @@ func (dm *DaemonsetMounter) currentVolumeLimit(ctx context.Context) (int64, stri
 		case errors.Is(err, ErrMultipleMounterPods):
 			// New mounts fail until only one mounter runs. Until then, advertise this pair's limit.
 		case err != nil:
-			return 0, "", false, fmt.Errorf("can't tell whether a mounter runs on node %s, so it can't "+
+			return 0, "", false, fmt.Errorf("can't tell whether a Mountpoint Runner Pod runs on node %s, so it can't "+
 				"tell its volume limit: %w", dm.nodeID, err)
 		case len(running) == 1:
 			maxVolumes, found = mounterPodMaxVolumes(running[0]), true
@@ -128,20 +128,20 @@ func (dm *DaemonsetMounter) currentVolumeLimit(ctx context.Context) (int64, stri
 		}
 	}
 
-	const fallback = "the mounter.maxVolumesPerNode its Helm values set"
+	const fallback = "the mountpointRunner.maxVolumesPerNode its Helm values set"
 	switch {
 	case !found:
-		return dm.fallbackVolumeLimit, "no mounter this node can use runs yet, so new S3 mounts on it fail " +
+		return dm.fallbackVolumeLimit, "no Mountpoint Runner Pod this node can use runs yet, so new S3 mounts on it fail " +
 			"until one does. Until then it advertises " + fallback, false, nil
 	case maxVolumes < 0:
-		return dm.fallbackVolumeLimit, "its mounter has no valid " + MounterMaxVolumesLabel +
+		return dm.fallbackVolumeLimit, "its Mountpoint Runner Pod has no valid " + MounterMaxVolumesLabel +
 			" label, so it advertises " + fallback, true, nil
 	case maxVolumes == 0:
-		return 0, "its mounter's " + MounterMaxVolumesLabel + " label is 0. The scheduler will not " +
+		return 0, "its Mountpoint Runner Pod's " + MounterMaxVolumesLabel + " label is 0. The scheduler will not " +
 			"limit the number of S3 volumes on this node, which may lead to resource exhaustion (memory OOM, or disk " +
-			"exhaustion when cache is enabled) on the mounter", true, nil
+			"exhaustion when cache is enabled) on the Mountpoint Runner Pod", true, nil
 	default:
-		return maxVolumes, "its mounter's " + MounterMaxVolumesLabel + " label", false, nil
+		return maxVolumes, "its Mountpoint Runner Pod's " + MounterMaxVolumesLabel + " label", false, nil
 	}
 }
 
@@ -168,7 +168,7 @@ func (dm *DaemonsetMounter) warnIfVolumeLimitStale() {
 		return
 	}
 	s.staleWarned, s.staleWarnedFor = true, limit
-	klog.Warningf("DaemonsetMounter: the volume limit kubelet has for node %s is %s, but its mounter's is %s, "+
+	klog.Warningf("DaemonsetMounter: the volume limit kubelet has for node %s is %s, but its Mountpoint Runner Pod's is %s, "+
 		"and kubelet hasn't re-read it for %v. Kubelet re-reads it only where the MutableCSINodeAllocatableCount feature is on "+
 		"(EKS 1.34 and later, Kubernetes 1.35 and later); elsewhere, restart this node's s3-csi-node pod so it registers again: "+
 		"`kubectl delete pod -n %s -l app=s3-csi-node --field-selector spec.nodeName=%s`",

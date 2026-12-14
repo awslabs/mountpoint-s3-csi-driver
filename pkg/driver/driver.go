@@ -73,7 +73,7 @@ const (
 	mounterWaitBeforeServing = 5 * time.Second
 
 	// fallbackMaxVolumesPerNodeEnv is the volume limit to advertise while no mounter runs on this node, which the
-	// chart sets to this pair's mounter.maxVolumesPerNode. Unset means none.
+	// chart sets to this pair's mountpointRunner.maxVolumesPerNode. Unset means none.
 	fallbackMaxVolumesPerNodeEnv = "FALLBACK_MAX_VOLUMES_PER_NODE"
 )
 
@@ -162,7 +162,7 @@ func NewDriver(endpoint string, mpVersion string, nodeID string) (*Driver, error
 		klog.Fatalf("%v; exiting so only one CSI node works on this node", err)
 	})
 
-	klog.Info("Note: the mounter DaemonSets use OnDelete update strategy - helm upgrade will not restart/upgrade mounter pods automatically")
+	klog.Info("Note: the Mountpoint Runner DaemonSets use OnDelete update strategy - helm upgrade will not restart/upgrade Mountpoint Runner Pods automatically")
 
 	var fallbackVolumeLimit int64
 	if v := os.Getenv(fallbackMaxVolumesPerNodeEnv); v != "" {
@@ -208,9 +208,9 @@ func NewDriver(endpoint string, mpVersion string, nodeID string) (*Driver, error
 	// Without a mounter this node pod still serves the volumes already on its node, so it keeps looking in the background.
 	ctx, cancel := context.WithTimeout(context.Background(), mounterWaitBeforeServing)
 	if err := dm.DiscoverMounter(ctx); err != nil {
-		klog.Warningf("No mounter this node can use yet (%v). Serving the volumes already on this node "+
+		klog.Warningf("No Mountpoint Runner Pod this node can use yet (%v). Serving the volumes already on this node "+
 			"and failing new S3 mounts until there is one. V3 requires the %s startup taint on nodes, which keeps workloads off "+
-			"a new node until its mounter runs", err, node.AgentNotReadyNodeTaintKey)
+			"a new node until its Mountpoint Runner Pod runs", err, node.AgentNotReadyNodeTaintKey)
 	}
 	cancel()
 	go dm.StartCommDirWatch(stopCh)

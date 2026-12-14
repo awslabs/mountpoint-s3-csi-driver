@@ -61,7 +61,7 @@ const (
 type cacheVolume struct {
 	// name completes "with <name>" in the container description.
 	name string
-	// helm is the mounter.cache block that creates this volume.
+	// helm is the mountpointRunner.cache block that creates this volume.
 	helm map[string]any
 	// runsExpressSpec adds the local plus Express spec; no code of ours differs by cache type there, so one row runs it.
 	runsExpressSpec bool
@@ -360,7 +360,7 @@ func (t *s3CSIDaemonsetCacheTestSuite) DefineTests(driver storageframework.TestD
 				DeferCleanup(func(ctx context.Context) error { return e2epod.DeletePodWithWait(ctx, f.ClientSet, pod) })
 
 				By("Waiting for a FailedMount event that names the Helm value to add")
-				assertPodFailsToMount(ctx, f, pod, "mounter.cache")
+				assertPodFailsToMount(ctx, f, pod, "mountpointRunner.cache")
 			})
 
 			It("grants the mounter only SETUID, SETGID and KILL", func(ctx context.Context) {
@@ -390,7 +390,7 @@ func clusterProvides(ctx context.Context, f *framework.Framework, req clusterPre
 // defaultMaxVolumesPerNode, and both driver DaemonSets on nodeSelector's nodes only (nil: every node).
 func withMounterCache(r *driverRelease, cache map[string]any, nodeSelector map[string]string) map[string]any {
 	mounter := map[string]any{}
-	if installed, _ := r.installed["mounter"].(map[string]any); installed != nil {
+	if installed, _ := r.installed["mountpointRunner"].(map[string]any); installed != nil {
 		maps.Copy(mounter, installed)
 	}
 	// The chart reads the key's presence, not its value, as asking for a cache.
@@ -412,7 +412,7 @@ func withMounterCache(r *driverRelease, cache map[string]any, nodeSelector map[s
 	node["nodeSelector"] = selector
 
 	values := maps.Clone(r.installed)
-	values["mounter"] = mounter
+	values["mountpointRunner"] = mounter
 	values["node"] = node
 	return values
 }

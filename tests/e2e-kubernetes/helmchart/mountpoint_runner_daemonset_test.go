@@ -33,7 +33,7 @@ func TestMounterDaemonSetRejectsInvalidMemory(t *testing.T) {
 		{
 			name:                "memory request at the 64 MiB reserve",
 			mounter:             `{maxVolumesPerNode: 4, memoryLimitStrategy: equalSplit, resources: {requests: {memory: 64Mi}}}`,
-			expectedErrContains: "is at or below the 64 MiB the mounter reserves for its own process",
+			expectedErrContains: "is at or below the 64 MiB the Mountpoint Runner reserves for its own process",
 		},
 		{
 			name:                "memory share under 512 MiB",
@@ -42,7 +42,7 @@ func TestMounterDaemonSetRejectsInvalidMemory(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
-			_, err := renderMounterDaemonSet(t, "mounter: "+testCase.mounter)
+			_, err := renderMounterDaemonSet(t, "mountpointRunner: "+testCase.mounter)
 			if err == nil {
 				t.Fatal("expected the chart to fail to render")
 			}
@@ -126,7 +126,7 @@ func TestMounterDaemonSetRejectsInvalidCache(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
-			_, err := renderMounterDaemonSet(t, "mounter: "+testCase.mounter)
+			_, err := renderMounterDaemonSet(t, "mountpointRunner: "+testCase.mounter)
 			if err == nil {
 				t.Fatal("expected the chart to fail to render")
 			}
@@ -137,7 +137,7 @@ func TestMounterDaemonSetRejectsInvalidCache(t *testing.T) {
 
 func TestMounterDaemonSetGrantsCacheCapabilitiesOnlyWithACache(t *testing.T) {
 	t.Run("grants CHOWN, DAC_OVERRIDE and FOWNER with a cache", func(t *testing.T) {
-		manifest, err := renderMounterDaemonSet(t, `mounter: {maxVolumesPerNode: 4, memoryLimitStrategy: none, cache: {emptyDir: {sizeLimit: 2Gi}, limitStrategy: equalSplit}}`)
+		manifest, err := renderMounterDaemonSet(t, `mountpointRunner: {maxVolumesPerNode: 4, memoryLimitStrategy: none, cache: {emptyDir: {sizeLimit: 2Gi}, limitStrategy: equalSplit}}`)
 		assert.NoError(t, err)
 		assert.Contains(t, manifest, "- CHOWN")
 		assert.Contains(t, manifest, "- DAC_OVERRIDE")
@@ -145,7 +145,7 @@ func TestMounterDaemonSetGrantsCacheCapabilitiesOnlyWithACache(t *testing.T) {
 	})
 
 	t.Run("grants none of CHOWN, DAC_OVERRIDE and FOWNER without a cache", func(t *testing.T) {
-		manifest, err := renderMounterDaemonSet(t, `mounter: {maxVolumesPerNode: 4, memoryLimitStrategy: none}`)
+		manifest, err := renderMounterDaemonSet(t, `mountpointRunner: {maxVolumesPerNode: 4, memoryLimitStrategy: none}`)
 		assert.NoError(t, err)
 		assert.Equals(t, false, strings.Contains(manifest, "- CHOWN"))
 		assert.Equals(t, false, strings.Contains(manifest, "- DAC_OVERRIDE"))
@@ -157,7 +157,7 @@ func TestMounterDaemonSetGrantsCacheCapabilitiesOnlyWithACache(t *testing.T) {
 func renderMounterDaemonSet(t *testing.T, values string) (string, error) {
 	t.Helper()
 	manifests, err := renderChart(t, values)
-	return manifests[templatePath("mounter-daemonset.yaml")], err
+	return manifests[templatePath("mountpoint-runner-daemonset.yaml")], err
 }
 
 // The capabilities the mounter adds back are checked by TestMounterDaemonSetGrantsCacheCapabilitiesOnlyWithACache.
@@ -203,7 +203,7 @@ func TestMounterIsUnprivilegedAndCannotEscalate(t *testing.T) {
 // The comm volume holds every mount's credentials, which must never be written to the node's disk.
 func TestMounterCommVolumeIsAMemoryBackedTmpfs(t *testing.T) {
 	daemonSets, err := renderDaemonSets(t, narrowDefault+`additionalDaemonSets:
-  big: {node: {nodeSelector: {pool: big}}, mounter: {maxVolumesPerNode: 32, memoryLimitStrategy: none}}`)
+  big: {node: {nodeSelector: {pool: big}}, mountpointRunner: {maxVolumesPerNode: 32, memoryLimitStrategy: none}}`)
 	assert.NoError(t, err)
 	mounters := 0
 	for name, ds := range daemonSets {

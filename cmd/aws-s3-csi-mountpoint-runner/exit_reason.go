@@ -47,7 +47,7 @@ func signalName(sig syscall.Signal) string {
 // each memoryLimitStrategy; docs/MEMORY.md has the full guidance.
 var oomHints = map[memoryLimitStrategy]string{
 	memoryLimitEqualSplit: "If nobody killed it, it likely ran out of memory. memoryLimitStrategy=equalSplit sets " +
-		"--memory-target to (mounter.resources.requests.memory - 64Mi - in-memory cache) / mounter.maxVolumesPerNode " +
+		"--memory-target to (mountpointRunner.resources.requests.memory - 64Mi - in-memory cache) / mountpointRunner.maxVolumesPerNode " +
 		"(or the same keys of its additionalDaemonSets entry); to lower it, raise maxVolumesPerNode or lower the " +
 		"request, see docs/MEMORY.md",
 	memoryLimitNone: "If nobody killed it, it likely ran out of memory. With memoryLimitStrategy=none, set or lower " +

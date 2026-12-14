@@ -1161,7 +1161,7 @@ func execInPodWithNamespace(ctx context.Context, f *framework.Framework, namespa
 
 // killCSINodePodOnNode kills only the CSI node pod (s3-csi-node) on the specified node.
 // This simulates a CSI node pod restart which loses the in-memory mount map.
-// The mounter pod (s3-csi-mounter) is NOT killed — FUSE mounts stay alive.
+// The mounter pod (s3-csi-mountpoint-runner) is NOT killed — FUSE mounts stay alive.
 func killCSINodePodOnNode(ctx context.Context, f *framework.Framework, nodeName string) {
 	pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "app=s3-csi-node",
@@ -1241,11 +1241,11 @@ func checkMetaFileExists(ctx context.Context, f *framework.Framework, nodeName, 
 	return result
 }
 
-// killMounterPodOnNode kills the s3-csi-mounter pod on the specified node.
+// killMounterPodOnNode kills the s3-csi-mountpoint-runner pod on the specified node.
 // This kills all mount-s3 processes, making existing FUSE mounts dead.
 func killMounterPodOnNode(ctx context.Context, f *framework.Framework, nodeName string) {
 	pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
-		LabelSelector: "app=s3-csi-mounter",
+		LabelSelector: "app=s3-csi-mountpoint-runner",
 		FieldSelector: "spec.nodeName=" + nodeName,
 	})
 	framework.ExpectNoError(err)
@@ -1262,7 +1262,7 @@ func killMounterPodOnNode(ctx context.Context, f *framework.Framework, nodeName 
 func waitForMounterPodReady(ctx context.Context, f *framework.Framework, nodeName string) {
 	gomega.Eventually(ctx, func(ctx context.Context) (bool, error) {
 		pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
-			LabelSelector: "app=s3-csi-mounter",
+			LabelSelector: "app=s3-csi-mountpoint-runner",
 			FieldSelector: "spec.nodeName=" + nodeName,
 		})
 		if err != nil {
@@ -1464,7 +1464,7 @@ func waitForCSINodePodStable(ctx context.Context, f *framework.Framework, nodeNa
 // Returns the count or -1 on error. Callers should use Eventually for retry logic.
 func countMountpointProcessesForVolume(ctx context.Context, f *framework.Framework, nodeName, bucketName string) int {
 	pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
-		LabelSelector: "app=s3-csi-mounter",
+		LabelSelector: "app=s3-csi-mountpoint-runner",
 		FieldSelector: "spec.nodeName=" + nodeName,
 	})
 	if err != nil || len(pods.Items) == 0 {
@@ -1475,7 +1475,7 @@ func countMountpointProcessesForVolume(ctx context.Context, f *framework.Framewo
 	mounterPod := &pods.Items[0]
 	// Count mount-s3 processes for this specific bucket using case pattern match (no grep, avoids self-match)
 	cmd := fmt.Sprintf("count=0; for p in /proc/[0-9]*/cmdline; do line=$(cat $p 2>/dev/null | tr '\\0' ' '); case \"$line\" in '/mountpoint-s3/bin/mount-s3 %s '*) count=$((count+1));; esac; done; echo $count", bucketName)
-	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mounterPod.Name, "mounter", []string{"/bin/sh", "-c", cmd})
+	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mounterPod.Name, mounterContainerName, []string{"/bin/sh", "-c", cmd})
 	if err != nil {
 		framework.Logf("exec into mounter pod failed (retrying): %v", err)
 		return -1
@@ -1494,7 +1494,7 @@ func countMountpointProcessesForVolume(ctx context.Context, f *framework.Framewo
 // This is a debugging helper — non-fatal on failure.
 func dumpMountpointProcesses(ctx context.Context, f *framework.Framework, nodeName, label string) {
 	pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
-		LabelSelector: "app=s3-csi-mounter",
+		LabelSelector: "app=s3-csi-mountpoint-runner",
 		FieldSelector: "spec.nodeName=" + nodeName,
 	})
 	if err != nil || len(pods.Items) == 0 {
@@ -1504,7 +1504,7 @@ func dumpMountpointProcesses(ctx context.Context, f *framework.Framework, nodeNa
 
 	mounterPod := &pods.Items[0]
 	cmd := "for p in /proc/[0-9]*/cmdline; do printf '%s: ' $p; cat $p | tr '\\0' ' '; echo; done 2>/dev/null || true"
-	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mounterPod.Name, "mounter", []string{"/bin/sh", "-c", cmd})
+	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mounterPod.Name, mounterContainerName, []string{"/bin/sh", "-c", cmd})
 	if err != nil {
 		framework.Logf("[%s] Failed to list mount-s3 processes (non-fatal): %v", label, err)
 		return
@@ -1519,7 +1519,7 @@ func dumpMountpointProcesses(ctx context.Context, f *framework.Framework, nodeNa
 // listCommDirContents dumps the contents of /comm/ inside the mounter pod for debugging.
 func listCommDirContents(ctx context.Context, f *framework.Framework, nodeName, volumeID string) {
 	pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
-		LabelSelector: "app=s3-csi-mounter",
+		LabelSelector: "app=s3-csi-mountpoint-runner",
 		FieldSelector: "spec.nodeName=" + nodeName,
 	})
 	if err != nil || len(pods.Items) == 0 {
@@ -1527,7 +1527,7 @@ func listCommDirContents(ctx context.Context, f *framework.Framework, nodeName, 
 		return
 	}
 	cmd := fmt.Sprintf("echo '--- /comm/ top-level ---'; ls -la /comm/ 2>&1; echo '--- /comm/%s/ ---'; ls -la /comm/%s/ 2>&1 || true", volumeID, mountoptions.VolumeKey(volumeID))
-	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, pods.Items[0].Name, "mounter", []string{"/bin/sh", "-c", cmd})
+	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, pods.Items[0].Name, mounterContainerName, []string{"/bin/sh", "-c", cmd})
 	if err != nil {
 		framework.Logf("DEBUG: listing /comm/ failed: %v", err)
 		return
@@ -1539,7 +1539,7 @@ func listCommDirContents(ctx context.Context, f *framework.Framework, nodeName, 
 // Returns an error if the exec fails or the mounter pod is not found.
 func queryCredentialDirStatus(ctx context.Context, f *framework.Framework, nodeName, volumeID string) (string, error) {
 	pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
-		LabelSelector: "app=s3-csi-mounter",
+		LabelSelector: "app=s3-csi-mountpoint-runner",
 		FieldSelector: "spec.nodeName=" + nodeName,
 	})
 	if err != nil || len(pods.Items) == 0 {
@@ -1550,7 +1550,7 @@ func queryCredentialDirStatus(ctx context.Context, f *framework.Framework, nodeN
 	credDir := fmt.Sprintf("/comm/%s", mountoptions.VolumeKey(volumeID))
 	cmd := fmt.Sprintf("test -d %s && echo EXISTS || echo MISSING", credDir)
 
-	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mounterPod.Name, "mounter", []string{"/bin/sh", "-c", cmd})
+	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mounterPod.Name, mounterContainerName, []string{"/bin/sh", "-c", cmd})
 	if err != nil {
 		return "", fmt.Errorf("exec failed: %w", err)
 	}

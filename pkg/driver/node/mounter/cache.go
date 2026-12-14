@@ -86,8 +86,8 @@ func validateCacheRequest(args mountpoint.Args, volumeCtx map[string]string, vol
 
 	if mounter.cacheVolume == nil {
 		return false, status.Errorf(codes.InvalidArgument,
-			"Volume %s requests a local cache, but %s has no cache volume. Add mounter.cache (or"+
-				" additionalDaemonSets.<name>.mounter.cache) to the driver's values, then replace this node's mounter pod: see"+
+			"Volume %s requests a local cache, but %s has no cache volume. Add mountpointRunner.cache (or"+
+				" additionalDaemonSets.<name>.mountpointRunner.cache) to the driver's values, then replace this node's Mountpoint Runner Pod: see"+
 				" https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/TROUBLESHOOTING.md#my-pod-fails-to-mount-with-has-no-cache-volume",
 			volumeID, mounter.daemonSetName)
 	}

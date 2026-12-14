@@ -17,7 +17,7 @@ import (
 
 const (
 	nodePluginContainer = "s3-plugin"
-	mounterDaemonSet    = "s3-csi-mounter"
+	mounterDaemonSet    = "s3-csi-mountpoint-runner"
 )
 
 // renderedWorkload is a workload the chart renders, with the pod template it runs.
@@ -102,9 +102,9 @@ func findWorkload(t *testing.T, workloads []renderedWorkload, kind, name string)
 // Values rendering the mounter without and with a cache volume.
 var cacheValues = map[string]string{
 	"without a cache": `
-mounter: {maxVolumesPerNode: 4, memoryLimitStrategy: none}`,
+mountpointRunner: {maxVolumesPerNode: 4, memoryLimitStrategy: none}`,
 	"with a cache": `
-mounter: {maxVolumesPerNode: 4, memoryLimitStrategy: none, cache: {emptyDir: {sizeLimit: 2Gi}, limitStrategy: equalSplit}}`,
+mountpointRunner: {maxVolumesPerNode: 4, memoryLimitStrategy: none, cache: {emptyDir: {sizeLimit: 2Gi}, limitStrategy: equalSplit}}`,
 }
 
 func TestOnlyTheNodePluginIsPrivileged(t *testing.T) {
