@@ -1,8 +1,7 @@
 version: "2"
 linters:
   disable:
-    # TODO: enable govet and staticcheck.
-    - govet
+    # TODO: enable staticcheck.
     - staticcheck
   settings:
     errcheck:
