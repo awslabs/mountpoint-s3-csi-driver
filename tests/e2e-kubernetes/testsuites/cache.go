@@ -139,9 +139,9 @@ func (t *s3CSICacheTestSuite) DefineTests(driver storageframework.TestDriver, pa
 	type localCacheKind string
 	const (
 		localCacheUnspecified  localCacheKind = ""
-		localCacheMountOptions                = "localCacheMountOptions"
-		localCacheEmptyDir                    = "localCacheEmptyDir"
-		localCacheEBSEphemeral                = "localCacheEBSEphemeral"
+		localCacheMountOptions localCacheKind = "localCacheMountOptions"
+		localCacheEmptyDir     localCacheKind = "localCacheEmptyDir"
+		localCacheEBSEphemeral localCacheKind = "localCacheEBSEphemeral"
 	)
 
 	type cacheTestConfig struct {

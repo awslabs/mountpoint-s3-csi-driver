@@ -96,7 +96,7 @@ var _ = Describe("Mountpoint Controller", func() {
 				waitForObjectToDisappear(mountpointPod.Pod)
 				Expect(k8sClient.Delete(ctx, s3pa)).To(Succeed())
 				waitForObjectToDisappear(s3pa)
-				pod.Pod.Status.Phase = corev1.PodRunning
+				pod.Status.Phase = corev1.PodRunning
 				Expect(k8sClient.Status().Update(ctx, pod.Pod)).To(Succeed())
 				waitForObject(pod.Pod, func(g Gomega, pod *corev1.Pod) {
 					g.Expect(pod.Status.Phase).To(Equal(corev1.PodRunning))
@@ -1843,14 +1843,14 @@ type volumeModifier func(*testVolume)
 // withCSIDriver returns a `volumeModifier` that updates volume to use given CSI Driver.
 func withCSIDriver(name string) volumeModifier {
 	return func(v *testVolume) {
-		v.pv.Spec.PersistentVolumeSource.CSI.Driver = name
+		v.pv.Spec.CSI.Driver = name
 	}
 }
 
 // withVolumeAttributes returns a `volumeModifier` that updates volume to have given volume attributes.
 func withVolumeAttributes(volAttributes map[string]string) volumeModifier {
 	return func(v *testVolume) {
-		v.pv.Spec.PersistentVolumeSource.CSI.VolumeAttributes = volAttributes
+		v.pv.Spec.CSI.VolumeAttributes = volAttributes
 	}
 }
 
@@ -1864,7 +1864,7 @@ func withMountOptions(mountOptions []string) volumeModifier {
 // withVolumeHandle returns a `volumeModifier` that updates volume to use given volumeHandle.
 func withVolumeHandle(volumeHandle string) volumeModifier {
 	return func(v *testVolume) {
-		v.pv.Spec.PersistentVolumeSource.CSI.VolumeHandle = volumeHandle
+		v.pv.Spec.CSI.VolumeHandle = volumeHandle
 	}
 }
 

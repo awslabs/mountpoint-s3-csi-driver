@@ -111,7 +111,7 @@ func (c *Client) CreateDirectoryBucket(ctx context.Context) (string, DeleteBucke
 	bucketName := c.randomBucketName(suffix)
 
 	// s3 express doesn't allow non-virtually routable names
-	bucketName = strings.Replace(bucketName, ".", "", -1)
+	bucketName = strings.ReplaceAll(bucketName, ".", "")
 
 	return bucketName, c.create(ctx, &s3.CreateBucketInput{
 		Bucket: aws.String(bucketName),
