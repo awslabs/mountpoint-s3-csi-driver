@@ -50,6 +50,18 @@ node:
                   - hybrid
   podInfoOnMountCompat:
     enable: false
+  # Update strategy of the node DaemonSet, rendered as is. The default replaces the node Pods one
+  # node at a time. See "Configure the node update strategy" in docs/CONFIGURATION.md.
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  # type: RollingUpdate
+  # rollingUpdate:
+  #   maxSurge: 0
+  #   maxUnavailable: 30%
+  # ---
+  # type: OnDelete
 
 sidecars:
   nodeDriverRegistrar:
