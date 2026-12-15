@@ -67,6 +67,10 @@ func ParseArgs(passedArgs []string) Args {
 	for _, a := range passedArgs {
 		var key, value string
 		trimmed := strings.Trim(a, " ")
+		if trimmed == "" {
+			// skip empty options, otherwise they would be normalized to "--"
+			continue
+		}
 
 		// Find positions of first space and first equals
 		spacePos := strings.Index(trimmed, " ")
