@@ -73,10 +73,10 @@ Each Mountpoint process runs as its own non-root user, with no supplementary gro
 The mounter divides its resources between volumes:
 
 * **Memory** – With `memoryLimitStrategy: equalSplit` (the default), each Mountpoint process gets an equal share of the mounter's memory request as its `--memory-target`. See [MEMORY.md](./MEMORY.md).
-* **Cache** – With a cache configured, each Mountpoint process gets its own directory on the node's cache volume, and with `cache.limitStrategy: equalSplit` an equal share of it as its `--max-cache-size`. See [CACHING.md](./CACHING.md).
+* **Cache** – With a cache configured, each Mountpoint process whose PV enables the cache (`cache: enabled`) gets its own directory on the node's cache volume, and with `cache.limitStrategy: equalSplit` an equal share of it as its `--max-cache-size`. See [CACHING.md](./CACHING.md).
 * **Volumes** – The mounter refuses to start more Mountpoint processes than `maxVolumesPerNode` (default 4). See [Limit S3 volumes per node](./CONFIGURATION.md#limit-s3-volumes-per-node-maxvolumespernode).
 
-The mounter uses the `OnDelete` update strategy, because replacing it ends every mount on its node. So a `helm upgrade` replaces the node component but leaves each mounter on its previous version, and the node component logs a warning until the mounter Pod is replaced. To give different nodes different mounter settings, see [MIXED_FLEET_CONFIG.md](./MIXED_FLEET_CONFIG.md).
+The mounter uses the `OnDelete` update strategy, because replacing it ends every mount on its node. So a `helm upgrade` replaces the node component but leaves each mounter on its previous version and settings. The node component logs a warning when it finds the mounter on an older image, but other mounter setting changes are silent until the mounter Pod is replaced. See [UPGRADING.md](./UPGRADING.md). To give different nodes different mounter settings, see [MIXED_FLEET_CONFIG.md](./MIXED_FLEET_CONFIG.md).
 
 This is what happens inside the mounter when it receives a mount request:
 

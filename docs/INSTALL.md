@@ -62,7 +62,7 @@ See [AWS Credentials](CONFIGURATION.md#aws-credentials) for instructions and dif
 You may deploy the Mountpoint for Amazon S3 CSI Driver via [Amazon EKS managed add-on](https://docs.aws.amazon.com/eks/latest/userguide/eks-add-ons.html#workloads-add-ons-available-eks) or [Helm](https://helm.sh/). Kustomize manifests are only available for v2, see the [v2 installation guide](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2/docs/INSTALL.md#kustomize).
 
 > [!IMPORTANT]
-> When upgrading the CSI Driver, the [mounter Pods](ARCHITECTURE.md#the-mounter-component-aws-s3-csi-daemonset-mounter) keep running the previous version to avoid disrupting your active workloads, because replacing a node's mounter Pod ends every mount on it. A node's mounter moves to the new version when its Pod is replaced: cordon and drain the node, delete its mounter Pod, then uncordon it, or recycle the node.
+> When upgrading the CSI Driver, the [mounter Pods](ARCHITECTURE.md#the-mounter-component-aws-s3-csi-daemonset-mounter) keep running the previous version to avoid disrupting your active workloads, because replacing a node's mounter Pod ends every mount on it. A node's mounter moves to the new version when its Pod is replaced, by recycling the node or replacing the mounter in place: see [Replacing a node's mounter](UPGRADING.md#replacing-a-nodes-mounter).
 >
 > If you're upgrading from v1 or v2, see [UPGRADING_TO_V3.md](UPGRADING_TO_V3.md) first.
 
@@ -109,7 +109,7 @@ helm upgrade --install aws-mountpoint-s3-csi-driver \
     aws-mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver
 ```
 
-If you keep it, you can use `controller.nodeSelector` to run it apart from the nodes running workloads, as it can delete Pods in the `mount-s3` namespace.
+If you keep it, you can use `controller.nodeSelector` to run it apart from the nodes running workloads, as it can delete Pods in the `mount-s3` namespace, and with `experimental.reserveHeadroomForMountpointPods` it can patch any Pod in the cluster.
 
 #### Once Mountpoint for Amazon S3 CSI Driver has been deployed, verify the pods are running:
 
