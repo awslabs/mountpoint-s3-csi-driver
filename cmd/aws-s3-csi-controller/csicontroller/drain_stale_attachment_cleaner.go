@@ -170,7 +170,7 @@ func (cm *DrainStaleAttachmentCleaner) cleanupStaleWorkloads(ctx context.Context
 			reason = cleanerReasonEmptiedByCleaner
 		}
 		if err := cm.deleteS3PodAttachment(ctx, s3pa); err != nil {
-			return fmt.Errorf("Failed to delete MountpointS3PodAttachment (%s): %w", reason, err)
+			return fmt.Errorf("failed to delete MountpointS3PodAttachment (%s): %w", reason, err)
 		}
 		log.Info("Deleted MountpointS3PodAttachment", "reason", reason)
 		return nil

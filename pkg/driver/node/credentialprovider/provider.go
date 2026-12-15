@@ -220,7 +220,7 @@ func New(client k8sv1.CoreV1Interface, regionFromIMDS func() (string, error)) *P
 // Depending on the configuration, it either returns driver-level or pod-level credentials.
 func (c *Provider) Provide(ctx context.Context, provideCtx ProvideContext) (envprovider.Environment, AuthenticationSource, error) {
 	if provideCtx.MountKind == MountKindUnspecified {
-		return nil, "", fmt.Errorf("MountKind must be specified on credential ProvideContext struct.")
+		return nil, "", fmt.Errorf("MountKind must be specified on credential ProvideContext struct")
 	}
 
 	authenticationSource := provideCtx.AuthenticationSource
@@ -239,7 +239,7 @@ func (c *Provider) Provide(ctx context.Context, provideCtx ProvideContext) (envp
 // Cleanup cleans any previously created credential files for given context.
 func (c *Provider) Cleanup(cleanupCtx CleanupContext) error {
 	if cleanupCtx.MountKind == MountKindUnspecified {
-		return fmt.Errorf("MountKind must be specified on credential CleanupContext struct.")
+		return fmt.Errorf("MountKind must be specified on credential CleanupContext struct")
 	}
 
 	errPod := c.cleanupFromPod(cleanupCtx)

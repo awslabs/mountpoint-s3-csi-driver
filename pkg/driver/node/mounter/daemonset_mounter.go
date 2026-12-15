@@ -334,7 +334,7 @@ func (dm *DaemonsetMounter) Mount(ctx context.Context, bucketName string, target
 
 			if _, _, err := dm.credProvider.Provide(ctx, credentialCtx); err != nil {
 				klog.Errorf("DaemonsetMounter: failed to refresh V1 (systemd) credentials for %q: %v", target, err)
-				return fmt.Errorf("Failed to provide systemd credentials: %w", err)
+				return fmt.Errorf("failed to provide systemd credentials: %w", err)
 			}
 			return nil
 		}

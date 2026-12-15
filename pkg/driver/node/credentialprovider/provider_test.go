@@ -1278,7 +1278,7 @@ func TestCleanup(t *testing.T) {
 			t.Fatal("Expected error when MountKind is not specified, but got nil")
 		}
 
-		expectedErrMsg := "MountKind must be specified on credential CleanupContext struct."
+		expectedErrMsg := "MountKind must be specified on credential CleanupContext struct"
 		if err.Error() != expectedErrMsg {
 			t.Errorf("Expected error message %q, but got %q", expectedErrMsg, err.Error())
 		}
@@ -1304,7 +1304,7 @@ func TestProvideValidations(t *testing.T) {
 			t.Fatal("Expected error when MountKind is not specified, but got nil")
 		}
 
-		expectedErrMsg := "MountKind must be specified on credential ProvideContext struct."
+		expectedErrMsg := "MountKind must be specified on credential ProvideContext struct"
 		if err.Error() != expectedErrMsg {
 			t.Errorf("Expected error message %q, but got %q", expectedErrMsg, err.Error())
 		}
