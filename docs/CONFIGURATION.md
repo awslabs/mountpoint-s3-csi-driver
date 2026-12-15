@@ -545,7 +545,7 @@ Whatever tolerations you give the driver, make sure your workloads are never mor
 Prefer giving the driver every toleration your workloads have, with no `tolerationSeconds` limit. If you must use `tolerationSeconds` for a `NoExecute` taint, set the driver's value longer than your workloads' `tolerationSeconds` plus their `terminationGracePeriodSeconds`. That keeps the driver running until your workloads have stopped and their volumes are unmounted; if the driver is evicted first, those mounts are not cleaned up.
 
 #### Configure node startup taint
-Taint every node that runs the driver with `s3.csi.aws.com/agent-not-ready:NoExecute` when it joins the cluster. The driver tolerates the taint and removes it once it has registered on the node and its mounter is running. Any effect works, but `NoExecute` is recommended. Don't taint nodes the driver doesn't run on, since nothing removes the taint there.
+Taint every node that runs the driver with `s3.csi.aws.com/agent-not-ready:NoExecute` when it joins the cluster. The driver tolerates the taint and removes it once it has registered on the node and its mounter is running. It only does so in the first 10 minutes after `s3-csi-node` finds the mounter, so add the taint when the node joins. Any effect works, but `NoExecute` is recommended. Don't taint nodes the driver doesn't run on, since nothing removes the taint there.
 
 Without the taint, Pods can be scheduled on a new node before the driver registers there. This happens with autoscalers, and also during a node group's rolling update. Until then, the Kubernetes scheduler doesn't know the node's [S3 volume limit](#limit-s3-volumes-per-node-maxvolumespernode), so it can place more S3 volumes there than the limit. The mounter refuses the mounts past the limit, and their Pods stay in `ContainerCreating`.
 
@@ -582,7 +582,7 @@ Keep using the [startup taint](#configure-node-startup-taint) with it. The sched
 
 The field relies on the `VolumeLimitScaling` feature gate, which is enabled by default from Kubernetes 1.37.
 
-If you use Cluster Autoscaler, only enable this when Cluster Autoscaler runs with `--enable-csi-node-aware-scheduling=true`, the default from Cluster Autoscaler 1.37. Node groups that scale from zero also need the `k8s.io/cluster-autoscaler/node-template/csi-driver` tag on the Auto Scaling group or EKS managed node group, with `s3.csi.aws.com` in its comma-separated value. Without the tag, Cluster Autoscaler doesn't scale those node groups up for Pods that use S3 volumes. See the [Cluster Autoscaler AWS documentation](https://github.com/kubernetes/autoscaler/blob/master/cluster-autoscaler/cloudprovider/aws/README.md) for details. Karpenter doesn't use the field, so it needs no extra configuration.
+If you use Cluster Autoscaler, only enable this when Cluster Autoscaler runs with `--enable-csi-node-aware-scheduling=true`, the default from Cluster Autoscaler 1.37. Node groups that scale from zero also need the `k8s.io/cluster-autoscaler/node-template/csi-driver` tag on the Auto Scaling group or EKS managed node group, with `s3.csi.aws.com` in its comma-separated value. Without the tag, Cluster Autoscaler doesn't scale those node groups up for Pods that use S3 volumes. See the [Cluster Autoscaler AWS documentation](https://github.com/kubernetes/autoscaler/blob/master/cluster-autoscaler/cloudprovider/aws/README.md) for details. Karpenter's scheduling simulation doesn't use the field; see [AUTOSCALING.md](AUTOSCALING.md#karpenter).
 
 ### Other values
 
