@@ -636,15 +636,7 @@ spec:
 
       # ----- LOCAL CACHE CONFIGURATION -----
       # See more details in https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/CACHING.md
-      cache: emptyDir                   # Optional: Local cache type [emptyDir | ephemeral]. Default: no local cache.
-
-      # emptyDir cache options:
-      cacheEmptyDirSizeLimit: 1Gi       # Optional: Maximum size for emptyDir cache
-      cacheEmptyDirMedium: ""           # Optional: Storage medium ["" (default) | Memory]
-
-      # ephemeral cache options (both required if `cache: ephemeral`):
-      cacheEphemeralStorageClassName: gp2       # Storage class for ephemeral cache volume
-      cacheEphemeralStorageResourceRequest: 1Gi # Size of the ephemeral cache volume
+      cache: enabled                    # Optional: [enabled | disabled]. Default: disabled. Needs a cache volume on the node, or the mount fails.
 
       # ----- ENVIRONMENT VARIABLE CONFIGURATION -----
       # Optional: Pass extra environment variables to the mount-s3 process. Default: none.
@@ -673,6 +665,33 @@ See [Reserving a PersistentVolume](https://kubernetes.io/docs/concepts/storage/p
 > Ensure that your volumeHandle is unique, since Kubernetes only processes a volume once per `volumeHandle`.
 > If multiple PVs use the same `volumeHandle`, only one is processed.
 > For more information, see ["I'm trying to use multiple S3 volumes in the same Pod but my Pod is stuck at `ContainerCreating` status"](./TROUBLESHOOTING.md#im-trying-to-use-multiple-s3-volumes-in-the-same-pod-but-my-pod-is-stuck-at-containercreating-status) in our troubleshooting guide.
+
+### Changing a PV
+
+To change a PV's `volumeAttributes` or `mountOptions`, create a new PV and PVC and move your workload to it. Kubernetes doesn't allow editing `volumeAttributes`: the edit fails with `spec.persistentvolumesource is immutable after creation`. A new PV also keeps your workload running: a PV with a new name gets its own Mountpoint on each node that runs its Pods, so old and new Pods run side by side while a rolling update moves them over. Deleting a PV or PVC deletes nothing in your bucket. Replace `s3-pv` and `s3-pvc` below with the old PV's and PVC's names, and the `<...>` values with your own.
+
+1. Create a new PV and PVC with the changed settings and new names. Give the PV a new `volumeHandle`, since two PVs with the same `volumeHandle` can't mount on one node, and a `claimRef` naming the new PVC. Wait until the new PVC is `Bound`.
+
+2. Change the `claimName` in the workload's Pod template to the new PVC. A Deployment's, DaemonSet's or StatefulSet's rolling update then moves its Pods to the new PV. Recreate any Pod that no controller owns with the new `claimName`.
+
+3. Check that no Pod uses the old PVC: `Used By` must show `<none>`.
+
+   ```sh
+   kubectl describe pvc s3-pvc -n <namespace>
+   ```
+
+4. Delete the old PVC, then the old PV. A deletion can't be cancelled, so start only once `Used By` shows `<none>`.
+
+   ```sh
+   kubectl delete pvc s3-pvc -n <namespace>
+   kubectl delete pv s3-pv
+   ```
+
+The new PV starts with an empty cache. During the rollout, a node running Pods of both PVs counts both against [`maxVolumesPerNode`](#limit-s3-volumes-per-node-maxvolumespernode), so a new Pod stays `Pending` if every node it fits on is at the limit. With the cache `limitStrategy` set to `none`, such a node holds both PVs' caches at once, so check that both fit on its cache volume.
+
+You can also edit a PV's `mountOptions`, or recreate the PV and PVC under the same names, but only while no Pod uses the PV. This suits a PVC whose name can't change, such as one from a StatefulSet's `volumeClaimTemplates`. Scale the workload to zero (a controller recreates any Pod you delete), edit the PV (or delete the PVC and PV and apply them again, first removing `spec.claimRef.uid` and `spec.claimRef.resourceVersion` from the PV so the PVC binds), then scale it back up.
+
+If a PV's `mountOptions` change while its Pods run, each running Pod gets repeated `FailedMount` events with `mount options mismatch`, and the driver stops refreshing its credentials, so its S3 requests can fail within about an hour. A new Pod of the PV on that node fails to mount. To recover, revert the edit, or stop every Pod of the PV and start them again.
 
 ### Process sharing
 

@@ -196,7 +196,7 @@ Running pods keep their v1 or v2 mount and cache until they are recreated.
 
 Once you no longer plan to [downgrade to v2](#rolling-back-to-v2-or-v1), we recommend switching each PV to `cache: enabled`, so the PV no longer shows a cache type and size that v3 ignores. Kubernetes does not allow editing a PV's `volumeAttributes`, so switching a PV means stopping every pod that uses the PV, and recreating it and its PVC with `cache: enabled` in place of its v1 or v2 cache settings.
 
-<!-- TODO: link to the guide on changing a PV's volumeAttributes, with the steps (recreate in place, or move the workload to a new PV and PVC), once it exists. -->
+[Changing a PV](CONFIGURATION.md#changing-a-pv) gives the steps, including how to move a workload to a new PV and PVC without stopping it.
 
 ## Upgrading workloads that use v2's headroom scheduling gate
 

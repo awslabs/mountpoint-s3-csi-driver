@@ -330,9 +330,9 @@ With `none` strategy, the line is `cache.limitStrategy=none: --max-cache-size is
 
 ### Changing the cache configuration
 
-The mounter uses the `OnDelete` update strategy, so a changed `cache` block reaches a node only when you replace the node's mounter Pod. A changed top-level `mounter.cache` also applies to every `additionalDaemonSets` entry that copies it, so replace those entries' mounter Pods too. Replacing a mounter Pod breaks every S3 mount on its node. After you apply the change with `helm upgrade` or in the EKS add-on's configuration values, cordon and drain each node, delete its mounter Pod, and uncordon the node, as [Updating the configuration](MIXED_FLEET_CONFIG.md#updating-the-configuration) in MIXED_FLEET_CONFIG.md shows.
+The mounter uses the `OnDelete` update strategy, so a changed `cache` block reaches a node only when you replace the node's mounter Pod. A changed top-level `mounter.cache` also applies to every `additionalDaemonSets` entry that copies it, so replace those entries' mounter Pods too. Replacing a mounter Pod breaks every S3 mount on its node. After you apply the change with `helm upgrade` or in the EKS add-on's configuration values, replace each node's mounter as [Replacing a node's mounter](UPGRADING.md#replacing-a-nodes-mounter) shows.
 
-<!-- TODO: How to change cache PV configurations (point towards guide on PV) -->
+To change a PV's cache settings, such as turning its cache on or off, see [Changing a PV](CONFIGURATION.md#changing-a-pv).
 
 ## Shared Cache
 
