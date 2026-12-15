@@ -457,6 +457,12 @@ func (dm *DaemonsetMounter) mountOrShareSource(ctx context.Context, bucketName s
 		incomingParams.ServiceAccountEKSRoleARN = roleARN
 	}
 
+	// A republish keeps the options its Mountpoint started with, as it keeps the role: a PV's edited
+	// mountOptions reach only a new Mountpoint, so they must not fail the running pod's credential refresh.
+	if targetIsMounted && entry.sourceMounted {
+		incomingParams.MountOptions = entry.Params.MountOptions
+	}
+
 	if err := dm.resolveExistingSource(ctx, entry, volumeID, &incomingParams); err != nil {
 		return err
 	}
