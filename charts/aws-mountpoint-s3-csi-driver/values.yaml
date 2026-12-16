@@ -59,17 +59,11 @@ node:
                   - fargate
                   - hybrid
   # Update strategy of the node DaemonSet, rendered as is. The default replaces the node Pods one
-  # node at a time. See "Configure the node update strategy" in docs/CONFIGURATION.md.
+  # node at a time.
   updateStrategy:
     type: RollingUpdate
     rollingUpdate:
       maxUnavailable: 1
-  # type: RollingUpdate
-  # rollingUpdate:
-  #   maxSurge: 0
-  #   maxUnavailable: 30%
-  # ---
-  # type: OnDelete
 
 # Set to true to keep Pods that use S3 volumes off nodes where the CSI Driver isn't registered, so they
 # wait in Pending instead of getting stuck in ContainerCreating. Takes effect on Kubernetes 1.37 and

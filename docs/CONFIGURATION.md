@@ -464,35 +464,6 @@ Alternatively, the CSI Driver will detect the `--region` argument specified in t
 ## Configure driver toleration settings
 Toleration of all taints for the node daemon is set to `true` by default. If you don't want to deploy the driver on all tainted nodes, set `node.tolerateAllTaints` to `false` and add policies to `node.tolerations` for the taints it should tolerate. `node.defaultTolerations`, on by default, also tolerates `CriticalAddonsOnly`, the startup taint and any `NoExecute` taint for 300 seconds.
 
-## Configure the node update strategy
-When you upgrade the driver or change a value that affects the node Pod, the `s3-csi-node` DaemonSet replaces its Pods. By default the chart sets `RollingUpdate` with `maxUnavailable: 1`, the same as the Kubernetes default, so the DaemonSet replaces the Pods one node at a time. On large clusters this can take a long time.
-
-Set `node.updateStrategy` to change this. The chart renders the value as is into `spec.updateStrategy` of the DaemonSet. Helm merges your value with the default, so with `type: OnDelete` the default `rollingUpdate` block stays in the DaemonSet; Kubernetes accepts it and ignores it for `OnDelete`.
-
-```yaml
-node:
-  # Replace the node Pods on up to 30% of the nodes at the same time
-  updateStrategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxUnavailable: 30%
-```
-
-```yaml
-node:
-  # Replace a node Pod only when it is deleted, for example when the node is replaced
-  updateStrategy:
-    type: OnDelete
-```
-
-While the node Pod on a node is being replaced, the driver can't mount or unmount volumes on that node. Pods that start or stop there during this time wait until the new node Pod is ready. A higher `maxUnavailable` makes this true for more nodes at the same time.
-
-With `OnDelete`, existing node Pods keep their old version and configuration until you delete them or the node is replaced. The controller runs the new version right away, so nodes with the old node Pod run next to the new controller for that time. To update a node Pod, delete it: `kubectl delete pod -n <namespace> <s3-csi-node-pod>`.
-
-Keep `maxSurge` at its default of `0`. With a surge, two node Pods run on the same node at the same time and share the same CSI socket on the host. This is not tested.
-
-Changing only `node.updateStrategy` doesn't replace any node Pod, because the strategy is not part of the Pod template. If the same upgrade also changes the Pod template, the DaemonSet controller already uses the new strategy for that change: an upgrade that sets `OnDelete` and new resource requests replaces no node Pod.
-
 ## Configure node startup taint
 There are potential race conditions on node startup (especially when a node is first joining the cluster) where pods/processes that rely on the Mountpoint CSI Driver can act on a node before the Mountpoint CSI Driver is able to startup up and become fully ready. To combat this, the Mountpoint CSI Driver contains a feature to automatically remove a taint from the node on startup. Users can taint their nodes when they join the cluster and/or on startup, to prevent other pods from running and/or being scheduled on the node prior to the Mountpoint CSI Driver becoming ready.
 
