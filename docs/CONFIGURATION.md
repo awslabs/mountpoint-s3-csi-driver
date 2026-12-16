@@ -376,35 +376,6 @@ Alternatively, the CSI Driver will detect the `--region` argument specified in t
 Toleration of all taints is set to `false` by default. If you don't want to deploy the driver on all nodes, add
 policies to `Value.node.tolerations` to configure customized toleration for nodes.
 
-## Configure the node update strategy
-When you upgrade the driver or change a value that affects the node Pod, the `s3-csi-node` DaemonSet replaces its Pods. By default the chart sets `RollingUpdate` with `maxUnavailable: 1`, the same as the Kubernetes default, so the DaemonSet replaces the Pods one node at a time. On large clusters this can take a long time.
-
-Set `node.updateStrategy` to change this. The chart renders the value as is into `spec.updateStrategy` of the DaemonSet. Helm merges your value with the default, so with `type: OnDelete` the default `rollingUpdate` block stays in the DaemonSet; Kubernetes accepts it and ignores it for `OnDelete`.
-
-```yaml
-node:
-  # Replace the node Pods on up to 30% of the nodes at the same time
-  updateStrategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxUnavailable: 30%
-```
-
-```yaml
-node:
-  # Replace a node Pod only when it is deleted, for example when the node is replaced
-  updateStrategy:
-    type: OnDelete
-```
-
-Mountpoint runs as a systemd service on the host, outside the node Pod, so replacing the node Pod doesn't stop Mountpoint for existing mounts. While the node Pod on a node is being replaced, the driver can't mount or unmount volumes on that node. Pods that start or stop there during this time wait until the new node Pod is ready. A higher `maxUnavailable` makes this true for more nodes at the same time.
-
-With `OnDelete`, existing node Pods keep their old version and configuration until you delete them or the node is replaced. To update a node Pod, delete it: `kubectl delete pod -n <namespace> <s3-csi-node-pod>`.
-
-Keep `maxSurge` at its default of `0`. With a surge, two node Pods run on the same node at the same time and share the same CSI socket and Mountpoint install path on the host. This is not tested.
-
-Changing only `node.updateStrategy` doesn't replace any node Pod, because the strategy is not part of the Pod template. If the same upgrade also changes the Pod template, the DaemonSet controller already uses the new strategy for that change: an upgrade that sets `OnDelete` and `node.tolerateAllTaints: true` replaces no node Pod.
-
 ## Cross-account bucket access
 You can grant access Amazon S3 buckets from different AWS accounts.
 Combined with [Pod-Level Credentials](#pod-level-credentials), you have granularity to configure access to different S3 buckets from different AWS accounts in each Kubernetes Pod.
