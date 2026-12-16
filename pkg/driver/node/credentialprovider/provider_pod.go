@@ -75,7 +75,7 @@ func (c *Provider) provideFromPod(ctx context.Context, provideCtx ProvideContext
 
 	if provideCtx.IsSystemDMountpoint() {
 		cacheKey := podNamespace + "/" + podServiceAccount
-		// This is only needed for `SystemdMounter` to ensure cache folders are not shared accidentally.
+		// This is only needed for systemd (V1) mounts to ensure cache folders are not shared accidentally.
 		env[envprovider.EnvMountpointCacheKey] = cacheKey
 		// Mountpoint runs on the host: an empty file keeps it from reading the host's AWS config and
 		// credentials files. The file must exist, since Mountpoint logs a configured path that doesn't.

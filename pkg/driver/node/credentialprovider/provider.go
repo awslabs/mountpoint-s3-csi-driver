@@ -54,7 +54,7 @@ type MountKind string
 
 const (
 	MountKindUnspecified MountKind = ""
-	// MountKindPod indicates the mount is managed by PodMounter
+	// MountKindPod indicates the mount is managed by a V2 Mountpoint Pod
 	MountKindPod MountKind = "pod"
 	// MountKindSystemd indicates the mount is managed by systemd
 	MountKindSystemd MountKind = "systemd"
