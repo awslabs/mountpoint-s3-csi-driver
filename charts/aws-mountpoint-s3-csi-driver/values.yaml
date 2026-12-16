@@ -18,7 +18,7 @@ image:
   repository: public.ecr.aws/mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver
   pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.
-  tag: "v2.9.2"
+  tag: "v2.10.0"
 
 node:
   kubeletPath: /var/lib/kubelet
@@ -107,7 +107,7 @@ sidecars:
 
 controller:
   # Consider deploying the controller component to special nodes for controller components.
-  # See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/INSTALL.md#configuring-nodeSelector-for-the-controller-component for more details.
+  # See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/INSTALL.md#the-controller-component for more details.
   # For example: nodeSelector: { kubernetes.io/role: control-plane }
   nodeSelector: {}
   affinity: {}
