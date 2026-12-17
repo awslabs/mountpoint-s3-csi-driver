@@ -11,7 +11,7 @@ import (
 func TestMountFailedError_EmptyReason(t *testing.T) {
 	dm := &DaemonsetMounter{nodeID: "node"}
 	msg := dm.mountFailedError("/comm", "pv", "").Error()
-	assert.Contains(t, msg, "the mounter reported no reason. You can check")
+	assert.Contains(t, msg, "the Mountpoint Runner reported no reason. You can check")
 }
 
 // A file that cannot be opened (e.g. EMFILE, EACCES) is not taken as a reasonless failure: the poller retries.

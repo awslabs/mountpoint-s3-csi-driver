@@ -7,7 +7,7 @@
 
 * Kubernetes Version >= 1.32
 * A [supported Operating System (OS)](/README.md#distros-support-matrix) with **x86-64** or **arm64** architectures.
-* Room on each node for the mounter Pod, which runs every Mountpoint process on the node. By default it requests 4Gi of memory and 500m of CPU on every node that runs the driver, and each node mounts up to 4 S3 volumes. See [MEMORY.md](MEMORY.md) and [Limit S3 volumes per node](CONFIGURATION.md#limit-s3-volumes-per-node-maxvolumespernode) to size them.
+* Room on each node for the Mountpoint Runner Pod, which runs every Mountpoint process on the node. By default it requests 4Gi of memory and 500m of CPU on every node that runs the driver, and each node mounts up to 4 S3 volumes. See [MEMORY.md](MEMORY.md) and [Limit S3 volumes per node](CONFIGURATION.md#limit-s3-volumes-per-node-maxvolumespernode) to size them.
 
 ## Installation
 
@@ -62,7 +62,7 @@ See [AWS Credentials](CONFIGURATION.md#aws-credentials) for instructions and dif
 You may deploy the Mountpoint for Amazon S3 CSI Driver via [Amazon EKS managed add-on](https://docs.aws.amazon.com/eks/latest/userguide/eks-add-ons.html#workloads-add-ons-available-eks) or [Helm](https://helm.sh/). Kustomize manifests are only available for v2, see the [v2 installation guide](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2/docs/INSTALL.md#kustomize).
 
 > [!IMPORTANT]
-> When upgrading the CSI Driver, the [mounter Pods](ARCHITECTURE.md#the-mounter-component-aws-s3-csi-daemonset-mounter) keep running the previous version to avoid disrupting your active workloads, because replacing a node's mounter Pod ends every mount on it. A node's mounter moves to the new version when its Pod is replaced, by recycling the node or replacing the mounter in place: see [Replacing a node's mounter](UPGRADING.md#replacing-a-nodes-mounter).
+> When upgrading the CSI Driver, the [Mountpoint Runner Pods](ARCHITECTURE.md#the-mountpoint-runner-component-aws-s3-csi-mountpoint-runner) keep running the previous version to avoid disrupting your active workloads, because replacing a node's Mountpoint Runner Pod ends every mount on it. A node's Mountpoint Runner moves to the new version when its Pod is replaced, by recycling the node or replacing the Mountpoint Runner in place: see [Replacing a node's Mountpoint Runner Pod](UPGRADING.md#replacing-a-nodes-mountpoint-runner-pod).
 >
 > If you're upgrading from v1 or v2, see [UPGRADING_TO_V3.md](UPGRADING_TO_V3.md) first.
 
@@ -117,13 +117,13 @@ If you keep it, you can use `controller.nodeSelector` to run it apart from the n
 $ kubectl get pods -n kube-system -l app.kubernetes.io/name=aws-mountpoint-s3-csi-driver
 NAME                                 READY   STATUS    RESTARTS   AGE
 s3-csi-controller-79f7fb99c8-7jjjz   1/1     Running   0          26m
-s3-csi-mounter-4xk2p                 1/1     Running   0          26m
-s3-csi-mounter-q8n5v                 1/1     Running   0          26m
+s3-csi-mountpoint-runner-4xk2p       1/1     Running   0          26m
+s3-csi-mountpoint-runner-q8n5v       1/1     Running   0          26m
 s3-csi-node-jj7rz                    3/3     Running   0          26m
 s3-csi-node-zwfp6                    3/3     Running   0          26m
 ```
 
-Each node runs one `s3-csi-node` Pod and one `s3-csi-mounter` Pod. `s3-csi-controller` only runs with `supportLegacyPodMounts: true`.
+Each node runs one `s3-csi-node` Pod and one `s3-csi-mountpoint-runner` Pod. `s3-csi-controller` only runs with `supportLegacyPodMounts: true`.
 
 ### Deploying an example application using an Amazon S3 volume
 
@@ -132,7 +132,7 @@ Follow the [README for examples](https://github.com/awslabs/mountpoint-s3-csi-dr
 ### Uninstalling Mountpoint for Amazon S3 CSI Driver
 
 > [!WARNING]
-> Uninstalling removes the mounter Pods, which ends every S3 mount in the cluster. Stop the workloads that use S3 volumes first.
+> Uninstalling removes the Mountpoint Runner Pods, which ends every S3 mount in the cluster. Stop the workloads that use S3 volumes first.
 
 Uninstall the self-managed Mountpoint for Amazon S3 CSI Driver with Helm. If you are using the driver as an Amazon EKS add-on, see the [Amazon EKS documentation](https://docs.aws.amazon.com/eks/latest/userguide/managing-add-ons.html).
 

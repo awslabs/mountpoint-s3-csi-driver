@@ -94,7 +94,7 @@ func setupDM(t *testing.T) *dmTestCtx {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 
-	t.Setenv("MOUNTER_NAMESPACE", "kube-system")
+	t.Setenv("MOUNTPOINT_RUNNER_NAMESPACE", "kube-system")
 
 	kubeletPath := t.TempDir()
 	// Eval symlinks on `kubeletPath` as `mountutils.NewFakeMounter` also does that and we rely on
@@ -119,15 +119,15 @@ func setupDM(t *testing.T) *dmTestCtx {
 	err = os.MkdirAll(commDir, 0750)
 	assert.NoError(t, err)
 
-	// Add s3-csi-mounter label for commDir tests
+	// Add s3-csi-mountpoint-runner label for commDir tests
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "s3-csi-mounter-abcde",
+			Name:      "s3-csi-mountpoint-runner-abcde",
 			Namespace: "kube-system",
 			UID:       types.UID(mounterPodUID),
-			Labels:    map[string]string{"app": "s3-csi-mounter"},
+			Labels:    map[string]string{"app": "s3-csi-mountpoint-runner"},
 			OwnerReferences: []metav1.OwnerReference{
-				{APIVersion: "apps/v1", Kind: "DaemonSet", Name: "s3-csi-mounter-gpu", UID: "mounter-ds-uid", Controller: ptr.To(true)},
+				{APIVersion: "apps/v1", Kind: "DaemonSet", Name: "s3-csi-mountpoint-runner-gpu", UID: "mounter-ds-uid", Controller: ptr.To(true)},
 			},
 		},
 		Spec: corev1.PodSpec{
@@ -242,12 +242,12 @@ func (testCtx *dmTestCtx) replaceMounterPod() string {
 	testCtx.t.Helper()
 
 	pods := testCtx.client.CoreV1().Pods("kube-system")
-	old, err := pods.Get(testCtx.ctx, "s3-csi-mounter-abcde", metav1.GetOptions{})
+	old, err := pods.Get(testCtx.ctx, "s3-csi-mountpoint-runner-abcde", metav1.GetOptions{})
 	assert.NoError(testCtx.t, err)
 	assert.NoError(testCtx.t, pods.Delete(testCtx.ctx, old.Name, metav1.DeleteOptions{}))
 
 	replacement := old.DeepCopy()
-	replacement.Name, replacement.UID, replacement.ResourceVersion = "s3-csi-mounter-fghij", types.UID(uuid.New().String()), ""
+	replacement.Name, replacement.UID, replacement.ResourceVersion = "s3-csi-mountpoint-runner-fghij", types.UID(uuid.New().String()), ""
 	_, err = pods.Create(testCtx.ctx, replacement, metav1.CreateOptions{})
 	assert.NoError(testCtx.t, err)
 
@@ -821,7 +821,7 @@ func TestDaemonsetMounter(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected error when the mounter pod is not discovered")
 			}
-			assert.Contains(t, err.Error(), "no usable mounter on node")
+			assert.Contains(t, err.Error(), "no usable Mountpoint Runner Pod on node")
 			if mountSyscallCalled {
 				t.Error("mountSyscall should not be called when the mounter pod is not available")
 			}
@@ -852,8 +852,8 @@ func TestDaemonsetMounter(t *testing.T) {
 			}
 			assert.Contains(t, err.Error(), "failed to send mount options")
 			// The hint names the mounter pod the mount used, though it was just cleared.
-			assert.Contains(t, err.Error(), "Logs: `kubectl logs s3-csi-mounter-abcde -c mounter")
-			if strings.Contains(err.Error(), "<mounter-pod>") {
+			assert.Contains(t, err.Error(), "Logs: `kubectl logs s3-csi-mountpoint-runner-abcde -c mountpoint-runner")
+			if strings.Contains(err.Error(), "<mountpoint-runner-pod>") {
 				t.Errorf("hint has a placeholder instead of the mounter pod: %q", err.Error())
 			}
 
@@ -1434,7 +1434,7 @@ func TestDaemonsetMounter_Cache(t *testing.T) {
 				nodeCache: disk,
 				volumeCtx: map[string]string{"cache": "ephemeral", "cacheEphemeralStorageClassName": "gp3"},
 				wantWarnings: []string{
-					`requests cache "ephemeral", but its cache type differs from this node's cache volume, which s3-csi-mounter-gpu uses instead`,
+					`requests cache "ephemeral", but its cache type differs from this node's cache volume, which s3-csi-mountpoint-runner-gpu uses instead`,
 					`sets the deprecated volume attributes ["cacheEphemeralStorageClassName"]`,
 				},
 			},
@@ -1568,7 +1568,7 @@ func TestDaemonsetMounter_Cache(t *testing.T) {
 
 		// A cache request now reports the missing mounter rather than reading the dropped cache volume.
 		err = mountWithoutServing(testCtx, testCtx.ctx, "pod-while-stale", cacheRequest)
-		assert.Contains(t, err.Error(), "no usable mounter on node")
+		assert.Contains(t, err.Error(), "no usable Mountpoint Runner Pod on node")
 
 		// Simulate mounter is back + rerun discovery, but has no cache volume;
 		// PV accepted above (reached Send before) is now rejected.
@@ -1606,7 +1606,7 @@ func mounterPod(name string, phase corev1.PodPhase) *corev1.Pod {
 		ObjectMeta: metav1.ObjectMeta{
 			Name: name, Namespace: "kube-system",
 			UID:    types.UID(uuid.New().String()),
-			Labels: map[string]string{"app": "s3-csi-mounter"},
+			Labels: map[string]string{"app": "s3-csi-mountpoint-runner"},
 		},
 		Spec:   corev1.PodSpec{NodeName: "test-node"},
 		Status: corev1.PodStatus{Phase: phase},
@@ -2012,7 +2012,7 @@ func TestMount_AbsentTarget_ProceedsToMount(t *testing.T) {
 		t.Fatal("want Mount to fail without a mounter")
 	}
 	assert.Equals(t, false, status.Code(err) == codes.Aborted)
-	if !strings.Contains(err.Error(), "no usable mounter") {
+	if !strings.Contains(err.Error(), "no usable Mountpoint Runner Pod") {
 		t.Errorf("error %q is not the no-mounter error", err)
 	}
 }

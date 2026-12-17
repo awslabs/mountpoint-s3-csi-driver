@@ -81,8 +81,8 @@ func (t *s3CSIMixedFleetDaemonsetTestSuite) DefineTests(driver storageframework.
 		nodeAResources := map[string]any{"requests": map[string]any{"memory": "2Gi"}}
 		first := func() map[string]any {
 			return map[string]any{
-				"node":    map[string]any{"nodeSelector": map[string]any{"kubernetes.io/hostname": nodeA}},
-				"mounter": map[string]any{"maxVolumesPerNode": 3, "resources": nodeAResources},
+				"node":             map[string]any{"nodeSelector": map[string]any{"kubernetes.io/hostname": nodeA}},
+				"mountpointRunner": map[string]any{"maxVolumesPerNode": 3, "resources": nodeAResources},
 			}
 		}
 
@@ -122,7 +122,7 @@ func (t *s3CSIMixedFleetDaemonsetTestSuite) DefineTests(driver storageframework.
 					"node": map[string]any{"affinity": map[string]any{"nodeAffinity": map[string]any{"requiredDuringSchedulingIgnoredDuringExecution": map[string]any{
 						"nodeSelectorTerms": []any{map[string]any{"matchExpressions": []any{
 							map[string]any{"key": "kubernetes.io/hostname", "operator": "In", "values": []any{nodeA}}}}}}}}},
-					"mounter": map[string]any{"maxVolumesPerNode": 3, "resources": nodeAResources},
+					"mountpointRunner": map[string]any{"maxVolumesPerNode": 3, "resources": nodeAResources},
 				}
 				// The new pair's CSI node waits for node A's lock, while a mount uses first's mounter.
 				release.upgradeOnly(ctx, withAdditionalDaemonSets(release, notOn(nodeA), map[string]any{"first": first(), "extra": extra}))
@@ -133,7 +133,7 @@ func (t *s3CSIMixedFleetDaemonsetTestSuite) DefineTests(driver storageframework.
 				Expect(getCSINodeLimits(ctx, f, nodeA, driverName)).To(Equal(3))
 				Eventually(ctx, func(ctx context.Context) (string, error) {
 					return e2epod.GetPodLogs(ctx, f.ClientSet, working.Namespace, working.Name, csiNodeContainerName)
-				}).WithTimeout(90 * time.Second).WithPolling(5 * time.Second).Should(ContainSubstring("multiple running mounter pods found"))
+				}).WithTimeout(90 * time.Second).WithPolling(5 * time.Second).Should(ContainSubstring("multiple running Mountpoint Runner Pods found"))
 				// The new CSI node waits at the lock without ever holding it, so it never touches the node's mounts.
 				waitingPod := nodePodOf(ctx, f, csiDriverDaemonSetName+"-extra", nodeA)
 				var waiting string
@@ -211,13 +211,13 @@ func withAdditionalDaemonSets(r *driverRelease, outside map[string]any, entries 
 	}
 	node["affinity"] = map[string]any{"nodeAffinity": map[string]any{"requiredDuringSchedulingIgnoredDuringExecution": map[string]any{"nodeSelectorTerms": narrowed}}}
 	mounter := map[string]any{}
-	if installed, _ := r.installed["mounter"].(map[string]any); installed != nil {
+	if installed, _ := r.installed["mountpointRunner"].(map[string]any); installed != nil {
 		maps.Copy(mounter, installed)
 	}
 	mounter["maxVolumesPerNode"] = 5
 	values := maps.Clone(r.installed)
 	values["node"] = node
-	values["mounter"] = mounter
+	values["mountpointRunner"] = mounter
 	values["additionalDaemonSets"] = entries
 	return values
 }

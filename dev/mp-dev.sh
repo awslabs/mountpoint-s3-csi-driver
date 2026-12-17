@@ -142,8 +142,8 @@ deploy_helm_chart() {
         --set experimental.dynamicVolumeProvisioningFromExistingBucket=true \
         ./charts/aws-mountpoint-s3-csi-driver
 
-    # Restart the mounter DS pod (OnDelete strategy means helm upgrade alone won't recreate it)
-    kubectl -n kube-system delete po -lapp=s3-csi-mounter --ignore-not-found
+    # Restart the Mountpoint Runner pods (OnDelete strategy means helm upgrade alone won't recreate it)
+    kubectl -n kube-system delete po -lapp=s3-csi-mountpoint-runner --ignore-not-found
 }
 
 deploy_containers() {
@@ -183,10 +183,10 @@ deploy_containers() {
     FORCE_BUILD=true \
       make login_registry all-push
 
-    # Restart the node, controller and mounter daemonset pod
+    # Restart the node, controller and Mountpoint Runner pods
     kubectl -n kube-system delete po -lapp=s3-csi-controller --ignore-not-found
     kubectl -n kube-system delete po -lapp=s3-csi-node
-    kubectl -n kube-system delete po -lapp=s3-csi-mounter --ignore-not-found
+    kubectl -n kube-system delete po -lapp=s3-csi-mountpoint-runner --ignore-not-found
 }
 
 deploy() {

@@ -4,11 +4,11 @@ When several Pods on the same node use the same S3 PersistentVolume, the CSI Dri
 
 ## How it works
 
-One `s3-csi-mounter` Pod runs on each node and hosts every Mountpoint process on that node, one `mount-s3` process per PersistentVolume mounted there.
+One `s3-csi-mountpoint-runner` Pod runs on each node and hosts every Mountpoint process on that node, one `mount-s3` process per PersistentVolume mounted there.
 
 ```mermaid
 graph LR;
-    MP["mount-s3 for PV s3-pv<br/>(in s3-csi-mounter)"]
+    MP["mount-s3 for PV s3-pv<br/>(in s3-csi-mountpoint-runner)"]
     P1[Workload Pod 1]
     P2[Workload Pod 2]
     P3[Workload Pod 3]
@@ -57,4 +57,4 @@ To run workloads with different settings on the same node at the same time, give
 
 * **Each PersistentVolume needs a unique `volumeHandle`.** Kubernetes identifies a volume on a node by its `volumeHandle`. If two PersistentVolumes with the same `volumeHandle` are used on the same node, the second fails to mount with an error saying the `volumeHandle` is already used on the node by another PersistentVolume.
 * **A shared volume counts once against the node's volume limit.** `maxVolumesPerNode` limits distinct PersistentVolumes per node, so a second Pod using a volume that's already mounted on the node doesn't use another slot.
-* **Pods sharing a process share its resources.** The memory target is per volume, not per Pod, and every Mountpoint process on the node shares the mounter's CPU. See [Memory Configuration](MEMORY.md).
+* **Pods sharing a process share its resources.** The memory target is per volume, not per Pod, and every Mountpoint process on the node shares the Mountpoint Runner's CPU. See [Memory Configuration](MEMORY.md).

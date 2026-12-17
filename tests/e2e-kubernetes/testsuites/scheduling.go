@@ -170,7 +170,7 @@ func (t *s3CSISchedulingTestSuite) DefineTests(driver storageframework.TestDrive
 			return map[string]any{
 				"node": map[string]any{"nodeSelector": pool, "affinity": map[string]any{"nodeAffinity": map[string]any{
 					"requiredDuringSchedulingIgnoredDuringExecution": map[string]any{"nodeSelectorTerms": []any{map[string]any{"matchExpressions": sizes}}}}}},
-				"mounter": map[string]any{"maxVolumesPerNode": limit, "resources": map[string]any{"requests": map[string]any{"memory": memory}}},
+				"mountpointRunner": map[string]any{"maxVolumesPerNode": limit, "resources": map[string]any{"requests": map[string]any{"memory": memory}}},
 			}
 		}
 		// The default pair stays off the pool, so only the pool's new nodes run the entries.

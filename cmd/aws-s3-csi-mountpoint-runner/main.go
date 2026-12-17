@@ -1,4 +1,4 @@
-// `aws-s3-csi-daemonset-mounter` is the entrypoint binary running on the secondary (mounter) DaemonSet.
+// `aws-s3-csi-mountpoint-runner` is the entrypoint binary running in the Mountpoint Runner Pods.
 // It listens on a Unix domain socket for mount requests from the CSI Driver Node Pod,
 // and spawns a Mountpoint process for each request.
 //
