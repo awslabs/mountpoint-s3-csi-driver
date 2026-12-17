@@ -73,7 +73,7 @@ kubectl get pods -n kube-system -l app=s3-csi-mounter -o wide
 
 If a mounter Pod doesn't become ready, fix its values and upgrade again, then delete that Pod so that it's recreated with the new values, as the mounter uses the `OnDelete` update strategy.
 
-The mounter DaemonSet is new in v3, so this first upgrade starts every mounter Pod from the new template, and Helm 4's `--wait` or Flux wait for it as usual. Later upgrades and `mounter` changes don't replace the mounter Pods: if you use Helm 4 or Flux, configure them as in [Upgrading with Helm 4, Flux or Argo CD](UPGRADING.md#upgrading-with-helm-4-flux-or-argo-cd) before then.
+The mounter DaemonSet is new in v3, so this first upgrade starts every mounter Pod from the new template, and Helm 4's `--wait` or Flux wait for it as usual. Later upgrades and `mounter` changes don't replace the mounter Pods: if you use Helm 4 or Flux, configure them as in [Upgrading with Helm and GitOps tools](UPGRADING.md#upgrading-with-helm-and-gitops-tools) before then.
 
 ### After you upgrade
 
