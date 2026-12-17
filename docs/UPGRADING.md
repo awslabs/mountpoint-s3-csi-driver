@@ -32,7 +32,7 @@ A node's volume limit comes from its running mounter Pod, so a new `mounter.maxV
        --namespace kube-system --values <your-values.yaml>
    ```
 
-   With Helm 4, use `--wait=legacy` or no `--wait`. Helm 4's `--wait` uses the `watcher` strategy, which waits for every DaemonSet to roll out. The mounter DaemonSet doesn't roll out by itself, so the upgrade times out and fails.
+   If you use Helm 4's `--wait` or `--rollback-on-failure`, or deploy with Flux, see [Upgrading with Helm 4, Flux or Argo CD](#upgrading-with-helm-4-flux-or-argo-cd) first.
 2. **Wait for `s3-csi-node`** to roll out:
 
    ```bash
@@ -59,9 +59,23 @@ As with an upgrade, `s3-csi-node` rolls back on every node, and each mounter kee
 
 ## Changing the configuration
 
-1. **Apply the change** with `helm upgrade` and your full values file, or by updating the EKS add-on configuration (see [Update an Amazon EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/updating-an-add-on.html)). Don't use `--reuse-values` together with an `additionalDaemonSets` entry set to `null`, since it keeps the entry: see [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md#updating-the-configuration).
+1. **Apply the change** with `helm upgrade` and your full values file, or by updating the EKS add-on configuration (see [Update an Amazon EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/updating-an-add-on.html)). Don't use `--reuse-values` together with an `additionalDaemonSets` entry set to `null`, since it keeps the entry: see [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md#updating-the-configuration). A change to a `mounter` value leaves the mounter DaemonSet not rolled out, so the same settings as for an upgrade apply: see [Upgrading with Helm 4, Flux or Argo CD](#upgrading-with-helm-4-flux-or-argo-cd).
 2. **If the change moves a pair to other nodes, or no longer tolerates a taint some nodes have,** cordon and drain those nodes before you apply it, then uncordon them.
 3. **If the change is a `mounter` value,** [replace the mounters](#replacing-a-nodes-mounter) on the nodes it applies to. Until then, they keep the old settings.
+
+## Upgrading with Helm 4, Flux or Argo CD
+
+An upgrade, or a change to a `mounter` value, changes the mounter DaemonSet's Pod template, but its Pods keep running until you [replace them](#replacing-a-nodes-mounter), because it uses the `OnDelete` update strategy. Tools that wait for every Pod to run the new template treat the mounter DaemonSet as still in progress, so they wait until their timeout and then report the upgrade as failed, even though it was applied and mounts keep working. Configure them as follows:
+
+| Tool | What to use |
+|---|---|
+| Helm 3 | Works with or without `--wait` and `--atomic`. Helm 3 doesn't wait for an `OnDelete` DaemonSet's Pods. |
+| Helm 4 | Use `--wait=legacy`, or neither `--wait` nor `--rollback-on-failure`. Helm 4's `--wait` (the `watcher` strategy) times out and marks the release as failed. `--rollback-on-failure` waits the same way, and on the timeout rolls the release back, reverting the upgrade. To use it, add `--wait=legacy`. |
+| Flux `HelmRelease` | Set `spec.upgrade.disableWait: true`. Without it, the release becomes `UpgradeFailed` once `spec.timeout` passes, and stays `UpgradeFailed` even after you replace the mounters, until the next upgrade. |
+| Flux `Kustomization` | If you render the chart into a `Kustomization` with `wait: true` or `healthChecks` that include the mounter DaemonSet, leave the mounter DaemonSet out of the health checks. They wait for every Pod to run the new template, like Helm 4's `--wait`. |
+| Argo CD | No change needed. Argo CD reports an `OnDelete` DaemonSet as `Healthy` once its template is applied. |
+
+With the waiting tools, the upgrade only completes if every mounter Pod is replaced before the timeout, for example by recycling all nodes during the upgrade. A longer timeout doesn't help on its own, since the Pods are never replaced without you.
 
 ## Replacing a node's mounter
 
