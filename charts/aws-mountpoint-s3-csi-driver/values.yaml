@@ -121,12 +121,12 @@ controller:
   replicaCount: 1
 
 mountpointPod:
-  # NOTE: `namespace` is still required: the CSI node and the controller use it to find the V2 Mountpoint Pods left
-  # from before an upgrade.
+  # With supportLegacyPodMounts: true (the default), the CSI node and the controller look in this namespace for the V2
+  # Mountpoint Pods left from before an upgrade. With it false, nothing uses it.
   namespace: mount-s3
   # If creating the namespace yourself, review the namespace definition in this Helm chart to follow the best practices.
   # For example, this chart enforces that pods in the namespace are bound by the 'restricted' pod security standard.
-  # This allows us to restrict the pods that the driver's node daemon has privileges to create.
+  # The driver creates no Pods in it: the CSI node only reads the V2 Mountpoint Pods left in it, and the controller cleans them up.
   createNamespace: true
 
 nameOverride: ""
@@ -154,7 +154,7 @@ eksPodIdentityAgent:
 # If enabled, the driver will continue supporting S3 volumes that were mounted by v1 (SystemD mounts),
 # including credential refresh, cleanup, and unmounting these legacy volumes.
 # You can set this feature to false for fresh clusters with no v1 volumes,
-# or if you've migrated all workloads using S3 volumes after upgrading to v2.
+# or once you've recreated every workload that uses S3 volumes since upgrading from v1.
 supportLegacySystemDMounts: true
 
 # Set to true to enable credential refresh for legacy V2 (pod-mounter) mounts
