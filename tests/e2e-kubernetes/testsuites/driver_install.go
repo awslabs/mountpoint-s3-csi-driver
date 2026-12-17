@@ -21,7 +21,7 @@ import (
 
 // TODO: the cache suite and the driver_install files borrow these from other files. The ones outside util.go could
 // move into util.go, or into driver_install_helm.go for the Helm ones, in a future refactor.
-//   - pod_sharing_daemonset.go: assertPodFailsToMount, isPodReady
+//   - process_sharing_daemonset.go: assertPodFailsToMount, isPodReady
 //   - process_isolation_daemonset.go: statPath, commDirHostPath, mountpointProcessRunningAs
 //   - credentials.go: contextWithVolumeAttributes, ClusterName
 //   - upgrade_and_rollback.go: initHelmClient, helmChartSource, helmChartName, helmReleaseNamespace

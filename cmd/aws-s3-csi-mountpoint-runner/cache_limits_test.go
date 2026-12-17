@@ -377,7 +377,7 @@ func TestCacheCapacityBytes(t *testing.T) {
 		{
 			name:            "an unparseable capacity is refused",
 			capacityEnv:     "not-a-number",
-			wantErrContains: `MOUNTER_CACHE_CAPACITY="not-a-number" is not a parseable Kubernetes quantity`,
+			wantErrContains: `MOUNTPOINT_RUNNER_CACHE_CAPACITY="not-a-number" is not a parseable Kubernetes quantity`,
 		},
 	}
 

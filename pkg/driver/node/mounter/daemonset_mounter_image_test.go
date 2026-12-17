@@ -24,7 +24,7 @@ func (testCtx *dmTestCtx) setMounterPodImage(image string) {
 	list, err := pods.List(testCtx.ctx, metav1.ListOptions{})
 	assert.NoError(testCtx.t, err)
 	pod := &list.Items[0]
-	pod.Spec.Containers = []corev1.Container{{Name: "mounter", Image: image}}
+	pod.Spec.Containers = []corev1.Container{{Name: "mountpoint-runner", Image: image}}
 	_, err = pods.Update(testCtx.ctx, pod, metav1.UpdateOptions{})
 	assert.NoError(testCtx.t, err)
 	assert.NoError(testCtx.t, testCtx.dm.DiscoverMounter(testCtx.ctx))
@@ -41,7 +41,7 @@ func TestDaemonsetMounterImageMismatch(t *testing.T) {
 		for _, step := range []string{
 			"kubectl cordon " + testCtx.nodeName,
 			"kubectl drain " + testCtx.nodeName + " --ignore-daemonsets",
-			"-l app=s3-csi-mounter --field-selector spec.nodeName=" + testCtx.nodeName,
+			"-l app=s3-csi-mountpoint-runner --field-selector spec.nodeName=" + testCtx.nodeName,
 			"kubectl uncordon " + testCtx.nodeName,
 		} {
 			assert.Contains(t, logs.String(), step)

@@ -700,7 +700,7 @@ func buildHelmValuesForUpgrade(useSourceBuild, isV2ToV3Migration bool) map[strin
 		values["experimental"] = map[string]any{"reserveHeadroomForMountpointPods": true}
 	}
 	// Disable maxVolumesPerNode limit for tests — the upgrade test creates 12+ PVs on a single node.
-	values["mounter"] = map[string]any{
+	values["mountpointRunner"] = map[string]any{
 		"maxVolumesPerNode":   0,
 		"memoryLimitStrategy": "none",
 		"resources":           map[string]any{"requests": map[string]any{"cpu": "500m", "memory": "2Gi"}},

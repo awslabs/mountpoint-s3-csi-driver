@@ -320,7 +320,7 @@ func TestContainerMemoryRequestBytes(t *testing.T) {
 		{
 			name:            "an unparseable request is refused",
 			requestEnv:      "not-a-number",
-			wantErrContains: `MOUNTER_MEMORY_REQUEST_BYTES="not-a-number" is not a parseable memory quantity`,
+			wantErrContains: `MOUNTPOINT_RUNNER_MEMORY_REQUEST_BYTES="not-a-number" is not a parseable memory quantity`,
 		},
 	}
 

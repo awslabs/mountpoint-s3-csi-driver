@@ -12,7 +12,7 @@ import (
 
 const bytesPerMiB = 1024 * 1024
 
-const memoryRequestEnvName = "MOUNTER_MEMORY_REQUEST_BYTES"
+const memoryRequestEnvName = "MOUNTPOINT_RUNNER_MEMORY_REQUEST_BYTES"
 
 const requestField = "resources.requests.memory"
 
@@ -73,15 +73,15 @@ func newMemoryLimit(strategy memoryLimitStrategy, requestBytes, tmpfsBytes, maxV
 
 	if requestBytes <= 0 {
 		return memoryLimit{}, fmt.Errorf("memoryLimitStrategy=%s divides this container's %s between "+
-			"the Mountpoints it hosts, but none is declared. Set mounter.%s, or set "+
-			"mounter.memoryLimitStrategy=%s to leave %s to each PV's mountOptions",
+			"the Mountpoints it hosts, but none is declared. Set mountpointRunner.%s, or set "+
+			"mountpointRunner.memoryLimitStrategy=%s to leave %s to each PV's mountOptions",
 			memoryLimitEqualSplit, requestField, requestField, memoryLimitNone, mountpoint.ArgMemoryTarget)
 	}
 
 	if maxVolumesPerNode <= 0 {
 		return memoryLimit{}, fmt.Errorf("memoryLimitStrategy=%s divides this container's %s by "+
-			"maxVolumesPerNode, which is %d. Set a positive mounter.maxVolumesPerNode, or "+
-			"set mounter.memoryLimitStrategy=%s to leave %s to each PV's mountOptions",
+			"maxVolumesPerNode, which is %d. Set a positive mountpointRunner.maxVolumesPerNode, or "+
+			"set mountpointRunner.memoryLimitStrategy=%s to leave %s to each PV's mountOptions",
 			memoryLimitEqualSplit, requestField, maxVolumesPerNode, memoryLimitNone,
 			mountpoint.ArgMemoryTarget)
 	}
@@ -92,27 +92,27 @@ func newMemoryLimit(strategy memoryLimitStrategy, requestBytes, tmpfsBytes, maxV
 	tmpfsReserved, tmpfsRemedy := "", ""
 	if tmpfsMiB > 0 {
 		tmpfsReserved = fmt.Sprintf(" and the %d MiB tmpfs cache volume", tmpfsMiB)
-		tmpfsRemedy = ", or lower mounter.cache.emptyDir.sizeLimit as it uses medium Memory"
+		tmpfsRemedy = ", or lower mountpointRunner.cache.emptyDir.sizeLimit as it uses medium Memory"
 	}
 	if budgetMiB <= 0 {
 		return memoryLimit{}, fmt.Errorf("this container's %s of %d bytes is at or below the %d MiB "+
-			"reserved for the mounter process itself%s, leaving nothing for Mountpoint. Raise "+
-			"mounter.%s%s",
+			"reserved for the Mountpoint Runner process itself%s, leaving nothing for Mountpoint. Raise "+
+			"mountpointRunner.%s%s",
 			requestField, requestBytes, mounterOverheadMiB, tmpfsReserved, requestField, tmpfsRemedy)
 	}
 
 	shareMiB := budgetMiB / maxVolumesPerNode
 	if shareMiB < mountpoint.MinMemoryTargetMiB {
 		return memoryLimit{}, fmt.Errorf("this container's %s (%d bytes, %d MiB after reserving %d MiB "+
-			"for the mounter process%s) divided by maxVolumesPerNode=%d gives %d MiB per Mountpoint, below "+
-			"Mountpoint's minimum %s of %d MiB. Raise mounter.%s or lower "+
-			"mounter.maxVolumesPerNode%s",
+			"for the Mountpoint Runner process%s) divided by maxVolumesPerNode=%d gives %d MiB per Mountpoint, below "+
+			"Mountpoint's minimum %s of %d MiB. Raise mountpointRunner.%s or lower "+
+			"mountpointRunner.maxVolumesPerNode%s",
 			requestField, requestBytes, budgetMiB, mounterOverheadMiB, tmpfsReserved, maxVolumesPerNode, shareMiB,
 			mountpoint.ArgMemoryTarget, mountpoint.MinMemoryTargetMiB, requestField, tmpfsRemedy)
 	}
 
 	klog.Infof("memoryLimitStrategy=%s: each Mountpoint gets %s=%d (this container's %s of %d bytes, "+
-		"minus %d MiB for the mounter process%s, divided by maxVolumesPerNode=%d).",
+		"minus %d MiB for the Mountpoint Runner process%s, divided by maxVolumesPerNode=%d).",
 		memoryLimitEqualSplit, mountpoint.ArgMemoryTarget, shareMiB, requestField, requestBytes,
 		mounterOverheadMiB, tmpfsReserved, maxVolumesPerNode)
 	return memoryLimit{strategy: strategy, shareMiB: shareMiB}, nil
@@ -128,7 +128,7 @@ func (l memoryLimit) targetFor(volumeId string, args mountpoint.Args) int64 {
 			klog.Warningf("[%s] Volume does not set %s in its PV mountOptions and "+
 				"memoryLimitStrategy=%s, so its Mountpoint targets 95%% of the memory it detects. "+
 				"Together the mounts on this node can exhaust it. Set %s in the PV mountOptions, or set "+
-				"memoryLimitStrategy=%s in this mounter's Helm values (under mounter, or its additionalDaemonSets entry's mounter) to divide this container's %s evenly.",
+				"memoryLimitStrategy=%s in this Mountpoint Runner's Helm values (under mountpointRunner, or its additionalDaemonSets entry's mountpointRunner) to divide this container's %s evenly.",
 				volumeId, mountpoint.ArgMemoryTarget, memoryLimitNone, mountpoint.ArgMemoryTarget,
 				memoryLimitEqualSplit, requestField)
 		}
@@ -138,7 +138,7 @@ func (l memoryLimit) targetFor(volumeId string, args mountpoint.Args) int64 {
 	if hasDeclared {
 		klog.Warningf("[%s] Ignoring %s=%s from the PV mountOptions: memoryLimitStrategy=%s "+
 			"gives every Mountpoint on this node an equal %d MiB share of this container's %s. Set "+
-			"memoryLimitStrategy=%s in this mounter's Helm values (under mounter, or its additionalDaemonSets entry's mounter) to honour per-volume targets.",
+			"memoryLimitStrategy=%s in this Mountpoint Runner's Helm values (under mountpointRunner, or its additionalDaemonSets entry's mountpointRunner) to honour per-volume targets.",
 			volumeId, mountpoint.ArgMemoryTarget, declared, memoryLimitEqualSplit, l.shareMiB,
 			requestField, memoryLimitNone)
 	}

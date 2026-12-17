@@ -2,15 +2,15 @@
 # uploading logs.
 #
 # Per-volume targets only take effect when the driver is installed with memoryLimitStrategy "none".
-# Under the default "equalSplit", each volume gets an equal share of the mounter's memory request
+# Under the default "equalSplit", each volume gets an equal share of the Mountpoint Runner's memory request
 # instead, and these targets are ignored with a warning. Install the driver with:
 #
-#   mounter:
+#   mountpointRunner:
 #     maxVolumesPerNode: 2
 #     memoryLimitStrategy: none
 #     resources:
 #       requests:
-#         memory: "6720Mi" # 64Mi for the mounter process + 6144Mi + 512Mi
+#         memory: "6720Mi" # 64Mi for the Mountpoint Runner process + 6144Mi + 512Mi
 #         cpu: "500m"
 #     logLevel: 4
 #

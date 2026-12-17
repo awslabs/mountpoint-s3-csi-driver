@@ -63,9 +63,9 @@ func TestMountError_NamesThisNodesMounterPodAndLogPrefix(t *testing.T) {
 	assert.Contains(t, msg, "Error: Failed to create S3 client")
 	// setupDM's mounter pod on this node, not a label selector spanning every node's mounter.
 	assert.Contains(t, msg, "Logs: `kubectl logs")
-	assert.Contains(t, msg, "s3-csi-mounter-abcde -c mounter")
+	assert.Contains(t, msg, "s3-csi-mountpoint-runner-abcde -c mountpoint-runner")
 	assert.Contains(t, msg, "grep -F '["+testCtx.volumeID+"]'")
-	assertNotContainsStr(t, msg, "-l app=s3-csi-mounter`")
+	assertNotContainsStr(t, msg, "-l app=s3-csi-mountpoint-runner`")
 }
 
 func TestMountError_MounterNotDiscovered_HintIsNodeScoped(t *testing.T) {
@@ -77,7 +77,7 @@ func TestMountError_MounterNotDiscovered_HintIsNodeScoped(t *testing.T) {
 
 	err := dm.Mount(context.Background(), "bucket", target,
 		credentialprovider.ProvideContext{VolumeID: volumeID, WorkloadPodID: "pod-uid-1"}, nil, mountpoint.Args{}, "", nil)
-	assert.Contains(t, err.Error(), "no usable mounter on node node-a")
+	assert.Contains(t, err.Error(), "no usable Mountpoint Runner Pod on node node-a")
 	assert.Contains(t, err.Error(), "--field-selector spec.nodeName=node-a")
 }
 
@@ -96,7 +96,7 @@ func TestMountError_EmptyErrorFileFailsFastWithAMessage(t *testing.T) {
 	if time.Since(start) > 5*time.Second {
 		t.Fatalf("took %v; an empty error file must not wait for the mount timeout", time.Since(start))
 	}
-	assert.Contains(t, err.Error(), "the mounter reported no reason. Logs: ")
+	assert.Contains(t, err.Error(), "the Mountpoint Runner reported no reason. Logs: ")
 	assertNotContainsStr(t, err.Error(), "failed: .")
 }
 

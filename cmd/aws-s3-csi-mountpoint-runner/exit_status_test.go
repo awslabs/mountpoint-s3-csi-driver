@@ -45,7 +45,7 @@ func TestErrorFile_SIGKILL_ReportsSignalAndOOMHint(t *testing.T) {
 		want   []string
 	}{
 		"equalSplit": {memoryLimit{strategy: memoryLimitEqualSplit, shareMiB: 1008},
-			[]string{"--memory-target to (mounter.resources.requests.memory - 64Mi - in-memory cache) / mounter.maxVolumesPerNode (or the same keys of its additionalDaemonSets entry); to lower it, raise maxVolumesPerNode or lower the request"}},
+			[]string{"--memory-target to (mountpointRunner.resources.requests.memory - 64Mi - in-memory cache) / mountpointRunner.maxVolumesPerNode (or the same keys of its additionalDaemonSets entry); to lower it, raise maxVolumesPerNode or lower the request"}},
 		"none": {memoryLimit{strategy: memoryLimitNone},
 			[]string{"set or lower --memory-target in the PV mountOptions"}},
 	} {
