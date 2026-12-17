@@ -666,11 +666,16 @@ See [Reserving a PersistentVolume](https://kubernetes.io/docs/concepts/storage/p
 > If multiple PVs use the same `volumeHandle`, only one is processed.
 > For more information, see ["I'm trying to use multiple S3 volumes in the same Pod but my Pod is stuck at `ContainerCreating` status"](./TROUBLESHOOTING.md#im-trying-to-use-multiple-s3-volumes-in-the-same-pod-but-my-pod-is-stuck-at-containercreating-status) in our troubleshooting guide.
 
-### Changing a PV's settings
+### Using different PV configuration values
 
-To change a PV's `volumeAttributes` or `mountOptions`, create a new PV and PVC and move your workload to it. Kubernetes doesn't allow editing `volumeAttributes`: the edit fails with `spec.persistentvolumesource is immutable after creation`. A new PV also keeps your workload running: a PV with a new name gets its own Mountpoint on each node that runs its Pods, so old and new Pods run side by side while a rolling update moves them over. Deleting a PV or PVC deletes nothing in your bucket. Replace `s3-pv` and `s3-pvc` below with the old PV's and PVC's names, and the `<...>` values with your own.
+You can't change a PV's `volumeAttributes`, and you shouldn't change its `mountOptions` while Pods use it. To use different values for either, create a new PV and PVC and move your workload to them.
 
-1. Create a new PV and PVC with the changed settings and new names. Give the PV a new `volumeHandle`, since two PVs with the same `volumeHandle` can't mount on one node, and a `claimRef` naming the new PVC. Wait until the new PVC is `Bound`.
+- `volumeAttributes`: Kubernetes rejects edits to a PV's volume source, which holds its `volumeAttributes`, with `spec.persistentvolumesource is immutable after creation` (see [the PV update validation](https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/apis/core/validation/validation.go#L2207-L2211) in Kubernetes).
+- `mountOptions`: Kubernetes accepts the edit, but the PV's Mountpoint on each node keeps the options it started with. Pods already running keep working, but a new Pod of the PV fails to mount on a node where that Mountpoint still runs, as the end of this section explains.
+
+A new PV keeps your workload running: a PV with a new name gets its own Mountpoint on each node that runs its Pods, so old and new Pods run side by side while a rolling update moves them over. Deleting a PV or PVC deletes nothing in your bucket. Replace `s3-pv` and `s3-pvc` below with the old PV's and PVC's names, and the `<...>` values with your own.
+
+1. Create a new PV and PVC with the new values and new names. Give the PV a new `volumeHandle`, since two PVs with the same `volumeHandle` can't mount on one node, and a `claimRef` naming the new PVC. Wait until the new PVC is `Bound`.
 
 2. Change the `claimName` in the workload's Pod template to the new PVC. A Deployment's, DaemonSet's or StatefulSet's rolling update then moves its Pods to the new PV. Recreate any Pod that no controller owns with the new `claimName`.
 

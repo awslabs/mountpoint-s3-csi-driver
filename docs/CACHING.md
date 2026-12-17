@@ -62,7 +62,7 @@ spec:
     - max-cache-size 5000   # in MiB
 ```
 
-Before you switch from `equalSplit` to `none`, give every PV that caches a `max-cache-size`. Your PVs probably don't set it yet, because `equalSplit` ignores it. To add it, create a new PV with it, as [Changing a PV's settings](CONFIGURATION.md#changing-a-pvs-settings) shows.
+Before you switch from `equalSplit` to `none`, give every PV that caches a `max-cache-size`. Your PVs probably don't set it yet, because `equalSplit` ignores it. To add it, create a new PV with it, as [Using different PV configuration values](CONFIGURATION.md#using-different-pv-configuration-values) shows.
 
 ### Step 2: Give each node a cache volume
 
@@ -334,7 +334,7 @@ With `none` strategy, the line is `cache.limitStrategy=none: --max-cache-size is
 
 The Mountpoint Runner uses the `OnDelete` update strategy, so a changed `cache` block reaches a node only when you replace the node's Mountpoint Runner Pod. A changed top-level `mountpointRunner.cache` also applies to every `additionalDaemonSets` entry that copies it, so replace those entries' Mountpoint Runner Pods too. Replacing a Mountpoint Runner Pod breaks every S3 mount on its node. If you use Helm 4's `--wait` or `--rollback-on-failure`, or deploy with Flux, see [Upgrading with Helm and GitOps tools](UPGRADING.md#upgrading-with-helm-and-gitops-tools) first. After you apply the change with `helm upgrade` or in the EKS add-on's configuration values, replace each node's Mountpoint Runner Pod as [Replacing a node's Mountpoint Runner Pod](UPGRADING.md#replacing-a-nodes-mountpoint-runner-pod) shows.
 
-To change a PV's cache settings, such as turning its cache on or off, see [Changing a PV's settings](CONFIGURATION.md#changing-a-pvs-settings).
+To give a PV different cache settings, such as turning its cache on or off, see [Using different PV configuration values](CONFIGURATION.md#using-different-pv-configuration-values).
 
 ## Shared Cache
 
