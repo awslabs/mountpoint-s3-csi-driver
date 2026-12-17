@@ -73,6 +73,8 @@ kubectl get pods -n kube-system -l app=s3-csi-mountpoint-runner -o wide
 
 If a Mountpoint Runner Pod doesn't become ready, fix its values and upgrade again, then delete that Pod so that it's recreated with the new values, as the Mountpoint Runner uses the `OnDelete` update strategy.
 
+The Mountpoint Runner DaemonSet is new in v3, so this first upgrade starts every Mountpoint Runner Pod from the new template, and Helm 4's `--wait` or Flux wait for it as usual. Later upgrades and `mountpointRunner` changes don't replace the Mountpoint Runner Pods: if you use Helm 4 or Flux, configure them as in [Upgrading with Helm and GitOps tools](UPGRADING.md#upgrading-with-helm-and-gitops-tools) before then.
+
 ### After you upgrade
 
 - **Running Pods keep their v1 or v2 mounts** until they're recreated, and the driver keeps refreshing their credentials. New Pods, and recreated ones, use v3 mounts.
