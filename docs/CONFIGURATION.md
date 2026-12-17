@@ -691,7 +691,7 @@ The new PV starts with an empty cache. During the rollout, a node running Pods o
 
 You can also edit a PV's `mountOptions`, or recreate the PV and PVC under the same names, but only while no Pod uses the PV. This suits a PVC whose name can't change, such as one from a StatefulSet's `volumeClaimTemplates`. Scale the workload to zero (a controller recreates any Pod you delete), edit the PV (or delete the PVC and PV and apply them again, first removing `spec.claimRef.uid` and `spec.claimRef.resourceVersion` from the PV so the PVC binds), then scale it back up.
 
-If a PV's `mountOptions` change while its Pods run, each running Pod gets repeated `FailedMount` events with `mount options mismatch`, and the driver stops refreshing its credentials, so its S3 requests can fail within about an hour. A new Pod of the PV on that node fails to mount. To recover, revert the edit, or stop every Pod of the PV and start them again.
+If a PV's `mountOptions` change while its Pods run, the running Pods keep working with the old options, because the PV's Mountpoint on each node keeps the options it started with. On a node where that Mountpoint still runs, a new Pod of the PV fails to mount, with a `FailedMount` event that says `mount options mismatch`, until every Pod using the old Mountpoint there has stopped. On other nodes, the new Pod mounts with the new options, so the PV runs with different options on different nodes. A rolling update can stall: a new Pod placed on a node where old Pods still run can't mount, and the controller keeps those old Pods until the new Pod is ready. To get every Pod onto the new options, scale every workload that uses the PV to zero, wait until their Pods are gone, then scale them back up.
 
 ### Process sharing
 

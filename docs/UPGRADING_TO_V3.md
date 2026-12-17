@@ -184,7 +184,7 @@ Choose how PVs share the node's cache volume, with Step 1 of [CACHING.md](CACHIN
 
 If you choose `none` strategy, add `max-cache-size` (in MiB) to every PV that caches and does not set it yet. A PV without it has no cache upper bounds on the v3 driver, and on a node-disk cache can fill the node's disk until the kubelet evicts workload pods. Start from 95% of the PV's v2 size: for `2Gi`, `max-cache-size 1945`. While a PV uses `cache: emptyDir`, keep its `max-cache-size` at or below its `cacheEmptyDirSizeLimit`, or else the v2 driver, from v2.5.0, fails every mount of the PV.
 
-On v2, add the option to live PVs, for example with `kubectl edit pv <name>`: v2 keeps running pods mounted and starts new pods with the new option. After you upgrade to v3, don't edit a PV's `mountOptions` while its pods run. [Changing a PV's settings](CONFIGURATION.md#changing-a-pvs-settings) shows what to do instead.
+On v2, add the option to live PVs, for example with `kubectl edit pv <name>`: v2 keeps running pods mounted and starts new pods with the new option. v3 also keeps running pods on the PV's old mount options, but on a node where those pods run, a new pod fails to mount until every pod using the PV there has stopped. So after you upgrade to v3, create a new PV instead, as [Changing a PV's settings](CONFIGURATION.md#changing-a-pvs-settings) shows.
 
 ### When you upgrade the driver
 
