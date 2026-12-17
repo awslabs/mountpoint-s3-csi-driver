@@ -144,7 +144,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			pod2 := e2epod.MakePod(f.Namespace.Name, map[string]string{"kubernetes.io/hostname": targetNode}, []*v1.PersistentVolumeClaim{pvc2}, admissionapi.LevelBaseline, "")
 			pod2, err := createPodWithoutWaiting(ctx, f.ClientSet, f.Namespace.Name, pod2)
 			framework.ExpectNoError(err)
-			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2) }()
+			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2)) }()
 
 			assertPodFailsToMount(ctx, f, pod2, "volumeHandles must be unique per PV")
 		})
@@ -175,7 +175,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			pod2 := e2epod.MakePod(f.Namespace.Name, map[string]string{"kubernetes.io/hostname": targetNode}, []*v1.PersistentVolumeClaim{pvc2}, admissionapi.LevelBaseline, "")
 			pod2, err := createPodWithoutWaiting(ctx, f.ClientSet, f.Namespace.Name, pod2)
 			framework.ExpectNoError(err)
-			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2) }()
+			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2)) }()
 
 			assertPodFailsToMount(ctx, f, pod2, "volumeHandles must be unique per PV")
 		})
@@ -191,7 +191,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			pod1, err := createPod(ctx, f.ClientSet, f.Namespace.Name, pod1)
 			framework.ExpectNoError(err)
 			targetNode := pod1.Spec.NodeName
-			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pod1) }()
+			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod1)) }()
 
 			// Verify first pod works
 			checkWriteToPathSucceedEventually(ctx, f, pod1, "/mnt/volume1/from-pod1.txt", 512, time.Now().UTC().UnixNano())
@@ -202,7 +202,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			pod2.Spec.SecurityContext = &v1.PodSecurityContext{FSGroup: ptrInt64(2000)}
 			pod2, err = createPodWithoutWaiting(ctx, f.ClientSet, f.Namespace.Name, pod2)
 			framework.ExpectNoError(err)
-			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2) }()
+			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2)) }()
 
 			// Wait and verify the pod does NOT become Running (mount should be rejected)
 			ginkgo.By("Verifying second pod fails to start due to fsGroup mismatch")
@@ -234,7 +234,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			pod2.Spec.SecurityContext = &v1.PodSecurityContext{FSGroup: ptrInt64(2000)}
 			pod2, err = createPod(ctx, f.ClientSet, f.Namespace.Name, pod2)
 			framework.ExpectNoError(err)
-			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2) }()
+			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2)) }()
 
 			// Verify the new pod can read/write
 			ginkgo.By("Verifying second pod with different fsGroup can read and write")
@@ -262,7 +262,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			pod1, err = createPod(ctx, f.ClientSet, f.Namespace.Name, pod1)
 			framework.ExpectNoError(err)
 			targetNode := pod1.Spec.NodeName
-			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pod1) }()
+			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod1)) }()
 
 			// Verify first pod works
 			checkWriteToPathSucceedEventually(ctx, f, pod1, "/mnt/volume1/from-sa-default.txt", 512, time.Now().UTC().UnixNano())
@@ -273,7 +273,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			pod2.Spec.ServiceAccountName = sa2.Name
 			pod2, err = createPod(ctx, f.ClientSet, f.Namespace.Name, pod2)
 			framework.ExpectNoError(err)
-			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2) }()
+			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2)) }()
 
 			// Both pods should be able to read/write
 			ginkgo.By("Verifying both pods can read and write to shared volume")
@@ -292,7 +292,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			pod1, err := createPod(ctx, f.ClientSet, f.Namespace.Name, pod1)
 			framework.ExpectNoError(err)
 			targetNode := pod1.Spec.NodeName
-			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pod1) }()
+			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod1)) }()
 
 			// Concurrently create 4 more pods on the same node
 			ginkgo.By(fmt.Sprintf("Concurrently creating 4 pods on node %s", targetNode))
@@ -327,7 +327,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			var concPods []*v1.Pod
 			for pod := range podsCh {
 				concPods = append(concPods, pod)
-				defer func(p *v1.Pod) { e2epod.DeletePodWithWait(ctx, f.ClientSet, p) }(pod)
+				defer func(p *v1.Pod) { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, p)) }(pod)
 			}
 			gomega.Expect(len(concPods)).To(gomega.Equal(concurrentPods))
 
@@ -405,7 +405,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			var newPods []*v1.Pod
 			for pod := range newPodsCh {
 				newPods = append(newPods, pod)
-				defer func(p *v1.Pod) { e2epod.DeletePodWithWait(ctx, f.ClientSet, p) }(pod)
+				defer func(p *v1.Pod) { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, p)) }(pod)
 			}
 
 			// pod 2 (never deleted) should still have access
@@ -419,7 +419,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			}
 
 			// Clean up pod 2
-			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pods[2]) }()
+			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pods[2])) }()
 		})
 
 		ginkgo.It("should handle rapid pod churn on the same volume", func(ctx context.Context) {
@@ -458,7 +458,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			finalPod := e2epod.MakePod(f.Namespace.Name, map[string]string{"kubernetes.io/hostname": targetNode}, []*v1.PersistentVolumeClaim{resource.Pvc}, admissionapi.LevelBaseline, "")
 			finalPod, err := createPod(ctx, f.ClientSet, f.Namespace.Name, finalPod)
 			framework.ExpectNoError(err)
-			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, finalPod) }()
+			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, finalPod)) }()
 
 			for i := range iterations {
 				path := fmt.Sprintf("/mnt/volume1/churn-%d.txt", i)
@@ -555,7 +555,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 				pod, err := createPod(ctx, f.ClientSet, f.Namespace.Name, pod)
 				framework.ExpectNoError(err, "failed to create gen2 pod %d", i)
 				gen2Pods = append(gen2Pods, pod)
-				defer func(p *v1.Pod) { e2epod.DeletePodWithWait(ctx, f.ClientSet, p) }(pod)
+				defer func(p *v1.Pod) { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, p)) }(pod)
 			}
 
 			// Gen2 pods should be able to read gen1 data (persisted in S3)
@@ -635,7 +635,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			pod2 := e2epod.MakePod(f.Namespace.Name, map[string]string{"kubernetes.io/hostname": targetNode}, []*v1.PersistentVolumeClaim{resource.Pvc}, admissionapi.LevelBaseline, "")
 			pod2, err := createPod(ctx, f.ClientSet, f.Namespace.Name, pod2)
 			framework.ExpectNoError(err)
-			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2) }()
+			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2)) }()
 
 			// New pod should read data written before the restart
 			ginkgo.By("Verifying new pod can read data written before CSI node restart")
@@ -814,11 +814,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 				framework.ExpectNoError(err, "failed to create new pod %d after mounter crash", i)
 				newPods = append(newPods, pod)
 			}
-			defer func() {
-				for _, p := range newPods {
-					e2epod.DeletePodWithWait(ctx, f.ClientSet, p)
-				}
-			}()
+			defer deletePodsInOrder(ctx, f, newPods)
 
 			// All new pods should have healthy I/O
 			ginkgo.By("Verifying all new pods can write and read data")
@@ -906,7 +902,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			pod2 := e2epod.MakePod(f.Namespace.Name, map[string]string{"kubernetes.io/hostname": targetNode}, []*v1.PersistentVolumeClaim{writableResource.Pvc}, admissionapi.LevelBaseline, "")
 			pod2, err := createPod(ctx, f.ClientSet, f.Namespace.Name, pod2)
 			framework.ExpectNoError(err, "failed to create pod 2 with writable mount")
-			defer e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2)
+			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2)) }()
 
 			// Pod 2 should be able to write (proves fresh mount with new params, not stale read-only)
 			ginkgo.By("Verifying pod 2 can write (fresh mount without --read-only)")
@@ -926,7 +922,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			pod1, err := createPod(ctx, f.ClientSet, f.Namespace.Name, pod1)
 			framework.ExpectNoError(err)
 			targetNode := pod1.Spec.NodeName
-			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pod1) }()
+			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod1)) }()
 			checkWriteToPathSucceedEventually(ctx, f, pod1, "/mnt/volume1/from-fsgroup-1000.txt", 512, time.Now().UTC().UnixNano())
 
 			ginkgo.By(fmt.Sprintf("Killing mounter pod on node %s", targetNode))
@@ -941,7 +937,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			pod2.Spec.SecurityContext = &v1.PodSecurityContext{FSGroup: ptrInt64(2000)}
 			pod2, err = createPod(ctx, f.ClientSet, f.Namespace.Name, pod2)
 			framework.ExpectNoError(err)
-			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2) }()
+			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod2)) }()
 			// The periodic cleanup removing the dead mount would hide a rejection, so check there was none.
 			events, err := f.ClientSet.CoreV1().Events(pod2.Namespace).List(ctx, metav1.ListOptions{FieldSelector: "involvedObject.name=" + pod2.Name})
 			framework.ExpectNoError(err)
@@ -963,7 +959,7 @@ func (t *s3CSIPodSharingDaemonsetTestSuite) DefineTests(driver storageframework.
 			pod3.Spec.SecurityContext = &v1.PodSecurityContext{FSGroup: ptrInt64(1000)}
 			pod3, err = createPodWithoutWaiting(ctx, f.ClientSet, f.Namespace.Name, pod3)
 			framework.ExpectNoError(err)
-			defer func() { e2epod.DeletePodWithWait(ctx, f.ClientSet, pod3) }()
+			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod3)) }()
 			assertPodFailsToMount(ctx, f, pod3, "mount options mismatch")
 		})
 	})
@@ -1006,10 +1002,13 @@ func createPodOnNode(ctx context.Context, f *framework.Framework, nodeName strin
 }
 
 // deletePodsInOrder deletes pods sequentially in the order they appear in the slice.
+// It tries every pod before failing, so one failed delete does not leave the rest running.
 func deletePodsInOrder(ctx context.Context, f *framework.Framework, pods []*v1.Pod) {
+	var errs []error
 	for _, pod := range pods {
-		e2epod.DeletePodWithWait(ctx, f.ClientSet, pod)
+		errs = append(errs, e2epod.DeletePodWithWait(ctx, f.ClientSet, pod))
 	}
+	framework.ExpectNoError(errors.NewAggregate(errs))
 }
 
 // checkCrossReadWriteDaemonset verifies that two pods sharing a mount can see each other's writes.
@@ -1117,7 +1116,9 @@ func countFuseMountsForVolume(ctx context.Context, f *framework.Framework, nodeN
 		}
 
 		count := 0
-		fmt.Sscanf(strings.TrimSpace(stdout), "%d", &count)
+		if _, err := fmt.Sscanf(strings.TrimSpace(stdout), "%d", &count); err != nil {
+			return -1, fmt.Errorf("parse mount count %q: %w", stdout, err)
+		}
 		framework.Logf("Found %d FUSE source mount(s) for volume %s on node %s", count, volumeID, nodeName)
 		result = count
 		return count, nil
@@ -1481,7 +1482,10 @@ func countMountpointProcessesForVolume(ctx context.Context, f *framework.Framewo
 	}
 
 	count := 0
-	fmt.Sscanf(strings.TrimSpace(stdout), "%d", &count)
+	if _, err := fmt.Sscanf(strings.TrimSpace(stdout), "%d", &count); err != nil {
+		framework.Logf("parse mount-s3 process count %q failed (retrying): %v", stdout, err)
+		return -1
+	}
 	framework.Logf("mount-s3 process count for bucket %s on node %s: %d", bucketName, nodeName, count)
 	return count
 }

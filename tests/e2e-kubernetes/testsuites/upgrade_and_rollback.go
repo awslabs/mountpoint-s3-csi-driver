@@ -549,7 +549,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		// Terminate Set B + Set C (test termination after upgrade)
 		framework.Logf("Terminating Set B and Set C workloads to test termination after upgrade...")
 		for _, pod := range slices.Concat(fullAccessPodsSetB, readOnlyAccessPodsSetB, fullAccessPodsSetC, readOnlyAccessPodsSetC) {
-			e2epod.DeletePodWithWait(ctx, f.ClientSet, pod)
+			framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod))
 		}
 		framework.Logf("Set B and Set C terminated successfully.")
 
@@ -564,7 +564,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		if isMajorVersionUpgrade {
 			framework.Logf("Major version upgrade: Set A remains running, terminating Set D workloads before rollback (new-version workloads can't survive rollback to the previous major)...")
 			for _, pod := range slices.Concat(fullAccessPodsSetD, readOnlyAccessPodsSetD) {
-				e2epod.DeletePodWithWait(ctx, f.ClientSet, pod)
+				framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod))
 			}
 		} else {
 			framework.Logf("Set A and Set D remain running.")
@@ -615,7 +615,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 				podsToTerminate = slices.Concat(podsToTerminate, fullAccessPodsSetD, readOnlyAccessPodsSetD)
 			}
 			for _, pod := range podsToTerminate {
-				e2epod.DeletePodWithWait(ctx, f.ClientSet, pod)
+				framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod))
 			}
 			framework.Logf("Post-rollback workloads terminated successfully")
 		}()
