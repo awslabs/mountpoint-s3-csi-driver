@@ -409,8 +409,8 @@ func checkWriteToPathSucceedEventually(ctx context.Context, f *framework.Framewo
 
 // Labels and container names of the two driver daemonsets.
 const (
-	mounterPodLabel      = "app=s3-csi-mounter"
-	mounterContainerName = "mounter"
+	mounterPodLabel      = "app=s3-csi-mountpoint-runner"
+	mounterContainerName = "mountpoint-runner"
 	csiNodePodLabel      = "app=s3-csi-node"
 	csiNodeContainerName = "s3-plugin"
 )

@@ -1,6 +1,6 @@
 # Upgrading Mountpoint for Amazon S3 CSI Driver to v3
 
-In v3, every Mountpoint process on a node runs in one mounter Pod, `s3-csi-mounter`, instead of in a Mountpoint Pod per volume. See [ARCHITECTURE.md](ARCHITECTURE.md). This guide covers:
+In v3, every Mountpoint process on a node runs in one Mountpoint Runner Pod, `s3-csi-mountpoint-runner`, instead of in a Mountpoint Pod per volume. See [ARCHITECTURE.md](ARCHITECTURE.md). This guide covers:
 
 - [Upgrading from v1 or v2 to v3](#upgrading-from-v1-or-v2-to-v3)
 - [Rolling back to v2 or v1](#rolling-back-to-v2-or-v1)
@@ -14,15 +14,15 @@ To upgrade from one v3 release to another, roll back to an earlier v3 release, o
 
 v3 has these breaking changes compared to v2. Check each one against your cluster, and make the changes it needs before you upgrade.
 
-- **Every node reserves room for the mounter.** The mounter Pod reserves its memory and CPU on every node that runs the driver, 4Gi and 500m by default, whether or not any S3 volume is mounted. Size it for your nodes and workloads with [MEMORY.md](MEMORY.md). To give different nodes different settings, see [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md), and make sure no node matches more than one pair, including the default pair.
-- **Each node mounts a limited number of S3 volumes,** 4 by default. The scheduler doesn't place a Pod on a node that would go over it. Set it with `mounter.maxVolumesPerNode`: see [Limit S3 volumes per node](CONFIGURATION.md#limit-s3-volumes-per-node-maxvolumespernode).
+- **Every node reserves room for the Mountpoint Runner.** The Mountpoint Runner Pod reserves its memory and CPU on every node that runs the driver, 4Gi and 500m by default, whether or not any S3 volume is mounted. Size it for your nodes and workloads with [MEMORY.md](MEMORY.md). To give different nodes different settings, see [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md), and make sure no node matches more than one pair, including the default pair.
+- **Each node mounts a limited number of S3 volumes,** 4 by default. The scheduler doesn't place a Pod on a node that would go over it. Set it with `mountpointRunner.maxVolumesPerNode`: see [Limit S3 volumes per node](CONFIGURATION.md#limit-s3-volumes-per-node-maxvolumespernode).
 - **New nodes need the startup taint.** Without it, the scheduler can place more S3 volumes on a new node than its limit, and the Pods past the limit stay in `ContainerCreating`. Add `s3.csi.aws.com/agent-not-ready` to your node groups or Karpenter NodePools before you upgrade; see [Configure node startup taint](CONFIGURATION.md#configure-node-startup-taint) and [AUTOSCALING.md](AUTOSCALING.md).
-- **PVs no longer set their Mountpoint's resources.** v3 ignores the `mountpointContainerResources*` volume attributes. Each volume's memory comes from the mounter's memory request and `mounter.memoryLimitStrategy`, and with the default `equalSplit`, a `--memory-target` in a PV's `mountOptions` is ignored too. See [MEMORY.md](MEMORY.md).
+- **PVs no longer set their Mountpoint's resources.** v3 ignores the `mountpointContainerResources*` volume attributes. Each volume's memory comes from the Mountpoint Runner's memory request and `mountpointRunner.memoryLimitStrategy`, and with the default `equalSplit`, a `--memory-target` in a PV's `mountOptions` is ignored too. See [MEMORY.md](MEMORY.md).
 - **The cache is one volume per node.** v3 ignores the cache type and size a PV asks for, and uses its node's cache volume. If your PVs cache, follow [Upgrading PVs that use the cache](#upgrading-pvs-that-use-the-cache).
 - **v2's headroom feature is gone.** If your workloads add v2's headroom scheduling gate, follow [Upgrading workloads that use v2's headroom scheduling gate](#upgrading-workloads-that-use-v2s-headroom-scheduling-gate).
-- **Some Helm values are removed.** v3 has no Mountpoint Pods or Headroom Pods, so it ignores `mountpointPod.priorityClassName`, `mountpointPod.preemptingPriorityClassName`, `mountpointPod.headroomPriorityClassName`, `mountpointPod.podLabels`, `experimental.headroomPodImage` and `experimental.headroomPodLabels`, without an error. For labels on the mounter Pods, use `mounter.podLabels`.
+- **Some Helm values are removed.** v3 has no Mountpoint Pods or Headroom Pods, so it ignores `mountpointPod.priorityClassName`, `mountpointPod.preemptingPriorityClassName`, `mountpointPod.headroomPriorityClassName`, `mountpointPod.podLabels`, `experimental.headroomPodImage` and `experimental.headroomPodLabels`, without an error. For labels on the Mountpoint Runner Pods, use `mountpointRunner.podLabels`.
 - **The driver doesn't run on EKS Auto Mode's built-in `system` NodePool.** The default `node.affinity` now skips it, as well as Fargate and hybrid nodes. Pods that use S3 volumes need to run on other nodes.
-- **A node's mounter changes only when its Pod is replaced.** Mounter settings and new releases reach a node's mounter only when its Pod is replaced, as it uses the `OnDelete` update strategy. See [UPGRADING.md](UPGRADING.md).
+- **A node's Mountpoint Runner changes only when its Pod is replaced.** Mountpoint Runner settings and new releases reach a node's Mountpoint Runner only when its Pod is replaced, as it uses the `OnDelete` update strategy. See [UPGRADING.md](UPGRADING.md).
 - **Kustomize isn't available for v3.** Upgrade with Helm or the EKS add-on.
 - **Rolling back to v2 or v1 ends the v3 mounts.** See [Rolling back to v2 or v1](#rolling-back-to-v2-or-v1).
 
@@ -32,7 +32,7 @@ If you're upgrading from v1, also read the changes below.
 
 In v1, Mountpoint processes ran on the host, started with `systemd`. In v2 and v3, they run in Pods, so upgrading from v1 also brings these changes:
 
-- **Mountpoint can't use the node's access to IMDS.** Mountpoint runs in the mounter Pod, not on the host, so it can only reach the [Instance Metadata Service (IMDS)](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html) if Pods on the node can. [Amazon EKS best practices](https://docs.aws.amazon.com/eks/latest/best-practices/identity-and-access-management.html#_restrict_access_to_the_instance_profile_assigned_to_the_worker_node) recommend blocking Pods' access to IMDS, by requiring IMDSv2 and setting the hop limit to `1`. On such nodes, Mountpoint can't detect the Region by itself, and [driver-level credentials with node IAM profiles](CONFIGURATION.md#driver-level-credentials-with-node-iam-profiles) don't work. To check whether Pods on your nodes can reach IMDS, run a test Pod:
+- **Mountpoint can't use the node's access to IMDS.** Mountpoint runs in the Mountpoint Runner Pod, not on the host, so it can only reach the [Instance Metadata Service (IMDS)](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html) if Pods on the node can. [Amazon EKS best practices](https://docs.aws.amazon.com/eks/latest/best-practices/identity-and-access-management.html#_restrict_access_to_the_instance_profile_assigned_to_the_worker_node) recommend blocking Pods' access to IMDS, by requiring IMDSv2 and setting the hop limit to `1`. On such nodes, Mountpoint can't detect the Region by itself, and [driver-level credentials with node IAM profiles](CONFIGURATION.md#driver-level-credentials-with-node-iam-profiles) don't work. To check whether Pods on your nodes can reach IMDS, run a test Pod:
 
   ```bash
   kubectl run imds-test --restart=Never --rm -it --image=amazonlinux:2 -- bash -c '
@@ -49,7 +49,7 @@ In v1, Mountpoint processes ran on the host, started with `systemd`. In v2 and v
   - If the driver uses the node's IAM role for credentials, move it to [EKS Pod Identity](CONFIGURATION.md#driver-level-credentials-with-eks-pod-identity) or [IRSA](CONFIGURATION.md#driver-level-credentials-with-irsa).
 - **Mountpoint runs as a non-root user.** The driver sets the permissions on the cache and the mount for you. Only a workload that relies on Mountpoint running as root (`0`) is affected.
 - **The driver respects `fsGroup`** in a Pod's `securityContext`. See [Delegating volume permission and ownership change to CSI driver](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#delegating-volume-permission-and-ownership-change-to-csi-driver).
-- **Mountpoint logs go to `kubectl logs`** of the mounter Pod, not to `journalctl` or a `--log-directory`. See [LOGGING.md](LOGGING.md).
+- **Mountpoint logs go to `kubectl logs`** of the Mountpoint Runner Pod, not to `journalctl` or a `--log-directory`. See [LOGGING.md](LOGGING.md).
 - **The driver tolerates all taints by default.** To keep v1's behaviour, set `node.tolerateAllTaints: false`. See [Configure driver toleration settings](CONFIGURATION.md#configure-driver-toleration-settings).
 
 ### Upgrade
@@ -62,18 +62,18 @@ helm upgrade aws-mountpoint-s3-csi-driver aws-mountpoint-s3-csi-driver/aws-mount
     --namespace kube-system --values <your-values.yaml>
 ```
 
-or update the EKS add-on to a v3 version, with your configuration: see [Update an Amazon EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/updating-an-add-on.html) in the Amazon EKS User Guide. Don't use `--reuse-values`: it renders the v3 chart on v2's values, which miss v3 values such as `mounter.maxVolumesPerNode`.
+or update the EKS add-on to a v3 version, with your configuration: see [Update an Amazon EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/updating-an-add-on.html) in the Amazon EKS User Guide. Don't use `--reuse-values`: it renders the v3 chart on v2's values, which miss v3 values such as `mountpointRunner.maxVolumesPerNode`.
 
-Then check that each node runs one `s3-csi-node` Pod and one `s3-csi-mounter` Pod:
+Then check that each node runs one `s3-csi-node` Pod and one `s3-csi-mountpoint-runner` Pod:
 
 ```bash
 kubectl rollout status daemonset s3-csi-node -n kube-system
-kubectl get pods -n kube-system -l app=s3-csi-mounter -o wide
+kubectl get pods -n kube-system -l app=s3-csi-mountpoint-runner -o wide
 ```
 
-If a mounter Pod doesn't become ready, fix its values and upgrade again, then delete that Pod so that it's recreated with the new values, as the mounter uses the `OnDelete` update strategy.
+If a Mountpoint Runner Pod doesn't become ready, fix its values and upgrade again, then delete that Pod so that it's recreated with the new values, as the Mountpoint Runner uses the `OnDelete` update strategy.
 
-The mounter DaemonSet is new in v3, so this first upgrade starts every mounter Pod from the new template, and Helm 4's `--wait` or Flux wait for it as usual. Later upgrades and `mounter` changes don't replace the mounter Pods: if you use Helm 4 or Flux, configure them as in [Upgrading with Helm and GitOps tools](UPGRADING.md#upgrading-with-helm-and-gitops-tools) before then.
+The Mountpoint Runner DaemonSet is new in v3, so this first upgrade starts every Mountpoint Runner Pod from the new template, and Helm 4's `--wait` or Flux wait for it as usual. Later upgrades and `mountpointRunner` changes don't replace the Mountpoint Runner Pods: if you use Helm 4 or Flux, configure them as in [Upgrading with Helm and GitOps tools](UPGRADING.md#upgrading-with-helm-and-gitops-tools) before then.
 
 ### After you upgrade
 
@@ -90,7 +90,7 @@ The mounter DaemonSet is new in v3, so this first upgrade starts every mounter P
 
 ## Rolling back to v2 or v1
 
-Rolling back to v2 or v1 removes the mounter Pods, which ends the v3 mounts. Pods that have run since before the upgrade keep their v2 Mountpoint Pods or v1 mounts, which don't go through the mounter, so they keep running through the rollback, and v2 or v1 serves them again.
+Rolling back to v2 or v1 removes the Mountpoint Runner Pods, which ends the v3 mounts. Pods that have run since before the upgrade keep their v2 Mountpoint Pods or v1 mounts, which don't go through the Mountpoint Runner, so they keep running through the rollback, and v2 or v1 serves them again.
 
 1. **If your PVs cache:** v2 rejects `cache: enabled` and `cache: disabled`, so before you downgrade to v2, recreate every PV that sets either value, and its PVC, while every pod that uses them is stopped. v1 ignores both values, so on v1 such a PV mounts without a cache. To keep a PV caching, give it v2 cache attributes for v2, or the `cache <dir>` mount option for v1, which needs that directory on each node.
 2. **Stop the Pods on v3 mounts**, and scale down or delete the workloads they belong to. These commands need `jq`.
@@ -127,7 +127,7 @@ Rolling back to v2 or v1 removes the mounter Pods, which ends the v3 mounts. Pod
 
 ### What changes for a PV that caches
 
-In v2, each mount ran in its own Mountpoint Pod, with [a cache volume the PV described](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2/docs/CACHING.md). In v3, every Mountpoint process on a node runs in one mounter Pod, `s3-csi-mounter`, so the node has [one cache volume](CACHING.md#local-data-cache), set in your Helm values or EKS add-on configuration.
+In v2, each mount ran in its own Mountpoint Pod, with [a cache volume the PV described](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2/docs/CACHING.md). In v3, every Mountpoint process on a node runs in one Mountpoint Runner Pod, `s3-csi-mountpoint-runner`, so the node has [one cache volume](CACHING.md#local-data-cache), set in your Helm values or EKS add-on configuration.
 
 PVs now only need to opt in to use the cache volume. See the comparison below for cache `volumeAttributes`:
 
@@ -185,7 +185,7 @@ You can add the option to a live PV on v2, for example with `kubectl edit pv <na
 
 ### When you upgrade the driver
 
-Upgrade the driver to v3 with a cache volume, and the `cache.limitStrategy` you chose, in your Helm values or EKS add-on configuration. On v3, a PV that caches fails to mount on a node without a cache volume. Start from the `mounter` examples in [CACHING.md](CACHING.md#step-2-give-each-node-a-cache-volume), and size the volume depending on your strategy. The largest v2 size used is a good starting point for the cache volume size. On a node-disk cache, remember to leave room for the v1 or v2 caches of pods that are still running.
+Upgrade the driver to v3 with a cache volume, and the `cache.limitStrategy` you chose, in your Helm values or EKS add-on configuration. On v3, a PV that caches fails to mount on a node without a cache volume. Start from the `mountpointRunner` examples in [CACHING.md](CACHING.md#step-2-give-each-node-a-cache-volume), and size the volume depending on your strategy. The largest v2 size used is a good starting point for the cache volume size. On a node-disk cache, remember to leave room for the v1 or v2 caches of pods that are still running.
 
 Running pods keep their v1 or v2 mount and cache until they are recreated.
 

@@ -1,6 +1,6 @@
 // DaemonsetMounter is the primary side of the two-daemonset architecture: where the primary daemonset
 // (s3-csi-node, privileged) performs FUSE mounts and passes file descriptors (fds) to the secondary
-// daemonset (s3-csi-mounter, unprivileged) which runs mount-s3 to serve S3 I/O.
+// daemonset (s3-csi-mountpoint-runner, unprivileged) which runs mount-s3 to serve S3 I/O.
 //
 // The two daemonsets communicate through the secondary daemonset's emptyDir volume (commDir). The
 // primary daemonset discovers the secondary pod, its comm dir and whether it has a cache volume,
@@ -65,7 +65,7 @@ import (
 )
 
 const (
-	mounterPodLabel = "app=s3-csi-mounter"
+	mounterPodLabel = "app=s3-csi-mountpoint-runner"
 	CommVolumeName  = "comm"
 	MountSockName   = "mount.sock"
 
@@ -94,7 +94,7 @@ const (
 	cleanupHealthCheckTimeout = 10 * time.Second
 )
 
-var mounterNamespace = os.Getenv("MOUNTER_NAMESPACE")
+var mounterNamespace = os.Getenv("MOUNTPOINT_RUNNER_NAMESPACE")
 
 var mountpointPodNamespace = os.Getenv("MOUNTPOINT_NAMESPACE")
 
@@ -105,26 +105,26 @@ const (
 	// csiNodeImageEnv carries this CSI node's own image reference. The chart renders it with the same
 	// helper as the s3-plugin and mounter container images, so it equals the CSI node's `image:`.
 	csiNodeImageEnv = "CSI_NODE_IMAGE"
-	// mounterContainerName is the container in the s3-csi-mounter pod that runs Mountpoint.
-	mounterContainerName = "mounter"
+	// mounterContainerName is the container in the s3-csi-mountpoint-runner pod that runs Mountpoint.
+	mounterContainerName = "mountpoint-runner"
 )
 
 // Exported for error matching in tests.
 var (
 	ErrCommDirDiscoveryFailed = errors.New("comm dir discovery failed")
-	ErrMultipleMounterPods    = errors.New("multiple running mounter pods found")
-	ErrNoRunningMounterPod    = errors.New("no running mounter pod found")
+	ErrMultipleMounterPods    = errors.New("multiple running Mountpoint Runner Pods found")
+	ErrNoRunningMounterPod    = errors.New("no running Mountpoint Runner Pod found")
 )
 
 // mounterPod is what this node's driver needs from the mounter pod, resolved when it is discovered.
 type mounterPod struct {
 	// name is the mounter pod's name, for log hints.
 	name string
-	// daemonSetName is the DaemonSet running the mounter pod: s3-csi-mounter, or s3-csi-mounter-<name> for an additionalDaemonSets entry.
+	// daemonSetName is the DaemonSet running the mounter pod: s3-csi-mountpoint-runner, or s3-csi-mountpoint-runner-<name> for an additionalDaemonSets entry.
 	daemonSetName string
 	// comm directory for communicating with mounter pod.
 	commDir string
-	// cacheVolume is the volume named `cache` the mounter pod mounts for its Mountpoints, or nil if it has none.
+	// cacheVolume is the volume named `cache` the Mountpoint Runner Pod mounts for its Mountpoints, or nil if it has none.
 	cacheVolume *corev1.Volume
 	// image is the mounter container's `image:` ("" if the container is missing). It is fixed for the
 	// pod's lifetime; a new mounter pod gets a new comm dir, which triggers re-discovery.
@@ -206,7 +206,7 @@ func NewDaemonsetMounter(clientset kubernetes.Interface, nodeID string, mount *m
 	credProvider credentialprovider.ProviderInterface, mountSyscall mountSyscallFunc, bindMountSyscall bindMountSyscallFunc, mountInfoProvider mountInfoProviderFunc, kubernetesVersion string, variant cluster.Variant) *DaemonsetMounter {
 	ownImage := os.Getenv(csiNodeImageEnv)
 	if ownImage == "" {
-		klog.Warningf("DaemonsetMounter: %s is not set; the s3-csi-node / mounter image check is disabled", csiNodeImageEnv)
+		klog.Warningf("DaemonsetMounter: %s is not set; the s3-csi-node / Mountpoint Runner image check is disabled", csiNodeImageEnv)
 	}
 	return &DaemonsetMounter{
 		ownImage:          ownImage,
@@ -359,7 +359,7 @@ func (dm *DaemonsetMounter) Mount(ctx context.Context, bucketName string, target
 	if mounter == nil {
 		// Look again now rather than on the backed-off schedule, since a workload is waiting for it.
 		dm.requestRediscovery()
-		return fmt.Errorf("no usable mounter on node %s yet, so it can't mount new S3 volumes. "+
+		return fmt.Errorf("no usable Mountpoint Runner Pod on node %s yet, so it can't mount new S3 volumes. "+
 			"Kubelet retries the mount until it can. %s", dm.nodeID, dm.helpMessageForCheckingMounterPodStatus())
 	}
 
@@ -1034,13 +1034,13 @@ func (dm *DaemonsetMounter) cleanupMount(entry *MountEntry, credentialCtx creden
 func (dm *DaemonsetMounter) mountFailedError(commDir, volumeID, reason string) error {
 	reason = strings.TrimRight(reason, ". ")
 	if reason == "" {
-		reason = "the mounter reported no reason"
+		reason = "the Mountpoint Runner reported no reason"
 	}
 	return fmt.Errorf("%s. %s", reason, dm.helpMessageForGettingMounterLogs(commDir, volumeID))
 }
 
 // helpMessageForGettingMounterLogs returns a command that shows this node's Mountpoint log lines for
-// volumeID: the mounter prefixes each with `[<volumeID>]`. It names the mounter pod that owns commDir
+// volumeID: the mounter prefixes each with `[<volumeID>]`. It names the Mountpoint Runner Pod that owns commDir
 // when that is the one discovered, as a label selector would span every node's mounter and show only
 // 10 lines of each.
 func (dm *DaemonsetMounter) helpMessageForGettingMounterLogs(commDir, volumeID string) string {
@@ -1056,11 +1056,11 @@ func (dm *DaemonsetMounter) helpMessageForGettingLogsOf(mp *mounterPod, volumeID
 	logsOf := func(pod string) string {
 		return fmt.Sprintf("`kubectl logs %s%s -c %s | grep -F '[%s]'`", namespaceFlag(), pod, mounterContainerName, volumeID)
 	}
-	const previous = " (--previous after a mounter restart)"
+	const previous = " (--previous after a Mountpoint Runner restart)"
 	if mp != nil && mp.name != "" {
 		return "Logs: " + logsOf(mp.name) + previous
 	}
-	return dm.helpMessageForCheckingMounterPodStatus() + ", then: " + logsOf("<mounter-pod>") + previous
+	return dm.helpMessageForCheckingMounterPodStatus() + ", then: " + logsOf("<mountpoint-runner-pod>") + previous
 }
 
 // helpMessageForGettingNodeLogs returns a command that finds this node's s3-csi-node pod, whose
@@ -1072,13 +1072,13 @@ func (dm *DaemonsetMounter) helpMessageForGettingNodeLogs() string {
 
 // helpMessageForCheckingMounterPodStatus returns a command that shows this node's mounter pod, and what to look for.
 func (dm *DaemonsetMounter) helpMessageForCheckingMounterPodStatus() string {
-	return fmt.Sprintf("You can check this node's mounter pod by running: `kubectl get pods %s-l %s --field-selector spec.nodeName=%s`. "+
+	return fmt.Sprintf("You can check this node's Mountpoint Runner Pod by running: `kubectl get pods %s-l %s --field-selector spec.nodeName=%s`. "+
 		"A Pending one shows why in `kubectl describe pod`, for example not enough free memory or CPU on the node for its resources.requests. "+
 		"More than one on a node means it matches both the top-level node values and an additionalDaemonSets entry, or two entries",
 		namespaceFlag(), mounterPodLabel, dm.nodeID)
 }
 
-// namespaceFlag is the `-n <namespace> ` of the mounter pods, or "" if unknown.
+// namespaceFlag is the `-n <namespace> ` of the Mountpoint Runner Pods, or "" if unknown.
 func namespaceFlag() string {
 	if mounterNamespace == "" {
 		return ""
@@ -1471,7 +1471,7 @@ func (dm *DaemonsetMounter) DiscoverMounter(ctx context.Context) error {
 		return false, nil
 	})
 	if err != nil {
-		return fmt.Errorf("%w, check that the mounter is running on this node (last: %w): %w", ErrCommDirDiscoveryFailed, lastErr, err)
+		return fmt.Errorf("%w, check that the Mountpoint Runner Pod is running on this node (last: %w): %w", ErrCommDirDiscoveryFailed, lastErr, err)
 	}
 	return nil
 }
@@ -1545,7 +1545,7 @@ func (dm *DaemonsetMounter) checkCommDir() bool {
 	}
 	dm.setMounter(mounter)
 	dm.lastCommDir = mounter.commDir
-	klog.V(2).Infof("DaemonsetMounter: re-discovered mounter: %s", mounter.commDir)
+	klog.V(2).Infof("DaemonsetMounter: re-discovered Mountpoint Runner Pod: %s", mounter.commDir)
 	return true
 }
 
@@ -1765,7 +1765,7 @@ func (dm *DaemonsetMounter) tryDiscoverMounter(ctx context.Context) (*mounterPod
 		mounter.daemonSetName = owner.Name
 	}
 
-	klog.V(4).Infof("DaemonsetMounter: discovered mounter pod %s (uid=%s), comm dir: %s, %s, image: %s",
+	klog.V(4).Infof("DaemonsetMounter: discovered Mountpoint Runner Pod %s (uid=%s), comm dir: %s, %s, image: %s",
 		running[0].Name, running[0].UID, mounter.commDir, cacheVolumeSummary(mounter.cacheVolume), mounter.image)
 	if msg := dm.imageMismatchWarning(mounter); msg != "" {
 		klog.Warning(msg)
@@ -1788,7 +1788,7 @@ func (dm *DaemonsetMounter) runningMounterPods(ctx context.Context) ([]corev1.Po
 		FieldSelector: "spec.nodeName=" + dm.nodeID,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to list mounter pods on node %s: %w", dm.nodeID, err)
+		return nil, fmt.Errorf("failed to list Mountpoint Runner Pods on node %s: %w", dm.nodeID, err)
 	}
 
 	var running []corev1.Pod
@@ -1855,11 +1855,11 @@ func (dm *DaemonsetMounter) imageMismatchWarning(mounter *mounterPod) string {
 		return ""
 	}
 	return fmt.Sprintf("image mismatch on node %[1]s: s3-csi-node runs %[2]q, %[5]s runs %[3]q. "+
-		"Mounts are still served. Recycling the node updates the mounter; if that is not feasible, update it in place: "+
+		"Mounts are still served. Recycling the node updates the Mountpoint Runner Pod; if that is not feasible, update it in place: "+
 		"`kubectl cordon %[1]s`, "+
 		"`kubectl drain %[1]s --ignore-daemonsets`, "+
-		"`kubectl delete pod -n %[4]s -l app=s3-csi-mounter --field-selector spec.nodeName=%[1]s`, "+
-		"then `kubectl uncordon %[1]s`. Deleting the mounter pod without draining the node first breaks all active mounts on it.",
+		"`kubectl delete pod -n %[4]s -l app=s3-csi-mountpoint-runner --field-selector spec.nodeName=%[1]s`, "+
+		"then `kubectl uncordon %[1]s`. Deleting the Mountpoint Runner Pod without draining the node first breaks all active mounts on it.",
 		dm.nodeID, dm.ownImage, mounter.image, mounterNamespace, mounter.daemonSetName)
 }
 
