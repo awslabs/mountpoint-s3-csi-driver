@@ -75,7 +75,7 @@ An upgrade, or a change to a `mounter` value, changes the mounter DaemonSet's Po
 | Flux `Kustomization` that applies the chart's rendered manifests (from `helm template`) | Don't set `wait: true`, and leave the mounter DaemonSets out of `healthChecks`. Otherwise every reconciliation fails its health check (`HealthCheckFailed`) and the `Kustomization` stays `Progressing`, until you replace the mounters. A `Kustomization` that applies a `HelmRelease` follows the `HelmRelease` row instead. |
 | Argo CD | No change needed. Argo CD reports an `OnDelete` DaemonSet as `Healthy` once its template is applied. |
 
-With the waiting tools, the upgrade only completes if every mounter Pod is replaced before the timeout, for example by recycling all nodes during the upgrade. A longer timeout doesn't help on its own, since the Pods are never replaced without you.
+With the waiting tools, the upgrade only completes if every mounter Pod is replaced before the timeout, by any of the ways in [Replacing a node's mounter](#replacing-a-nodes-mounter). A longer timeout doesn't help on its own, since the Pods are never replaced without you.
 
 ## Replacing a node's mounter
 
