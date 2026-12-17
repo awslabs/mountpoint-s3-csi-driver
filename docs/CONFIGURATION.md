@@ -666,7 +666,7 @@ See [Reserving a PersistentVolume](https://kubernetes.io/docs/concepts/storage/p
 > If multiple PVs use the same `volumeHandle`, only one is processed.
 > For more information, see ["I'm trying to use multiple S3 volumes in the same Pod but my Pod is stuck at `ContainerCreating` status"](./TROUBLESHOOTING.md#im-trying-to-use-multiple-s3-volumes-in-the-same-pod-but-my-pod-is-stuck-at-containercreating-status) in our troubleshooting guide.
 
-### Changing a PV
+### Changing a PV's settings
 
 To change a PV's `volumeAttributes` or `mountOptions`, create a new PV and PVC and move your workload to it. Kubernetes doesn't allow editing `volumeAttributes`: the edit fails with `spec.persistentvolumesource is immutable after creation`. A new PV also keeps your workload running: a PV with a new name gets its own Mountpoint on each node that runs its Pods, so old and new Pods run side by side while a rolling update moves them over. Deleting a PV or PVC deletes nothing in your bucket. Replace `s3-pv` and `s3-pvc` below with the old PV's and PVC's names, and the `<...>` values with your own.
 

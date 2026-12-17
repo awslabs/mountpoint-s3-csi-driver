@@ -184,7 +184,7 @@ Choose how PVs share the node's cache volume, with Step 1 of [CACHING.md](CACHIN
 
 If you choose `none` strategy, add `max-cache-size` (in MiB) to every PV that caches and does not set it yet. A PV without it has no cache upper bounds on the v3 driver, and on a node-disk cache can fill the node's disk until the kubelet evicts workload pods. Start from 95% of the PV's v2 size: for `2Gi`, `max-cache-size 1945`. While a PV uses `cache: emptyDir`, keep its `max-cache-size` at or below its `cacheEmptyDirSizeLimit`, or else the v2 driver, from v2.5.0, fails every mount of the PV.
 
-You can add the option to a live PV on v2, for example with `kubectl edit pv <name>`.
+On v2, add the option to live PVs, for example with `kubectl edit pv <name>`: v2 keeps running pods mounted and starts new pods with the new option. After you upgrade to v3, don't edit a PV's `mountOptions` while its pods run. [Changing a PV's settings](CONFIGURATION.md#changing-a-pvs-settings) shows what to do instead.
 
 ### When you upgrade the driver
 
@@ -194,9 +194,7 @@ Running pods keep their v1 or v2 mount and cache until they are recreated.
 
 ### After you upgrade the driver
 
-Once you no longer plan to [downgrade to v2](#rolling-back-to-v2-or-v1), we recommend switching each PV to `cache: enabled`, so the PV no longer shows a cache type and size that v3 ignores. Kubernetes does not allow editing a PV's `volumeAttributes`, so switching a PV means stopping every pod that uses the PV, and recreating it and its PVC with `cache: enabled` in place of its v1 or v2 cache settings.
-
-[Changing a PV](CONFIGURATION.md#changing-a-pv) gives the steps, including how to move a workload to a new PV and PVC without stopping it.
+Keep your existing PVs as they are: they keep working on v3. Write new PVs with `cache: enabled`. To move an existing PV to `cache: enabled`, so it no longer shows a cache type and size that v3 ignores, create a new PV and PVC and move the workload to them, as [Changing a PV's settings](CONFIGURATION.md#changing-a-pvs-settings) shows. Do this only once you no longer plan to [downgrade to v2](#rolling-back-to-v2-or-v1).
 
 ## Upgrading workloads that use v2's headroom scheduling gate
 

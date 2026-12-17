@@ -62,6 +62,8 @@ spec:
     - max-cache-size 5000   # in MiB
 ```
 
+Before you switch from `equalSplit` to `none`, give every PV that caches a `max-cache-size`. Your PVs probably don't set it yet, because `equalSplit` ignores it. To add it, create a new PV with it, as [Changing a PV's settings](CONFIGURATION.md#changing-a-pvs-settings) shows.
+
 ### Step 2: Give each node a cache volume
 
 The CSI Driver allows you to configure an [emptyDir](https://kubernetes.io/docs/concepts/storage/volumes/#emptydir) or a [generic ephemeral volume](https://kubernetes.io/docs/concepts/storage/ephemeral-volumes/#generic-ephemeral-volumes) as the cache volume.
@@ -315,11 +317,11 @@ spec:
 
 #### Legacy support
 
-The v2 values `emptyDir` and `ephemeral`, and the v1 `cache <dir>` mount option, also turn the cache on with the node's cache volume. We recommend `cache: enabled` instead. When you switch, remove the `cache <dir>` mount option: a PV that sets it together with any `cache` volume attribute, even `cache: disabled`, fails to mount. The v2 attributes `cacheEmptyDirMedium`, `cacheEmptyDirSizeLimit`, `cacheEphemeralStorageClassName` and `cacheEphemeralStorageResourceRequest` are ignored. For a PV that still uses any of these v1 or v2 settings, s3-csi-node logs a warning when a pod mounts it.
+The v2 values `emptyDir` and `ephemeral`, and the v1 `cache <dir>` mount option, also turn the cache on with the node's cache volume. Use `cache: enabled` for new PVs. Don't switch your existing PVs. If you need a different one, create a new PV, as [Changing a PV's settings](CONFIGURATION.md#changing-a-pvs-settings) shows, and leave the `cache <dir>` mount option out of it: a PV that sets it together with any `cache` volume attribute, even `cache: disabled`, fails to mount. The v2 attributes `cacheEmptyDirMedium`, `cacheEmptyDirSizeLimit`, `cacheEphemeralStorageClassName` and `cacheEphemeralStorageResourceRequest` are ignored. For a PV that still uses any of these v1 or v2 settings, s3-csi-node logs a warning when a pod mounts it.
 
 ### Verifying the configuration
 
-The Mountpoint Runner logs its cache strategy when it starts, and the warnings in the [Step 1](#step-1-choose-how-pvs-share-the-cache-volume) table when a PV mounts:
+The Mountpoint Runner logs the warnings in the [Step 1](#step-1-choose-how-pvs-share-the-cache-volume) table each time a PV's Mountpoint starts on a node. It logs its cache strategy when it starts:
 
 ```sh
 $ kubectl logs -n kube-system <mountpoint-runner-pod> | grep cache.limitStrategy
@@ -332,7 +334,7 @@ With `none` strategy, the line is `cache.limitStrategy=none: --max-cache-size is
 
 The mounter uses the `OnDelete` update strategy, so a changed `cache` block reaches a node only when you replace the node's mounter Pod. A changed top-level `mounter.cache` also applies to every `additionalDaemonSets` entry that copies it, so replace those entries' mounter Pods too. Replacing a mounter Pod breaks every S3 mount on its node. After you apply the change with `helm upgrade` or in the EKS add-on's configuration values, replace each node's mounter as [Replacing a node's mounter](UPGRADING.md#replacing-a-nodes-mounter) shows.
 
-To change a PV's cache settings, such as turning its cache on or off, see [Changing a PV](CONFIGURATION.md#changing-a-pv).
+To change a PV's cache settings, such as turning its cache on or off, see [Changing a PV's settings](CONFIGURATION.md#changing-a-pvs-settings).
 
 ## Shared Cache
 
