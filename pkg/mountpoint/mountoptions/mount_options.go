@@ -90,7 +90,7 @@ const unixSocketDialRetryInterval = 5 * time.Millisecond
 // dialWithRetry tries to connect to Unix socket `sockPath` with retries until `ctx` is cancelled or hits the deadline.
 // It retries on two errors:
 //   - [syscall.ENOENT] returned when the Unix socket does not exists,
-//     which might be the case until Mountpoint Pod calls [Recv].
+//     which might be the case until the Mountpoint Runner calls [Recv].
 //   - [syscall.ECONNREFUSED] returned when the Unix socket exists, but no one accepts the connection yet,
 //     which might be the case between the calls [net.Listen] and [net.Listener.Accept] in [Recv].
 func dialWithRetry(ctx context.Context, sockPath string) (*net.UnixConn, error) {
