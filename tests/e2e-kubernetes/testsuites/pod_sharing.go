@@ -460,7 +460,8 @@ func verifyPodsShareMountpointPod(ctx context.Context, f *framework.Framework, p
 	var s3paNames []string
 	var mountpointPodNames []string
 	var s3paList *crdv2.MountpointS3PodAttachmentList
-	framework.Gomega().Eventually(ctx, framework.HandleRetry(func(ctx context.Context) (bool, error) {
+	gomega.Eventually(ctx, func(ctx context.Context) (bool, error) {
+		s3paNames, mountpointPodNames = nil, nil
 		list, err := f.DynamicClient.Resource(s3paGVR).List(ctx, metav1.ListOptions{})
 		if err != nil {
 			return false, err
@@ -491,7 +492,7 @@ func verifyPodsShareMountpointPod(ctx context.Context, f *framework.Framework, p
 		}
 
 		return false, err
-	})).WithTimeout(defaultTimeout).WithPolling(defaultInterval).Should(gomega.BeTrue())
+	}).WithTimeout(defaultTimeout).WithPolling(defaultInterval).Should(gomega.BeTrue())
 
 	return s3paNames, mountpointPodNames
 }
@@ -500,7 +501,8 @@ func verifyPodsHaveDifferentMountpointPods(ctx context.Context, f *framework.Fra
 	var s3paNames []string
 	var mountpointPodNames []string
 	var s3paList *crdv2.MountpointS3PodAttachmentList
-	framework.Gomega().Eventually(ctx, framework.HandleRetry(func(ctx context.Context) (bool, error) {
+	gomega.Eventually(ctx, func(ctx context.Context) (bool, error) {
+		s3paNames = nil
 		list, err := f.DynamicClient.Resource(s3paGVR).List(ctx, metav1.ListOptions{})
 		if err != nil {
 			return false, fmt.Errorf("failed to list S3PodAttachments: %w", err)
@@ -522,7 +524,7 @@ func verifyPodsHaveDifferentMountpointPods(ctx context.Context, f *framework.Fra
 		}
 
 		return matchCount == len(pods), nil
-	})).WithTimeout(defaultTimeout).WithPolling(defaultInterval).Should(gomega.BeTrue())
+	}).WithTimeout(defaultTimeout).WithPolling(defaultInterval).Should(gomega.BeTrue())
 
 	podToMountpointPod := make(map[string]string)
 	for _, s3pa := range s3paList.Items {
@@ -538,16 +540,16 @@ func verifyPodsHaveDifferentMountpointPods(ctx context.Context, f *framework.Fra
 		podUID := string(pod.UID)
 		mpPodName, exists := podToMountpointPod[podUID]
 
-		framework.Gomega().Expect(exists).To(gomega.BeTrue())
+		gomega.Expect(exists).To(gomega.BeTrue())
 
 		_, alreadySeen := seenMountpointPods[mpPodName]
-		framework.Gomega().Expect(alreadySeen).To(gomega.BeFalse())
+		gomega.Expect(alreadySeen).To(gomega.BeFalse())
 
 		seenMountpointPods[mpPodName] = true
 		mountpointPodNames = append(mountpointPodNames, mpPodName)
 	}
 
-	framework.Gomega().Expect(len(seenMountpointPods)).To(gomega.Equal(len(pods)))
+	gomega.Expect(len(seenMountpointPods)).To(gomega.Equal(len(pods)))
 
 	return s3paNames, mountpointPodNames
 }

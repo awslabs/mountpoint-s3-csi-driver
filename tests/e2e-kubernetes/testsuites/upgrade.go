@@ -379,7 +379,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		// Terminate Set B + Set C (test termination after upgrade)
 		framework.Logf("Terminating Set B and Set C workloads to test termination after upgrade...")
 		for _, pod := range slices.Concat(fullAccessPodsSetB, readOnlyAccessPodsSetB, fullAccessPodsSetC, readOnlyAccessPodsSetC) {
-			e2epod.DeletePodWithWait(ctx, f.ClientSet, pod)
+			framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod))
 		}
 		framework.Logf("Set B and Set C terminated successfully. Set A and Set D remain running.")
 
@@ -420,7 +420,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 			// Terminate Set A + D + E (test termination after rollback)
 			framework.Logf("Terminating Set A, Set D, and Set E workloads to test termination after rollback...")
 			for _, pod := range slices.Concat(fullAccessPodsSetA, readOnlyAccessPodsSetA, fullAccessPodsSetD, readOnlyAccessPodsSetD, fullAccessPodsSetE, readOnlyAccessPodsSetE) {
-				e2epod.DeletePodWithWait(ctx, f.ClientSet, pod)
+				framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod))
 			}
 			framework.Logf("Set A, Set D, and Set E terminated successfully")
 		}()

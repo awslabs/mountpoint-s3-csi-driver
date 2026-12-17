@@ -140,7 +140,7 @@ func (t *s3CSIPerformanceTestSuite) DefineTests(driver storageframework.TestDriv
 			go func(podId int) {
 				defer ginkgo.GinkgoRecover()
 				defer wg.Done()
-				e2epod.VerifyExecInPodSucceed(ctx, f, pods[podId], "apt-get update && apt-get install fio -y")
+				framework.ExpectNoError(e2epod.VerifyExecInPodSucceed(ctx, f, pods[podId], "apt-get update && apt-get install fio -y"))
 			}(i)
 		}
 		wg.Wait()

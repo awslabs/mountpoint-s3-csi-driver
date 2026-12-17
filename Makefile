@@ -183,6 +183,18 @@ e2e: e2e-controller
 	popd; \
 	exit $$EXIT_CODE
 
+# Keep in sync with the golangci-lint-action version in .github/workflows/unit-tests.yaml.
+GOLANGCI_LINT_VERSION = v2.15.0
+GOLANGCI_LINT = $(CURDIR)/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)/golangci-lint
+
+$(GOLANGCI_LINT):
+	curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/$(GOLANGCI_LINT_VERSION)/install.sh | sh -s -- -b $(@D) $(GOLANGCI_LINT_VERSION)
+
+.PHONY: lint
+lint: $(GOLANGCI_LINT) download_go_deps
+	$(GOLANGCI_LINT) run ./...
+	cd tests/e2e-kubernetes && ../../hack/retry.sh go mod download && $(GOLANGCI_LINT) run ./...
+
 .PHONY: check_style
 check_style:
 	test -z "$$(gofmt -d . | tee /dev/stderr)"
