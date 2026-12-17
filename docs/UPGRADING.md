@@ -71,39 +71,9 @@ An upgrade, or a change to a `mounter` value, changes the mounter DaemonSet's Po
 |---|---|
 | Helm 3 | Works with or without `--wait` and `--atomic`. Helm 3 doesn't wait for an `OnDelete` DaemonSet's Pods. |
 | Helm 4 | Use `--wait=legacy`, or neither `--wait` nor `--rollback-on-failure`. Helm 4's `--wait` (the `watcher` strategy) times out and marks the release as failed. `--rollback-on-failure` waits the same way, and on the timeout rolls the release back, reverting the upgrade. To use it, add `--wait=legacy`. |
-| Flux `HelmRelease` | Use a `HelmRepository` source for `https://awslabs.github.io/mountpoint-s3-csi-driver` and set `spec.upgrade.disableWait: true`, as in the example below. Without it, the release becomes `UpgradeFailed` once `spec.timeout` passes, and stays `UpgradeFailed` even after you replace the mounters, until the next upgrade. |
+| Flux `HelmRelease` | Use a `HelmRepository` source for `https://awslabs.github.io/mountpoint-s3-csi-driver`, not a Git source of this repository, and set `spec.upgrade.disableWait: true`. Without it, the release becomes `UpgradeFailed` once `spec.timeout` passes, and stays `UpgradeFailed` even after you replace the mounters, until the next upgrade. |
 | Flux `Kustomization` that applies the chart's rendered manifests (from `helm template`) | Don't set `wait: true`, and leave the mounter DaemonSets out of `healthChecks`. Otherwise every reconciliation fails its health check (`HealthCheckFailed`) and the `Kustomization` stays `Progressing`, until you replace the mounters. A `Kustomization` that applies a `HelmRelease` follows the `HelmRelease` row instead. |
 | Argo CD | No change needed. Argo CD reports an `OnDelete` DaemonSet as `Healthy` once its template is applied. |
-
-A minimal Flux example:
-```yaml
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: HelmRepository
-metadata:
-  name: aws-mountpoint-s3-csi-driver
-  namespace: kube-system
-spec:
-  url: https://awslabs.github.io/mountpoint-s3-csi-driver
-  interval: 1h
----
-apiVersion: helm.toolkit.fluxcd.io/v2
-kind: HelmRelease
-metadata:
-  name: aws-mountpoint-s3-csi-driver
-  namespace: kube-system
-spec:
-  interval: 10m
-  chart:
-    spec:
-      chart: aws-mountpoint-s3-csi-driver
-      version: "<version>"
-      sourceRef:
-        kind: HelmRepository
-        name: aws-mountpoint-s3-csi-driver
-  upgrade:
-    disableWait: true
-  values: {}  # your values
-```
 
 With the waiting tools, the upgrade only completes if every mounter Pod is replaced before the timeout, by any of the ways in [Replacing a node's mounter](#replacing-a-nodes-mounter). A longer timeout doesn't help on its own, since the Pods are never replaced without you.
 
