@@ -176,8 +176,6 @@ The Mountpoint Runner's CPU use grows with the node's total S3 throughput, which
 
 Throughput above an instance's baseline network bandwidth may not last: many instances can burst above their baseline only for a limited time. See [Amazon EC2 instance network bandwidth](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-network-bandwidth.html).
 
-The read size makes little difference for sequential reads, because Mountpoint prefetches ahead of the application in large requests whatever its read size. On the `m6i.2xlarge`, 256 KiB and 1 MiB reads gave the same throughput within run-to-run variation, and 256 KiB used at most about 5% more CPU.
-
 Once the network is the limit, more busy volumes add little throughput but still add some CPU, because each Mountpoint process has its own overhead. For example, on the `c5.2xlarge`, going from 2 to 4 busy volumes raised throughput by under 10% and the Mountpoint Runner's CPU by about 30%.
 
 CPU use depends on how many reads run at the same time more than on whether they are sequential or random. With one application per volume reading at random offsets in 256 KiB blocks, 16 busy volumes used under 1 vCPU. With 16 concurrent random readers on each of 4 volumes, the Mountpoint Runner on an `m6i.2xlarge` used 3 to 5 vCPU.
