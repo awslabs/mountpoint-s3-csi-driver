@@ -65,13 +65,15 @@ As with an upgrade, `s3-csi-node` rolls back on every node, and each mounter kee
 
 ## Upgrading with Helm and GitOps tools
 
-An upgrade, or a change to a `mounter` value, changes the mounter DaemonSet's Pod template, but its Pods keep running until you [replace them](#replacing-a-nodes-mounter), because it uses the `OnDelete` update strategy. Tools that wait for every Pod to run the new template treat the mounter DaemonSet as still in progress, so they wait until their timeout and then report the upgrade as failed, even though it was applied and mounts keep working. Configure them as follows:
+An upgrade, or a change to a `mounter` value, changes the mounter DaemonSet's Pod template, but its Pods keep running until you [replace them](#replacing-a-nodes-mounter), because it uses the `OnDelete` update strategy. Tools that wait for every Pod to run the new template treat the mounter DaemonSet as still in progress, so they wait until their timeout and then report the upgrade as failed, even though it was applied and mounts keep working.
+
+Whichever tool you use, install the chart from the Helm repository, as in [INSTALL.md](INSTALL.md#helm), not from a GitHub branch of this repository. Then configure the tool as follows:
 
 | Tool | What to use |
 |---|---|
 | Helm 3 | Works with or without `--wait` and `--atomic`. Helm 3 doesn't wait for an `OnDelete` DaemonSet's Pods. |
 | Helm 4 | Use `--wait=legacy`, or neither `--wait` nor `--rollback-on-failure`. Helm 4's `--wait` (the `watcher` strategy) times out and marks the release as failed. `--rollback-on-failure` waits the same way, and on the timeout rolls the release back, reverting the upgrade. To use it, add `--wait=legacy`. |
-| Flux `HelmRelease` | Use a `HelmRepository` source for `https://awslabs.github.io/mountpoint-s3-csi-driver`, not a Git source of this repository, and set `spec.upgrade.disableWait: true`. Without it, the release becomes `UpgradeFailed` once `spec.timeout` passes, and stays `UpgradeFailed` even after you replace the mounters, until the next upgrade. |
+| Flux `HelmRelease` | Set `spec.upgrade.disableWait: true`. Without it, the release becomes `UpgradeFailed` once `spec.timeout` passes, and stays `UpgradeFailed` even after you replace the mounters, until the next upgrade. |
 | Flux `Kustomization` that applies the chart's rendered manifests (from `helm template`) | Don't set `wait: true`, and leave the mounter DaemonSets out of `healthChecks`. Otherwise every reconciliation fails its health check (`HealthCheckFailed`) and the `Kustomization` stays `Progressing`, until you replace the mounters. A `Kustomization` that applies a `HelmRelease` follows the `HelmRelease` row instead. |
 | Argo CD | No change needed. Argo CD reports an `OnDelete` DaemonSet as `Healthy` once its template is applied. |
 
