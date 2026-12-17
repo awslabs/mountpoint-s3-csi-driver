@@ -8,10 +8,13 @@ import (
 
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	crdv2 "github.com/awslabs/mountpoint-s3-csi-driver/pkg/api/v2"
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/credentialprovider"
@@ -247,6 +250,137 @@ func TestStaleAttachmentCleanerDeletesEmptyS3PA(t *testing.T) {
 			// Deleted once it is still unchanged on the next pass
 			assert.NoError(t, cleaner.RunCleanup(ctx))
 			assertS3PADeleted(t, c, s3pa.Name)
+		})
+	}
+}
+
+func TestStaleAttachmentCleanerRemovesMissingMountpointPods(t *testing.T) {
+	ctx := context.Background()
+	workloadPod := &corev1.Pod{Name: "workload-b", Namespace: "default", UID: "uid-b"}
+	s3pa := newS3PA("s3pa-missing-mp", map[string][]crdv2.WorkloadAttachment{
+		"mp-gone": {{WorkloadPodUID: "uid-b", AttachmentTime: metav1.NewTime(time.Now().UTC().Add(-staleAttachmentThreshold - time.Second))}},
+		// Kept, as a new Mountpoint Pod might not be in the cache yet
+		"mp-new": {{WorkloadPodUID: "uid-c", AttachmentTime: metav1.NewTime(time.Now().UTC())}},
+	})
+	c, reconciler := newReconcilerWithObjects(t, s3pa, workloadPod)
+	reconciler.staleWorkloads = make(chan event.GenericEvent, 1)
+	cleaner := NewStaleAttachmentCleaner(reconciler)
+
+	assert.NoError(t, cleaner.RunCleanup(ctx))
+
+	assert.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(s3pa), s3pa))
+	if _, ok := s3pa.Spec.MountpointS3PodAttachments["mp-gone"]; ok {
+		t.Error("expected missing Mountpoint Pod to be removed from MountpointS3PodAttachment")
+	}
+	if _, ok := s3pa.Spec.MountpointS3PodAttachments["mp-new"]; !ok {
+		t.Error("expected new Mountpoint Pod to be kept in MountpointS3PodAttachment")
+	}
+	select {
+	case e := <-reconciler.staleWorkloads:
+		assert.Equals(t, workloadPod.Name, e.Object.GetName())
+	default:
+		t.Error("expected workload pod of missing Mountpoint Pod to be reconciled again")
+	}
+}
+
+func TestStaleAttachmentCleanerRemovesEmptyMountpointPodBeforeAnnotating(t *testing.T) {
+	ctx := context.Background()
+	attachments := activeAttachments()
+	attachments["mp-empty"] = []crdv2.WorkloadAttachment{}
+	s3pa := newS3PA("s3pa-empty-mp", attachments)
+	mpPod := &corev1.Pod{Name: "mp-empty", Namespace: testPodConfig().Namespace}
+	c, reconciler := newReconcilerWithObjects(t, s3pa, mpPod)
+	cleaner := NewStaleAttachmentCleaner(reconciler)
+
+	assert.NoError(t, cleaner.RunCleanup(ctx))
+
+	assert.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(s3pa), s3pa))
+	if _, ok := s3pa.Spec.MountpointS3PodAttachments["mp-empty"]; ok {
+		t.Error("expected empty Mountpoint Pod to be removed from MountpointS3PodAttachment")
+	}
+	assert.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(mpPod), mpPod))
+	assert.Equals(t, "true", mpPod.Annotations[mppod.AnnotationNeedsUnmount])
+}
+
+func TestStaleAttachmentCleanerAnnotatesOrphanedMountpointPods(t *testing.T) {
+	ctx := context.Background()
+	namespace := testPodConfig().Namespace
+	old := metav1.NewTime(time.Now().UTC().Add(-staleAttachmentThreshold - time.Second))
+	orphaned := &corev1.Pod{Name: "mp-orphaned", Namespace: namespace, CreationTimestamp: old}
+	notOrphaned := []*corev1.Pod{
+		// Referenced by the S3PodAttachment
+		{Name: "mp-active", Namespace: namespace, CreationTimestamp: old},
+		// Its S3PodAttachment might not be in the cache yet
+		{Name: "mp-new", Namespace: namespace, CreationTimestamp: metav1.NewTime(time.Now().UTC())},
+		{Name: "hr-orphaned", Namespace: namespace, CreationTimestamp: old},
+		{Name: "workload", Namespace: "default", CreationTimestamp: old},
+	}
+	objects := []client.Object{newS3PA("s3pa-active", activeAttachments()), orphaned}
+	for _, pod := range notOrphaned {
+		objects = append(objects, pod)
+	}
+	c, reconciler := newReconcilerWithObjects(t, objects...)
+	cleaner := NewStaleAttachmentCleaner(reconciler)
+
+	assert.NoError(t, cleaner.RunCleanup(ctx))
+
+	assert.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(orphaned), orphaned))
+	assert.Equals(t, "true", orphaned.Annotations[mppod.AnnotationNeedsUnmount])
+	for _, pod := range notOrphaned {
+		assert.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(pod), pod))
+		if _, ok := pod.Annotations[mppod.AnnotationNeedsUnmount]; ok {
+			t.Errorf("expected Pod %q not to be annotated", pod.Name)
+		}
+	}
+}
+
+func TestStaleAttachmentCleanerDoesNotAnnotateMountpointPodIfRemovalFails(t *testing.T) {
+	ctx := context.Background()
+	attachments := activeAttachments()
+	attachments["mp-empty"] = []crdv2.WorkloadAttachment{}
+	s3pa := newS3PA("s3pa-empty-mp", attachments)
+	mpPod := &corev1.Pod{Name: "mp-empty", Namespace: testPodConfig().Namespace,
+		CreationTimestamp: metav1.NewTime(time.Now().UTC().Add(-staleAttachmentThreshold - time.Second))}
+	c := fake.NewClientBuilder().
+		WithScheme(testScheme()).
+		WithObjects(s3pa, mpPod).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+				// A reconcile assigned a new workload to it in the meantime
+				return apierrors.NewConflict(schema.GroupResource{}, obj.GetName(), nil)
+			},
+		}).
+		Build()
+	reconciler := &Reconciler{Client: c, mountpointPodConfig: testPodConfig(), s3paExpectations: newExpectations()}
+	cleaner := NewStaleAttachmentCleaner(reconciler)
+
+	assert.NoError(t, cleaner.RunCleanup(ctx))
+
+	assert.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(mpPod), mpPod))
+	if _, ok := mpPod.Annotations[mppod.AnnotationNeedsUnmount]; ok {
+		t.Error("expected Mountpoint Pod still in MountpointS3PodAttachment not to be annotated")
+	}
+}
+
+func TestReconcilerRequeuesWorkloadOfMissingMountpointPod(t *testing.T) {
+	// Until the stale attachment cleaner removes it, or while the cache hasn't observed that yet
+	for name, tc := range map[string]struct {
+		objects []client.Object
+		requeue bool
+	}{
+		"Mountpoint Pod is missing": {requeue: Requeue},
+		"Mountpoint Pod exists":     {objects: []client.Object{&corev1.Pod{Name: "mp-1", Namespace: testPodConfig().Namespace}}, requeue: DontRequeue},
+	} {
+		t.Run(name, func(t *testing.T) {
+			workloadPod := &corev1.Pod{Name: "workload-b", Namespace: "default", UID: "uid-b"}
+			s3pa := newS3PA("s3pa", map[string][]crdv2.WorkloadAttachment{
+				"mp-1": {{WorkloadPodUID: "uid-b", AttachmentTime: metav1.NewTime(time.Now().UTC())}},
+			})
+			_, reconciler := newReconcilerWithObjects(t, append(tc.objects, s3pa)...)
+
+			requeue, err := reconciler.handleExistingS3PodAttachment(context.Background(), workloadPod, nil, s3pa, testFilters(), mppod.DefaultPriorityClass, logr.Discard())
+			assert.NoError(t, err)
+			assert.Equals(t, tc.requeue, requeue)
 		})
 	}
 }
