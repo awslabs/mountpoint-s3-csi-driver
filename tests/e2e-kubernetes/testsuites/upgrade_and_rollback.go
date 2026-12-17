@@ -124,7 +124,7 @@ func crossesMajorVersion(from, to string) bool {
 }
 
 // isV2ToV3Upgrade reports whether upgrading from chart version from to chart version to goes from V2 (a Mountpoint Pod
-// per volume) to V3 (the mounter DaemonSet). On top of the usual checks, the test then creates two workloads that are
+// per volume) to V3 (the Mountpoint Runner DaemonSet). On top of the usual checks, the test then creates two workloads that are
 // stuck on V2 when the driver is upgraded, and checks that V3 recovers both and cleans up after them:
 //   - one whose V2 Mountpoint Pod can't be scheduled, so it's Pending at the upgrade, and
 //   - one carrying V2's headroom scheduling gate, which the V2 controller leaves in place with headroom off. The
@@ -138,9 +138,9 @@ func isV2ToV3Upgrade(from, to string) bool {
 }
 
 // isDaemonsetSkewUpgrade reports whether upgrading from chart version from to chart version to stays within one major
-// version with the mounter DaemonSet, V3 or later. Its update strategy is OnDelete, so after the upgrade every mounter
-// still runs the previous version under the new CSI node, and the test recycles one node's mounter to also run the
-// previous CSI node on the new mounter after the rollback. A major-version upgrade isn't one: its rollback can't serve
+// version with the Mountpoint Runner DaemonSet, V3 or later. Its update strategy is OnDelete, so after the upgrade every
+// Mountpoint Runner still runs the previous version under the new CSI node, and the test recycles one node's Mountpoint
+// Runner to also run the previous CSI node on the new Mountpoint Runner after the rollback. A major-version upgrade isn't one: its rollback can't serve
 // the new version's mounts.
 func isDaemonsetSkewUpgrade(from, to string) bool {
 	fromMajor, ok := majorVersion(from)
@@ -484,8 +484,9 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		chartPath := pullCSIDriver(settings, cfg, fromVersion)
 		installCSIDriver(cfg, fromVersion, chartPath)
 
-		// On a V3 skew run, skewNode is the node whose mounter is recycled after the upgrade, so the rolled-back CSI
-		// node serves mounts on a new mounter there. Set A to D stay off it: recycling a mounter breaks every mount on
+		// On a V3 skew run, skewNode is the node whose Mountpoint Runner is recycled after the upgrade, so the
+		// rolled-back CSI node serves mounts on a new Mountpoint Runner there. Set A to D stay off it: recycling a
+		// Mountpoint Runner breaks every mount on
 		// its node. Set E and F run on it. On other runs, every set goes anywhere.
 		var skewNode, oldImage string
 		var placeOffSkewNode, placeOnSkewNode placement
@@ -493,7 +494,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 			skewNode = pickSkewNode(ctx, f)
 			placeOffSkewNode, placeOnSkewNode = offNode(skewNode), onNode(skewNode)
 			oldImage = csiNodeImageOn(ctx, f, skewNode)
-			framework.Logf("Node %q will run the new mounter under the rolled-back CSI node", skewNode)
+			framework.Logf("Node %q will run the new Mountpoint Runner under the rolled-back CSI node", skewNode)
 		}
 
 		// Configure driver-level IRSA with "S3ReadOnlyAccess" policy
@@ -510,9 +511,9 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		// Set C	|After upgrade	| Test upgrade + termination after upgrade	|After upgrade monitoring
 		// Set D	|After upgrade	| Test new version works; on same-major runs, verify it survives rollback	|Major-version upgrade: before rollback. Otherwise: after rollback monitoring
 		// Set E	|After rollback	| Test new workload creation post-rollback	|After rollback monitoring
-		// Set F	|After upgrade	| V3 skew runs: test the previous CSI node on the new mounter	|After rollback monitoring
+		// Set F	|After upgrade	| V3 skew runs: test the previous CSI node on the new Mountpoint Runner	|After rollback monitoring
 		//
-		// On a V3 skew run, the mounter uses OnDelete, so the sets are served by (CSI node / mounter):
+		// On a V3 skew run, the Mountpoint Runner uses OnDelete, so the sets are served by (CSI node / Mountpoint Runner):
 		//
 		// Set		|Node			|After upgrade	|After rollback
 		//__________|_______________|_______________|_______________
@@ -556,20 +557,33 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 
 		var newImage string
 		if isV3Skew {
-			// The mounter uses OnDelete, so every mounter still runs the previous version under the new CSI node.
+			// The Mountpoint Runner uses OnDelete, so every one still runs the previous version under the new CSI node.
 			newImage = waitForCSINodeImageChange(ctx, f, skewNode, oldImage)
-			By(fmt.Sprintf("Recycling the mounter on %s, so it runs the new version", skewNode))
+			By(fmt.Sprintf("Recycling the Mountpoint Runner on %s, so it runs the new version", skewNode))
 			killMounterPodOnNode(ctx, f, skewNode)
-			waitForMounterImage(ctx, f, skewNode, newImage)
+			waitForRunnerImage(ctx, f, skewNode, newImage)
 		}
 
 		// Create Set C + Set D after the upgrade
 		framework.Logf("Creating Set C and Set D workloads after upgrade...")
 		fullAccessPodsSetC, readOnlyAccessPodsSetC := createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA, placeOffSkewNode)
 		fullAccessPodsSetD, readOnlyAccessPodsSetD := createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA, placeOffSkewNode)
+		if isV3Skew {
+			// Set C and D run the new CSI node on the old Mountpoint Runner, unless the Runner DaemonSet doesn't use OnDelete.
+			var nodes []string
+			for _, pod := range slices.Concat(fullAccessPodsSetC, readOnlyAccessPodsSetC, fullAccessPodsSetD, readOnlyAccessPodsSetD) {
+				if !slices.Contains(nodes, pod.Spec.NodeName) {
+					nodes = append(nodes, pod.Spec.NodeName)
+				}
+			}
+			for _, node := range nodes {
+				waitForCSINodeImage(ctx, f, node, newImage)
+				waitForRunnerImage(ctx, f, node, oldImage)
+			}
+		}
 		var fullAccessPodsSetF, readOnlyAccessPodsSetF []*v1.Pod
 		if isV3Skew {
-			framework.Logf("Creating Set F workloads on %s, which runs the new mounter...", skewNode)
+			framework.Logf("Creating Set F workloads on %s, which runs the new Mountpoint Runner...", skewNode)
 			fullAccessPodsSetF, readOnlyAccessPodsSetF = createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA, placeOnSkewNode)
 		}
 
@@ -646,9 +660,9 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 			rollbackCSIDriver(cfg, f)
 
 			if isV3Skew {
-				// Set F's mounts, and Set E's below, are now served by the previous CSI node on the new mounter.
+				// Set F's mounts, and Set E's below, are now served by the previous CSI node on the new Mountpoint Runner.
 				waitForCSINodeImage(ctx, f, skewNode, oldImage)
-				waitForMounterImage(ctx, f, skewNode, newImage)
+				waitForRunnerImage(ctx, f, skewNode, newImage)
 			}
 
 			// Create Set E after rollback
@@ -738,9 +752,9 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 // buildHelmValuesBase creates Helm values for installation of the previous version, and the base of the new version's,
 // without image overrides so the chart's default image would be used.
 //
-// Both get the V3 mounter values. A V3 previous version's mounters keep serving after the upgrade (OnDelete), with the
-// volume limit they were installed with, so they need room for the sets created then. V1 and V2 charts have no
-// `mounter` values, so they ignore them.
+// Both get the V3 Mountpoint Runner values. A V3 previous version's Mountpoint Runners keep serving after the upgrade
+// (OnDelete), with the volume limit they were installed with, so they need room for the sets created then. V1 and V2
+// charts have no `mountpointRunner` values, so they ignore them.
 func buildHelmValuesBase() map[string]any {
 	return map[string]any{
 		"unsupportedDevInstall": true,
@@ -750,7 +764,7 @@ func buildHelmValuesBase() map[string]any {
 			},
 		},
 		// Disable maxVolumesPerNode limit for tests — the upgrade test creates 12+ PVs on a single node.
-		"mounter": map[string]any{
+		"mountpointRunner": map[string]any{
 			"maxVolumesPerNode":   0,
 			"memoryLimitStrategy": "none",
 			"resources":           map[string]any{"requests": map[string]any{"cpu": "500m", "memory": "2Gi"}},
@@ -1110,24 +1124,29 @@ func (p placement) apply(pod *v1.Pod) {
 	}}
 }
 
-// pickSkewNode returns a ready, schedulable node running both a CSI node and a mounter to recycle the mounter on,
+// pickSkewNode returns a ready, schedulable node running both a CSI node and a Mountpoint Runner to recycle it on,
 // failing if no other such node is left for the sets that must stay off it.
 func pickSkewNode(ctx context.Context, f *framework.Framework) string {
 	GinkgoHelper()
-	nodes, err := e2enode.GetReadySchedulableNodes(ctx, f.ClientSet)
-	framework.ExpectNoError(err)
 	var candidates []string
-	for _, node := range nodes.Items {
-		_, csiErr := soleContainerImageOn(ctx, f, csiNodePodLabel, csiNodeContainerName, node.Name)
-		_, mounterErr := soleContainerImageOn(ctx, f, mounterPodLabel, mounterContainerName, node.Name)
-		if csiErr == nil && mounterErr == nil {
-			candidates = append(candidates, node.Name)
+	// Helm's Wait skips the OnDelete Mountpoint Runner DaemonSet, and waits for the CSI node DaemonSet only up to its
+	// maxUnavailable, so their Pods may still be starting.
+	gomega.Eventually(ctx, func(ctx context.Context) (int, error) {
+		candidates = nil
+		nodes, err := e2enode.GetReadySchedulableNodes(ctx, f.ClientSet)
+		if err != nil {
+			return 0, err
 		}
-	}
-	if len(candidates) < 2 {
-		Fail(fmt.Sprintf("a V3 skew upgrade test needs at least 2 ready schedulable nodes running the driver, got %d: %v",
-			len(candidates), candidates))
-	}
+		for _, node := range nodes.Items {
+			_, csiErr := soleContainerImageOn(ctx, f, csiNodePodLabel, csiNodeContainerName, node.Name)
+			_, runnerErr := soleContainerImageOn(ctx, f, mounterPodLabel, mounterContainerName, node.Name)
+			if csiErr == nil && runnerErr == nil {
+				candidates = append(candidates, node.Name)
+			}
+		}
+		return len(candidates), nil
+	}).WithTimeout(3*time.Minute).WithPolling(5*time.Second).Should(gomega.BeNumerically(">=", 2),
+		"a V3 skew upgrade test needs at least 2 ready schedulable nodes running the driver")
 	slices.Sort(candidates)
 	return candidates[0]
 }
@@ -1170,12 +1189,12 @@ func waitForCSINodeImage(ctx context.Context, f *framework.Framework, node, imag
 	waitForCSINodePodReady(ctx, f, node)
 }
 
-// waitForMounterImage waits until the mounter pod on node runs image, and is Ready.
-func waitForMounterImage(ctx context.Context, f *framework.Framework, node, image string) {
+// waitForRunnerImage waits until the Mountpoint Runner Pod on node runs image, and is Ready.
+func waitForRunnerImage(ctx context.Context, f *framework.Framework, node, image string) {
 	GinkgoHelper()
 	gomega.Eventually(ctx, func(ctx context.Context) (string, error) {
 		return soleContainerImageOn(ctx, f, mounterPodLabel, mounterContainerName, node)
-	}).WithTimeout(3*time.Minute).WithPolling(5*time.Second).Should(gomega.Equal(image), "mounter image on %s", node)
+	}).WithTimeout(3*time.Minute).WithPolling(5*time.Second).Should(gomega.Equal(image), "Mountpoint Runner image on %s", node)
 	waitForMounterPodReady(ctx, f, node)
 }
 
