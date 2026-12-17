@@ -33,7 +33,7 @@ If upgrading from v1/v2 to v3, start with [Upgrading to v3](UPGRADING_TO_V3.md).
 
 Mountpoint processes do not know how much cache the other processes use, so without a cap on each PV, one PV can take the cache space that the others need.
 
-`cache.limitStrategy` is required in each `cache` block, and decides where each PV's `max-cache-size` comes from. Note [`maxVolumesPerNode`](https://kubernetes.io/docs/concepts/storage/storage-limits/) is the limit of S3 volumes per node, and both the scheduler and the driver enforce this limit; setting it to 0 disables the limit. [Sizing the Mountpoint Runner memory request](MEMORY.md#sizing-the-mountpoint-runner-memory-request) in MEMORY.md shows how to choose it.
+`cache.limitStrategy` is required in each `cache` block, and decides where each Mountpoint process gets its `--max-cache-size`: from the PV's mount options (`none`), or from the driver's split of the cache volume (`equalSplit`). Note [`maxVolumesPerNode`](https://kubernetes.io/docs/concepts/storage/storage-limits/) is the limit of S3 volumes per node, and both the scheduler and the driver enforce this limit; setting it to 0 disables the limit. [Sizing the Mountpoint Runner memory request](MEMORY.md#sizing-the-mountpoint-runner-memory-request) in MEMORY.md shows how to choose it.
 
 A PV's cache directory is deleted when its Mountpoint process exits or crashes. Until a deletion finishes, the directory still takes one of the node's `maxVolumesPerNode` slots, so the Mountpoint Runner may refuse a new mount.
 
@@ -317,7 +317,7 @@ spec:
 
 #### Legacy support
 
-The v2 values `emptyDir` and `ephemeral`, and the v1 `cache <dir>` mount option, also turn the cache on with the node's cache volume. Use `cache: enabled` for new PVs. Don't switch your existing PVs. If you need a different one, create a new PV, as [Changing a PV's settings](CONFIGURATION.md#changing-a-pvs-settings) shows, and leave the `cache <dir>` mount option out of it: a PV that sets it together with any `cache` volume attribute, even `cache: disabled`, fails to mount. The v2 attributes `cacheEmptyDirMedium`, `cacheEmptyDirSizeLimit`, `cacheEphemeralStorageClassName` and `cacheEphemeralStorageResourceRequest` are ignored. For a PV that still uses any of these v1 or v2 settings, s3-csi-node logs a warning when a pod mounts it.
+The v2 values `emptyDir` and `ephemeral`, and the v1 `cache <dir>` mount option, also turn the cache on with the node's cache volume. Use `cache: enabled` for new PVs. For a PV that still uses a v1 or v2 cache setting, s3-csi-node logs a warning when a pod mounts it. [What changes for a PV that caches](UPGRADING_TO_V3.md#what-changes-for-a-pv-that-caches) says what v3 does with the v1 and v2 cache settings, and [After you upgrade the driver](UPGRADING_TO_V3.md#after-you-upgrade-the-driver) says to keep existing PVs as they are, and how to move one to `cache: enabled` if you need to.
 
 ### Verifying the configuration
 
