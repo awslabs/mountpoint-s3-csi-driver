@@ -10,6 +10,11 @@ import (
 	"k8s.io/klog/v2"
 )
 
+// perMountFlags are the per-mount flags of every Mountpoint mount. They match Mountpoint's and `fuser`s defaults.
+const perMountFlags uintptr = syscall.MS_NODEV | // Do not allow access to devices
+	syscall.MS_NOSUID | // Do not honor set-user-ID and set-group-ID bits or file capabilities when executing programs
+	syscall.MS_NOATIME // Do not update access times
+
 func mount(target Target, opts MountOptions) (int, error) {
 	fd, err := openFD()
 	if err != nil {
@@ -49,11 +54,7 @@ func mount(target Target, opts MountOptions) (int, error) {
 		"default_permissions",
 	}
 
-	// These flags matches with Mountpoint's and `fuser`s defaults
-	var flags uintptr = uintptr(
-		syscall.MS_NODEV | // Do not allow access to devices
-			syscall.MS_NOSUID | // Do not honor set-user-ID and set-group-ID bits or file capabilities when executing programs
-			syscall.MS_NOATIME) // Do not update access times
+	var flags uintptr = perMountFlags
 
 	if opts.ReadOnly {
 		flags |= syscall.MS_RDONLY
@@ -76,9 +77,23 @@ func mount(target Target, opts MountOptions) (int, error) {
 }
 
 // bindMount performs a bind mount syscall from `source` to `target`.
-func bindMount(source, target string) error {
+// If `readOnly` is set, it then remounts `target` read-only, which leaves `source` and its other bind mounts as they are.
+func bindMount(source, target string, readOnly bool) error {
 	if err := unix.Mount(source, target, "", unix.MS_BIND, ""); err != nil {
 		return fmt.Errorf("failed to bind mount from %s to %s: %v", source, target, err)
+	}
+	if !readOnly {
+		return nil
+	}
+
+	// `MS_BIND` ignores `MS_RDONLY`, so making a bind mount read-only takes a second, remount call.
+	// A remount replaces all per-mount flags, so pass Mountpoint's flags along with `MS_RDONLY` to keep them.
+	if err := unix.Mount("", target, "", unix.MS_BIND|unix.MS_REMOUNT|unix.MS_RDONLY|perMountFlags, ""); err != nil {
+		// Don't leave a writable bind mount at `target`: a retry would find it mounted and keep it.
+		if unmountErr := unix.Unmount(target, 0); unmountErr != nil {
+			klog.Errorf("Failed to unmount %s after failing to remount it read-only: %v", target, unmountErr)
+		}
+		return fmt.Errorf("failed to remount %s read-only: %v", target, err)
 	}
 	return nil
 }
