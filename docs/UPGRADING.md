@@ -73,8 +73,7 @@ Whichever tool you use, install the chart from the Helm repository, as in [INSTA
 |---|---|
 | Helm 3 | Works with or without `--wait` and `--atomic`. Helm 3 doesn't wait for an `OnDelete` DaemonSet's Pods. |
 | Helm 4 | Use `--wait=legacy`, or neither `--wait` nor `--rollback-on-failure`. Helm 4's `--wait` (the `watcher` strategy) times out and marks the release as failed. `--rollback-on-failure` waits the same way, and on the timeout rolls the release back, reverting the upgrade. To use it, add `--wait=legacy`. |
-| Flux `HelmRelease` | Set `spec.upgrade.disableWait: true`. Without it, the release becomes `UpgradeFailed` once `spec.timeout` passes, and stays `UpgradeFailed` even after you replace the Mountpoint Runner Pods, until the next upgrade. |
-| Flux `Kustomization` that applies the chart's rendered manifests (from `helm template`) | Don't set `wait: true`, and leave the Mountpoint Runner DaemonSets out of `healthChecks`. Otherwise every reconciliation fails its health check (`HealthCheckFailed`) and the `Kustomization` stays `Progressing`, until you replace the Mountpoint Runner Pods. A `Kustomization` that applies a `HelmRelease` follows the `HelmRelease` row instead. |
+| Flux `HelmRelease` | Set `spec.upgrade.disableWait: true`, including when a Flux `Kustomization` applies the `HelmRelease`. Without it, the release becomes `UpgradeFailed` once `spec.timeout` passes, and stays `UpgradeFailed` even after you replace the Mountpoint Runner Pods, until the next upgrade. |
 | Argo CD | No change needed. Argo CD reports an `OnDelete` DaemonSet as `Healthy` once its template is applied. |
 
 With the waiting tools, the upgrade only completes if every Mountpoint Runner Pod is replaced before the timeout, by any of the ways in [Replacing a node's Mountpoint Runner Pod](#replacing-a-nodes-mountpoint-runner-pod). A longer timeout doesn't help on its own, since the Pods are never replaced without you.
