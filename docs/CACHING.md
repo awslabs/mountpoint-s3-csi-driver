@@ -70,7 +70,7 @@ The CSI Driver allows you to configure an [emptyDir](https://kubernetes.io/docs/
 
 Add a `cache` block, with exactly one of `emptyDir` or `ephemeral`, to `mountpointRunner`, or to `additionalDaemonSets.<name>.mountpointRunner` if using `additionalDaemonSets`, for the nodes whose S3 workloads require cache. Here are some examples, with example changes to `values.yaml` for Helm installation method. EKS Add-on users can set the same keys in the add-on's configuration values, as its JSON schema describes. [values.yaml overview](CONFIGURATION.md#valuesyaml-overview) in CONFIGURATION.md shows how to check whether your add-on version accepts them.
 
-An `additionalDaemonSets` entry without a `cache` block copies the top-level `mounter.cache`. An entry's own `cache` block replaces it whole, and `cache: null` gives the entry no cache. See [How it works](MIXED_FLEET_CONFIG.md#how-it-works) in MIXED_FLEET_CONFIG.md, which also covers a Helm `--reuse-values` caveat for `cache: null`.
+An `additionalDaemonSets` entry without a `cache` block copies the top-level `mountpointRunner.cache`. An entry's own `cache` block replaces it whole, and `cache: null` gives the entry no cache. See [How it works](MIXED_FLEET_CONFIG.md#how-it-works) in MIXED_FLEET_CONFIG.md, which also covers a Helm `--reuse-values` caveat for `cache: null`.
 
 | Cache volume                                           | Use it when                                                                  | Cost                                                         |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -131,7 +131,7 @@ You can specify `ephemeral` in the `cache` block, alongside a StorageClass and a
 The cache volume must let root change file ownership: the Mountpoint Runner makes each PV's cache directory private to that PV's Mountpoint process, and fails to start if it cannot. So NFS with `root_squash` and EFS access points are not supported; EBS and instance store volumes work.
 
 > [!WARNING]
-> If a node's cache volume can't be provisioned, for example because `storageClassName` is misspelled or the StorageClass's provisioner isn't installed, its mounter Pod stays `Pending`, and no S3 volume mounts on that node, cached or not. See [My Pod is stuck at `ContainerCreating` with error "no usable mounter on node"](TROUBLESHOOTING.md#my-pod-is-stuck-at-containercreating-with-error-no-usable-mounter-on-node).
+> If a node's cache volume can't be provisioned, for example because `storageClassName` is misspelled or the StorageClass's provisioner isn't installed, its Mountpoint Runner Pod stays `Pending`, and no S3 volume mounts on that node, cached or not. See [My Pod is stuck at `ContainerCreating` with error "no usable Mountpoint Runner Pod on node"](TROUBLESHOOTING.md#my-pod-is-stuck-at-containercreating-with-error-no-usable-mountpoint-runner-pod-on-node).
 
 ##### Using EBS CSI Driver to provision an EBS volume dynamically
 
@@ -242,7 +242,7 @@ additionalDaemonSets:
 
 Set `resourceRequests` to at most the PV's `CAPACITY` above. The claim binds a whole disk, but `equalSplit` divides `resourceRequests`, not the disk.
 
-Each mounter Pod's claim binds one local PV, so the mounter caches on one disk of its node: an `i3.8xlarge` node uses one of its four. To cache on all of a node's instance store disks, combine them into one RAID0 array that holds the kubelet's directory, and use an `emptyDir` cache instead. Karpenter does this with [`instanceStorePolicy: RAID0`](https://karpenter.sh/docs/concepts/nodeclasses/#specinstancestorepolicy) in the EC2NodeClass, and Amazon Linux 2023 nodes with [`localStorage.strategy: RAID0`](https://awslabs.github.io/amazon-eks-ami/nodeadm/doc/api/#localstorageoptions) under `spec.instance` in nodeadm's NodeConfig.
+Each Mountpoint Runner Pod's claim binds one local PV, so the Mountpoint Runner caches on one disk of its node: an `i3.8xlarge` node uses one of its four. To cache on all of a node's instance store disks, combine them into one RAID0 array that holds the kubelet's directory, and use an `emptyDir` cache instead. Karpenter does this with [`instanceStorePolicy: RAID0`](https://karpenter.sh/docs/concepts/nodeclasses/#specinstancestorepolicy) in the EC2NodeClass, and Amazon Linux 2023 nodes with [`localStorage.strategy: RAID0`](https://awslabs.github.io/amazon-eks-ami/nodeadm/doc/api/#localstorageoptions) under `spec.instance` in nodeadm's NodeConfig.
 
 One thing to note is that, since the local NVMe instance storage disks are local to the nodes, you need to ensure your workload is scheduled onto a node with local NVMe. You can use [`nodeSelector`](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#nodeselector) or [Node affinity](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#affinity-and-anti-affinity) rules to achieve that.
 
@@ -332,7 +332,7 @@ With `none` strategy, the line is `cache.limitStrategy=none: --max-cache-size is
 
 ### Changing the cache configuration
 
-The mounter uses the `OnDelete` update strategy, so a changed `cache` block reaches a node only when you replace the node's mounter Pod. A changed top-level `mounter.cache` also applies to every `additionalDaemonSets` entry that copies it, so replace those entries' mounter Pods too. Replacing a mounter Pod breaks every S3 mount on its node. After you apply the change with `helm upgrade` or in the EKS add-on's configuration values, replace each node's mounter as [Replacing a node's mounter](UPGRADING.md#replacing-a-nodes-mounter) shows.
+The Mountpoint Runner uses the `OnDelete` update strategy, so a changed `cache` block reaches a node only when you replace the node's Mountpoint Runner Pod. A changed top-level `mountpointRunner.cache` also applies to every `additionalDaemonSets` entry that copies it, so replace those entries' Mountpoint Runner Pods too. Replacing a Mountpoint Runner Pod breaks every S3 mount on its node. After you apply the change with `helm upgrade` or in the EKS add-on's configuration values, replace each node's Mountpoint Runner Pod as [Replacing a node's Mountpoint Runner Pod](UPGRADING.md#replacing-a-nodes-mountpoint-runner-pod) shows.
 
 To change a PV's cache settings, such as turning its cache on or off, see [Changing a PV's settings](CONFIGURATION.md#changing-a-pvs-settings).
 
