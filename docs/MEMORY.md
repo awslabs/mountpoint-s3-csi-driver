@@ -157,25 +157,37 @@ For example, with `maxVolumesPerNode: 2` and three PVs with targets of 6144, 409
 
 ## CPU
 
-All Mountpoint processes on a node also share the mounter container's CPU. By default the mounter requests `500m` of CPU and sets no CPU limit, so it can use any idle CPU on the node; the request only guarantees it a share when the node is busy. Mounted volumes with no I/O use almost no CPU.
+All Mountpoint processes on a node share the Mountpoint Runner container's CPU, and they share the node's CPUs with your applications. By default the Mountpoint Runner requests `500m` of CPU and sets no CPU limit. The request is not a cap: when the node has idle CPU, the Mountpoint Runner uses as much as its volumes need. The request only decides the Mountpoint Runner's share when the node's CPU is fully used.
 
-The mounter's CPU use grows with the node's total S3 throughput, which can't exceed the instance's network bandwidth. As a rough guide, these are results from tests where each busy volume had one application reading a large file sequentially, in 256 KiB blocks, for 30 seconds, all at the same time:
+Mounted volumes with no I/O use almost no CPU: in our tests, under 0.002 vCPU for 4 idle volumes, and 0.04 vCPU for 50.
 
-| Instance | vCPUs | Network | Busy volumes | Total read throughput | Mounter CPU |
-| --- | --- | --- | --- | --- | --- |
-| `t3.xlarge` | 4 | up to 5 Gbps | 4 | about 4 Gbps | about 2.2 vCPU (half the node) |
-| `c5.2xlarge` | 8 | up to 10 Gbps | 4 | about 9.3 Gbps (close to the network limit) | about 3.2 vCPU |
-| `c6in.16xlarge` | 64 | 100 Gbps | 1 | about 14 Gbps | about 2.4 vCPU |
-| `c6in.16xlarge` | 64 | 100 Gbps | 16 | about 76 Gbps | about 25 vCPU |
+### CPU and throughput
 
-On instances with 4 vCPUs, the mounter and your application compete for the same CPUs. Once the network is the limit, more busy volumes add little throughput but still add some CPU, because each Mountpoint process has its own overhead. For example, on the `c5.2xlarge` going from 2 to 4 busy volumes raised throughput by under 10% and the mounter's CPU by about 30%.
+The Mountpoint Runner's CPU use grows with the node's total S3 throughput, which can't exceed the instance's network bandwidth. As a rough guide, these are results from tests where each busy volume had one application reading a large file sequentially, all volumes at the same time:
 
-Random reads in 256 KiB blocks are limited by S3 latency, not CPU, and used under 1 vCPU even with 16 busy volumes.
+| Instance | vCPUs | Network | Busy volumes | Read size | Total read throughput | Mountpoint Runner CPU |
+| --- | --- | --- | --- | --- | --- | --- |
+| `t3.xlarge` | 4 | up to 5 Gbps | 4 | 256 KiB | about 4 Gbps | about 2.2 vCPU (half the node) |
+| `c5.2xlarge` | 8 | up to 10 Gbps | 4 | 256 KiB | about 9.3 Gbps | about 3.2 vCPU |
+| `m6i.2xlarge` | 8 | up to 12.5 Gbps | 4 | 256 KiB or 1 MiB | about 11–12 Gbps | about 4 vCPU (half the node) |
+| `c6in.16xlarge` | 64 | 100 Gbps | 1 | 256 KiB | about 14 Gbps | about 2.4 vCPU |
+| `c6in.16xlarge` | 64 | 100 Gbps | 16 | 256 KiB | about 76 Gbps | about 25 vCPU |
+| `m8i.metal-96xl` | 384 | 100 Gbps | 50 | 1 MiB | about 93 Gbps | about 43 vCPU (peak) |
+
+Throughput above an instance's baseline network bandwidth may not last: many instances can burst above their baseline only for a limited time. See [Amazon EC2 instance network bandwidth](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-network-bandwidth.html).
+
+The read size makes little difference for sequential reads, because Mountpoint prefetches ahead of the application in large requests whatever its read size. On the `m6i.2xlarge`, 256 KiB and 1 MiB reads gave the same throughput within run-to-run variation, and 256 KiB used at most about 5% more CPU.
+
+Once the network is the limit, more busy volumes add little throughput but still add some CPU, because each Mountpoint process has its own overhead. For example, on the `c5.2xlarge`, going from 2 to 4 busy volumes raised throughput by under 10% and the Mountpoint Runner's CPU by about 30%.
+
+CPU use depends on how many reads run at the same time more than on whether they are sequential or random. With one application per volume reading at random offsets in 256 KiB blocks, 16 busy volumes used under 1 vCPU. With 16 concurrent random readers on each of 4 volumes, the Mountpoint Runner on an `m6i.2xlarge` used 3 to 5 vCPU.
+
+### When to raise the CPU request
+
+Keep the default `500m` when the node usually has idle CPU, or when its volumes aren't busy. Raise `resources.requests.cpu` when the other Pods on the node request most of its CPU and you need sustained S3 throughput. On an `m6i.2xlarge` whose other Pods requested almost all its CPU and kept it busy, the Mountpoint Runner got about its `500m` request, and both sequential and random read throughput dropped by about 80%. Set the request to about the CPU the Mountpoint Runner uses at your peak throughput; the table above is a starting point. Benchmark your own workload before settling on a value.
 
 > [!WARNING]
-> We recommend not setting `resources.limits.cpu`. A CPU limit caps the S3 throughput of every volume on the node.
-
-If your applications keep the node's CPU busy and you need sustained S3 throughput, raise `requests.cpu` so the mounter is guaranteed the CPU it needs. Benchmark your own workload before settling on a value.
+> We recommend not setting `resources.limits.cpu`. A CPU limit caps the S3 throughput of every volume on the node. In our tests on an `m6i.4xlarge` with 4 busy volumes, a `500m` limit cut sequential read throughput by about 5 times, and random read throughput by about 25 times.
 
 ## Verifying the configuration
 
