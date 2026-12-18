@@ -41,9 +41,6 @@ type MountParams struct {
 // existing mount's params. Returns nil if sharing is allowed, or an error describing
 // the first incompatibility found.
 func (existing *MountParams) ValidateCompatibility(incoming *MountParams) error {
-	// The mount map is keyed by PV name, so a PV recreated under the same name with a new volumeHandle
-	// finds the old PV's mount. Don't share it, as V2 didn't: its Mountpoint serves the old PV's bucket,
-	// and its pods' unpublish would carry the new handle.
 	if existing.VolumeHandle != incoming.VolumeHandle {
 		return fmt.Errorf("volumeHandle mismatch: existing=%q, incoming=%q. The PersistentVolume was recreated with "+
 			"a new volumeHandle while Pods on this node still use the old one, so it mounts here only after they are gone",
