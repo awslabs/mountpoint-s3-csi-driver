@@ -1237,7 +1237,7 @@ func TestNodeVolumeRejectsMalformedTargetPaths(t *testing.T) {
 		"outside the kubelet path":     "/var/lib/kubelet2/pods/A/volumes/kubernetes.io~csi/b/mount",
 	} {
 		t.Run("publish: "+name, func(t *testing.T) {
-			// The mock has no expectations, so the test fails if the mounter is called.
+			// The mock has no expectations, so the test fails if the Mountpoint Runner is called.
 			env := initNodeServerTestEnv(t)
 			_, err := env.server.NodePublishVolume(context.Background(), &csi.NodePublishVolumeRequest{
 				VolumeId:         "test-volume-id",
