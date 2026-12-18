@@ -179,6 +179,22 @@ With [`preventPodSchedulingIfMissing`](./CONFIGURATION.md#prevent-scheduling-on-
 
 A pair is one CSI node and one Mountpoint Runner DaemonSet, which run on the same nodes: `s3-csi-node` and `s3-csi-mountpoint-runner` from the top-level `node` and `mountpointRunner` values, and `s3-csi-node-<name>` and `s3-csi-mountpoint-runner-<name>` for each `additionalDaemonSets` entry. See [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md).
 
+### `helm install` or `helm upgrade` fails with "execution error"
+
+The chart checks your values before it changes anything in the cluster. The error names the value and what it needs:
+
+```
+Error: INSTALLATION FAILED: execution error at (aws-mountpoint-s3-csi-driver/templates/mountpoint-runner-daemonset.yaml:81:4): mountpointRunner: memoryLimitStrategy must be one of [equalSplit none], got "foo". ...
+```
+
+If the error says "cannot be installed directly from GitHub", install from the Helm repository or the EKS add-on: see [Installation](INSTALL.md#installation).
+
+Otherwise, fix the value and run the command again. For what each value does, see:
+
+- `additionalDaemonSets`, `node.nodeSelector` and `node.affinity`: [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md)
+- `cache`: [CACHING.md](CACHING.md)
+- `maxVolumesPerNode`, `memoryLimitStrategy` and `resources`: [MOUNTPOINT_RUNNER_CONFIG.md](MOUNTPOINT_RUNNER_CONFIG.md)
+
 ### My node runs more than one `s3-csi-node` Pod
 
 The node matches more than one pair: two or more `additionalDaemonSets` entries, or an entry and the default pair. The driver supports one CSI node and Mountpoint Runner per node. The `s3-csi-node` Pod that started first keeps working on the node, and the others log "another CSI node on this node holds ... node.lock" and wait. The working one logs `multiple running Mountpoint Runner Pods found` every 30 seconds, with the Mountpoint Runner that serves the node's mounts. If no Mountpoint Runner serves any of the node's mounts yet, for example on a new node that matched more than one pair from the start, the `s3-csi-node` Pod can't tell which Mountpoint Runner to use, so new mounts on the node fail until only one Mountpoint Runner runs.
