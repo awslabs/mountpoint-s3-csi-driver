@@ -27,7 +27,7 @@ Whichever strategy you use:
 
 ## Memory and throughput
 
-**More memory per mount lets Mountpoint prefetch further ahead and keep more data in flight, which raises throughput until something else becomes the limit**, such as the instance's network bandwidth or CPU, FUSE overhead, or how your application reads and writes. Once one of those is the limit, raising the target adds no more throughput.
+**More memory per mount lets Mountpoint prefetch further ahead and keep more data in flight, which raises throughput until something else becomes the limit**, such as the instance's network bandwidth or [CPU](#cpu), FUSE overhead, or how your application reads and writes. Once one of those is the limit, raising the target adds no more throughput.
 
 The target at which throughput stops improving depends on the instance type and the workload, so there is no single recommended value. On smaller instances, network bandwidth or CPU is often already the limit at the default target of 1008 MiB, while on high-bandwidth instances a larger target can raise throughput substantially. Benchmark your own workload before settling on a value.
 
@@ -154,6 +154,40 @@ For example, with `maxVolumesPerNode: 2` and three PVs with targets of 6144, 409
 > A PV with no `--memory-target` gets Mountpoint's default: 95% of the Mountpoint Runner container's `resources.limits.memory`, or of roughly the whole node's memory if no limit is set. Every such mount computes the same figure independently; it is not divided between them. Set `--memory-target` on every PV when using `none`. The Mountpoint Runner logs a warning naming any volume that doesn't.
 
 `memoryLimitStrategy: none` is also the only strategy compatible with `maxVolumesPerNode: 0` (no scheduler volume limit), since there is then nothing to divide the budget by. With both, nothing bounds how much memory the mounts on a node can use.
+
+## CPU
+
+All Mountpoint processes on a node share the Mountpoint Runner container's CPU, and they share the node's CPUs with your applications. By default the Mountpoint Runner requests `500m` of CPU and sets no CPU limit. The request is not a cap: when the node has idle CPU, the Mountpoint Runner uses as much as its volumes need. The request only decides the Mountpoint Runner's share when the node's CPU is fully used.
+
+Mounted volumes with no I/O use almost no CPU: in our tests, under 0.002 vCPU for 4 idle volumes, and 0.04 vCPU for 50.
+
+### CPU and throughput
+
+The Mountpoint Runner's CPU use grows with the node's total S3 throughput, which can't exceed the instance's network bandwidth. As a rough guide, these are results from tests where each busy volume had one application reading a large file sequentially, all volumes at the same time:
+
+| Instance | Network | Busy volumes | Read size | vCPUs | Mountpoint Runner CPU | Total read throughput |
+| --- | --- | --- | --- | --- | --- | --- |
+| `t3.xlarge` | up to 5 Gbps | 4 | 256 KiB | 4 | about 2.2 vCPU | about 4 Gbps |
+| `c5.2xlarge` | up to 10 Gbps | 4 | 256 KiB | 8 | about 3.2 vCPU | about 9.3 Gbps |
+| `m6i.2xlarge` | up to 12.5 Gbps | 4 | 256 KiB or 1 MiB | 8 | about 4 vCPU | about 11–12 Gbps |
+| `c6in.16xlarge` | 100 Gbps | 1 | 256 KiB | 64 | about 2.4 vCPU | about 14 Gbps |
+| `c6in.16xlarge` | 100 Gbps | 16 | 256 KiB | 64 | about 25 vCPU | about 76 Gbps |
+| `m8i.metal-96xl` | 100 Gbps | 50 | 1 MiB | 384 | about 43 vCPU (peak) | about 93 Gbps |
+
+Throughput above an instance's baseline network bandwidth may not last: many instances can burst above their baseline only for a limited time. See [Amazon EC2 instance network bandwidth](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-network-bandwidth.html).
+
+Once the network is the limit, more busy volumes add little throughput but still add some CPU, because each Mountpoint process has its own overhead. For example, on the `c5.2xlarge`, going from 2 to 4 busy volumes raised throughput by under 10% and the Mountpoint Runner's CPU by about 30%.
+
+CPU use depends on how many reads run at the same time more than on whether they are sequential or random. With one application per volume reading at random offsets in 256 KiB blocks, 16 busy volumes used under 1 vCPU. With 16 concurrent random readers on each of 4 volumes, the Mountpoint Runner on an `m6i.2xlarge` used 3 to 5 vCPU.
+
+### When to raise the CPU request
+
+Keep the default `500m` when the node usually has idle CPU, or when its volumes aren't busy. Raise `resources.requests.cpu` when the other Pods on the node request most of its CPU and you need sustained S3 throughput. On an `m6i.2xlarge` whose other Pods requested almost all its CPU and kept it busy, the Mountpoint Runner got about its `500m` request, and both sequential and random read throughput dropped by about 80%. Set the request to about the CPU the Mountpoint Runner uses at your peak throughput; the table above is a starting point. Benchmark your own workload before settling on a value.
+
+If you expect busy volumes, size the request before you roll out the driver. A new request reaches a node only when its Mountpoint Runner Pod is replaced, which means draining the node or replacing it. In the tests above, each busy volume used about 0.5 to 2.5 vCPU, so `500m` per volume, `maxVolumesPerNode` × `500m`, is a reasonable minimum to start from. The request is reserved on every node the driver runs on, so keep the default where volumes are mostly idle.
+
+> [!WARNING]
+> We recommend not setting `resources.limits.cpu`. A CPU limit caps the S3 throughput of every volume on the node. In our tests on an `m6i.4xlarge` with 4 busy volumes, a `500m` limit cut sequential read throughput by about 5 times, and random read throughput by about 25 times.
 
 ## Verifying the configuration
 
