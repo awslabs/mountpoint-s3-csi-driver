@@ -4,7 +4,7 @@ This document covers how to configure the CSI driver: be it through driver insta
 
 Most Mountpoint-specific configuration can be found in [the Mountpoint documentation](https://github.com/awslabs/mountpoint-s3/blob/main/doc/CONFIGURATION.md) and should be specified as `mountOptions`.
 One notable exception is for Mountpoint's local data caching: the driver's Helm values can give each node a cache volume, and a PV turns the cache on with the `cache` volume attribute. See the dedicated [Mountpoint S3 CSI driver caching documentation](CACHING.md) for more information on cache configuration.
-Mountpoint's memory usage is configured through the driver's Helm values. See the dedicated [Mountpoint S3 CSI driver memory documentation](MEMORY.md) for how to size it.
+Mountpoint's memory usage is configured through the driver's Helm values. See the dedicated [Mountpoint Runner configuration documentation](MOUNTPOINT_RUNNER_CONFIG.md) for how to size it.
 
 ## AWS Credentials
 
@@ -548,31 +548,19 @@ Prefer giving the driver every toleration your workloads have, with no `tolerati
 #### Configure node startup taint
 Taint every node that runs the driver with `s3.csi.aws.com/agent-not-ready:NoExecute` when it joins the cluster. The driver tolerates the taint and removes it once it has registered on the node and its Mountpoint Runner is running. It only does so in the first 10 minutes after `s3-csi-node` finds the Mountpoint Runner, so add the taint when the node joins. Any effect works, but `NoExecute` is recommended. Don't taint nodes the driver doesn't run on, since nothing removes the taint there.
 
-Without the taint, Pods can be scheduled on a new node before the driver registers there. This happens with autoscalers, and also during a node group's rolling update. Until then, the Kubernetes scheduler doesn't know the node's [S3 volume limit](#limit-s3-volumes-per-node-maxvolumespernode), so it can place more S3 volumes there than the limit. The Mountpoint Runner refuses the mounts past the limit, and their Pods stay in `ContainerCreating`.
+Without the taint, Pods can be scheduled on a new node before the driver registers there. This happens with autoscalers, and also during a node group's rolling update. Until then, the Kubernetes scheduler doesn't know the node's [S3 volume limit](MOUNTPOINT_RUNNER_CONFIG.md#limit-s3-volumes-per-node-maxvolumespernode), so it can place more S3 volumes there than the limit. The Mountpoint Runner refuses the mounts past the limit, and their Pods stay in `ContainerCreating`.
 
 To set the taint with Karpenter or Cluster Autoscaler, see [AUTOSCALING.md](AUTOSCALING.md). EKS Managed Node Groups [support tainting nodes](https://docs.aws.amazon.com/eks/latest/userguide/node-taints-managed-node-groups.html) at creation.
 
 ### Mountpoint Runner Pods (`mountpointRunner`)
 
-- `mountpointRunner.maxVolumesPerNode`: how many distinct S3 volumes one node can mount. See [Limit S3 volumes per node](#limit-s3-volumes-per-node-maxvolumespernode).
-- `mountpointRunner.memoryLimitStrategy` and `mountpointRunner.resources`: memory for the Mountpoint Runner. See [MEMORY.md](MEMORY.md).
+- `mountpointRunner.maxVolumesPerNode`: how many distinct S3 volumes one node can mount. See [Limit S3 volumes per node](MOUNTPOINT_RUNNER_CONFIG.md#limit-s3-volumes-per-node-maxvolumespernode).
+- `mountpointRunner.memoryLimitStrategy` and `mountpointRunner.resources`: memory and CPU for the Mountpoint Runner. See [MOUNTPOINT_RUNNER_CONFIG.md](MOUNTPOINT_RUNNER_CONFIG.md).
 - `mountpointRunner.cache`: an optional local cache. See [CACHING.md](CACHING.md).
 - `mountpointRunner.podLabels` and `mountpointRunner.podAnnotations`: extra labels and annotations on the `s3-csi-mountpoint-runner` Pods.
 - `mountpointRunner.logLevel`: the Mountpoint Runner's log verbosity. See [LOGGING.md](LOGGING.md#the-mountpoint-runner-component-aws-s3-csi-mountpoint-runner).
 
 The Mountpoint Runner uses the `OnDelete` update strategy, so a changed Mountpoint Runner setting reaches a node only when its Mountpoint Runner Pod is replaced. See [Changing the configuration](UPGRADING.md#changing-the-configuration).
-
-<!-- TODO: MOUNTPOINT_RUNNER_CONFIG.md (or similar) replaces MEMORY.md, with maxVolumesPerNode, memory and CPU. -->
-
-#### Limit S3 volumes per node (`maxVolumesPerNode`)
-
-`maxVolumesPerNode` sets how many distinct S3 volumes one node can mount at once. The driver advertises it to the Kubernetes scheduler, which places Pods within it, and the Mountpoint Runner refuses mounts past it. The default is 4.
-
-A single Pod that needs more S3 volumes than the limit never schedules on a node that runs the driver: it stays `Pending` with `node(s) exceed max volume count`.
-
-When you raise the limit, also raise the Mountpoint Runner's memory request and cache size, since with `memoryLimitStrategy` and `cache.limitStrategy` set to `equalSplit` each volume gets an equal share of both values. Also check that they still fit your smallest node. See [MEMORY.md](MEMORY.md#sizing-the-mountpoint-runner-memory-request) and [CACHING.md](CACHING.md#step-1-choose-how-pvs-share-the-cache-volume) for more details.
-
-If you are using autoscalers or are creating new nodes, use the [node startup taint](#configure-node-startup-taint) so Pods wait until the driver has registered and its Mountpoint Runner runs. On a new node, the scheduler only sees the limit once the driver has registered there, so before that it can place more S3 volumes there than the limit. To set a different limit on some nodes, give them their own entry; see [Mixed fleet](#mixed-fleet).
 
 ### Prevent scheduling on nodes without the driver
 On Kubernetes 1.37 and later, the Kubernetes scheduler can keep Pods that use S3 volumes off nodes where the Mountpoint CSI Driver isn't registered, such as nodes that `node.affinity` or `node.nodeSelector` exclude. Otherwise, these Pods can be scheduled on such nodes and get stuck in `ContainerCreating`. To enable it, set `preventPodSchedulingIfMissing` to `true`.
@@ -694,7 +682,7 @@ A new PV keeps your workload running: a PV with a new name gets its own Mountpoi
    kubectl delete pv <old-pv-name>
    ```
 
-The new PV starts with an empty cache. During the rollout, a node running Pods of both PVs counts both against [`maxVolumesPerNode`](#limit-s3-volumes-per-node-maxvolumespernode), so a new Pod stays `Pending` if every node it fits on is at the limit. With the cache `limitStrategy` set to `none`, such a node holds both PVs' caches at once, so check that both fit on its cache volume.
+The new PV starts with an empty cache. During the rollout, a node running Pods of both PVs counts both against [`maxVolumesPerNode`](MOUNTPOINT_RUNNER_CONFIG.md#limit-s3-volumes-per-node-maxvolumespernode), so a new Pod stays `Pending` if every node it fits on is at the limit. With the cache `limitStrategy` set to `none`, such a node holds both PVs' caches at once, so check that both fit on its cache volume.
 
 You can also edit a PV's `mountOptions`, or recreate the PV and PVC under the same names, but only while no Pod uses the PV. This suits a PVC whose name can't change, such as one from a StatefulSet's `volumeClaimTemplates`. Scale the workload to zero (a controller recreates any Pod you delete), edit the PV (or delete the PVC and PV and apply them again, first removing `spec.claimRef.uid` and `spec.claimRef.resourceVersion` from the PV so the PVC binds), then scale it back up.
 

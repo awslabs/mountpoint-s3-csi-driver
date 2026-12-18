@@ -193,7 +193,7 @@ mountpointRunner:
   # All Mountpoint processes on a node share the Mountpoint Runner container's memory, so an unbounded one
   # can OOM-kill every mount on the node.
   #
-  # See more in https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/MEMORY.md
+  # See more in https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/MOUNTPOINT_RUNNER_CONFIG.md
   #
   #   "equalSplit" — the Mountpoint Runner reserves 64Mi of resources.requests.memory for its own process and
   #                  divides the rest equally by maxVolumesPerNode, so the defaults below give each

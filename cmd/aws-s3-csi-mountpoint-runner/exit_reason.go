@@ -44,14 +44,14 @@ func signalName(sig syscall.Signal) string {
 }
 
 // oomHints explain the usual sender of SIGKILL and the setting that sizes a Mountpoint's memory under
-// each memoryLimitStrategy; docs/MEMORY.md has the full guidance.
+// each memoryLimitStrategy; docs/MOUNTPOINT_RUNNER_CONFIG.md has the full guidance.
 var oomHints = map[memoryLimitStrategy]string{
 	memoryLimitEqualSplit: "If nobody killed it, it likely ran out of memory. memoryLimitStrategy=equalSplit sets " +
 		"--memory-target to (mountpointRunner.resources.requests.memory - 64Mi - in-memory cache) / mountpointRunner.maxVolumesPerNode " +
 		"(or the same keys of its additionalDaemonSets entry); to lower it, raise maxVolumesPerNode or lower the " +
-		"request, see docs/MEMORY.md",
+		"request, see docs/MOUNTPOINT_RUNNER_CONFIG.md",
 	memoryLimitNone: "If nobody killed it, it likely ran out of memory. With memoryLimitStrategy=none, set or lower " +
-		"--memory-target in the PV mountOptions, see docs/MEMORY.md",
+		"--memory-target in the PV mountOptions, see docs/MOUNTPOINT_RUNNER_CONFIG.md",
 }
 
 // exitReason is the error file content for a Mountpoint that ended with `status` in a container whose

@@ -87,7 +87,7 @@ EKS add-on users set the same keys in the add-on's configuration values.
 
 ### Choosing each entry's values
 
-Size each entry for the smallest node it selects. With `memoryLimitStrategy` (`equalSplit` by default) and `cache.limitStrategy` set to `equalSplit`, each volume gets an equal share of the Mountpoint Runner's memory request and cache, so when you raise an entry's `maxVolumesPerNode`, raise its `resources.requests.memory` and cache size with it. See [MEMORY.md](MEMORY.md#sizing-the-mountpoint-runner-memory-request) and [CACHING.md](CACHING.md#step-2-give-each-node-a-cache-volume).
+Size each entry for the smallest node it selects. With `memoryLimitStrategy` (`equalSplit` by default) and `cache.limitStrategy` set to `equalSplit`, each volume gets an equal share of the Mountpoint Runner's memory request and cache, so when you raise an entry's `maxVolumesPerNode`, raise its `resources.requests.memory` and cache size with it. See [MOUNTPOINT_RUNNER_CONFIG.md](MOUNTPOINT_RUNNER_CONFIG.md#sizing-the-mountpoint-runner-memory-request) and [CACHING.md](CACHING.md#step-2-give-each-node-a-cache-volume).
 
 ## Running workloads on the right nodes
 

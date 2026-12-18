@@ -4,7 +4,7 @@
 
 * Kubernetes Version >= 1.32
 * A [supported Operating System (OS)](/README.md#distros-support-matrix) with **x86-64** or **arm64** architectures.
-* Room on each node for the Mountpoint Runner Pod, which runs every Mountpoint process on the node. By default it requests 4Gi of memory and 500m of CPU on every node that runs the driver, and each node mounts up to 4 S3 volumes. See [MEMORY.md](MEMORY.md) and [Limit S3 volumes per node](CONFIGURATION.md#limit-s3-volumes-per-node-maxvolumespernode) to size them.
+* Room on each node for the Mountpoint Runner Pod, which runs every Mountpoint process on the node. By default it requests 4Gi of memory and 500m of CPU on every node that runs the driver, and each node mounts up to 4 S3 volumes. See [MOUNTPOINT_RUNNER_CONFIG.md](MOUNTPOINT_RUNNER_CONFIG.md) to size them.
 
 ### Cluster setup (optional)
 

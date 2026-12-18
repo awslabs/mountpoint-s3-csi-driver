@@ -1,10 +1,20 @@
-# Memory Configuration of Mountpoint for Amazon S3 CSI Driver
+# Mountpoint Runner Configuration of Mountpoint for Amazon S3 CSI Driver
 
-[Mountpoint for Amazon S3](https://github.com/awslabs/mountpoint-s3) buffers object data in memory while reading (e.g. prefetching ahead of your application) and while writing (holding parts until they are uploaded). How much memory it may use directly affects how fast your volumes are and, because every mount on a node shares one container, how safely mounts coexist.
+The `mountpointRunner` Helm values set how many S3 volumes a node can mount, and the memory and CPU the Mountpoint processes on it share. For the cache, see [CACHING.md](CACHING.md). A changed value reaches a node only when its Mountpoint Runner Pod is replaced: see [Changing the configuration](UPGRADING.md#changing-the-configuration).
 
-This document explains the memory model and how to size it for your workload.
+## Limit S3 volumes per node (`maxVolumesPerNode`)
+
+`maxVolumesPerNode` sets how many distinct S3 volumes one node can mount at once. The driver advertises it to the Kubernetes scheduler, which places Pods within it, and the Mountpoint Runner refuses mounts past it. The default is 4. `0` disables the limit, which needs [`memoryLimitStrategy: none`](#the-none-strategy) and, with a cache, [`cache.limitStrategy: none`](CACHING.md#under-none-strategy).
+
+A single Pod that needs more S3 volumes than the limit never schedules on a node that runs the driver: it stays `Pending` with `node(s) exceed max volume count`.
+
+When you raise the limit, also raise the Mountpoint Runner's memory request and cache size, since with `memoryLimitStrategy` and `cache.limitStrategy` set to `equalSplit` each volume gets an equal share of both values. Also check that they still fit your smallest node. See [Sizing the Mountpoint Runner memory request](#sizing-the-mountpoint-runner-memory-request) and [CACHING.md](CACHING.md#step-1-choose-how-pvs-share-the-cache-volume) for more details.
+
+If you are using autoscalers or are creating new nodes, use the [node startup taint](CONFIGURATION.md#configure-node-startup-taint) so Pods wait until the driver has registered and its Mountpoint Runner runs. On a new node, the scheduler only sees the limit once the driver has registered there, so before that it can place more S3 volumes there than the limit. To set a different limit on some nodes, give them their own entry; see [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md).
 
 ## The memory model
+
+[Mountpoint for Amazon S3](https://github.com/awslabs/mountpoint-s3) buffers object data in memory while reading (e.g. prefetching ahead of your application) and while writing (holding parts until they are uploaded). How much memory it may use directly affects how fast your volumes are and, because every mount on a node shares one container, how safely mounts coexist.
 
 One `s3-csi-mountpoint-runner` DaemonSet Pod runs on each node and hosts **every** Mountpoint process on that node, one `mount-s3` process per PersistentVolume mounted on the node. All of those processes share that single container's memory.
 

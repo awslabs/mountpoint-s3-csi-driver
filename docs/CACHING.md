@@ -33,7 +33,7 @@ If upgrading from v1/v2 to v3, start with [Upgrading to v3](UPGRADING_TO_V3.md).
 
 Mountpoint processes do not know how much cache the other processes use, so without a cap on each PV, one PV can take the cache space that the others need.
 
-`cache.limitStrategy` is required in each `cache` block, and decides where each Mountpoint process gets its `--max-cache-size`: from the PV's mount options (`none`), or from the driver's split of the cache volume (`equalSplit`). Note [`maxVolumesPerNode`](https://kubernetes.io/docs/concepts/storage/storage-limits/) is the limit of S3 volumes per node, and both the scheduler and the driver enforce this limit; setting it to 0 disables the limit. [Sizing the Mountpoint Runner memory request](MEMORY.md#sizing-the-mountpoint-runner-memory-request) in MEMORY.md shows how to choose it.
+`cache.limitStrategy` is required in each `cache` block, and decides where each Mountpoint process gets its `--max-cache-size`: from the PV's mount options (`none`), or from the driver's split of the cache volume (`equalSplit`). Note [`maxVolumesPerNode`](https://kubernetes.io/docs/concepts/storage/storage-limits/) is the limit of S3 volumes per node, and both the scheduler and the driver enforce this limit; setting it to 0 disables the limit. [Sizing the Mountpoint Runner memory request](MOUNTPOINT_RUNNER_CONFIG.md#sizing-the-mountpoint-runner-memory-request) shows how to choose it.
 
 A PV's cache directory is deleted when its Mountpoint process exits or crashes. Until a deletion finishes, the directory still takes one of the node's `maxVolumesPerNode` slots, so the Mountpoint Runner may refuse a new mount.
 
@@ -45,7 +45,7 @@ We recommend `equalSplit` strategy. `equalSplit` gives every PV on a node an equ
 | A PV that sets `max-cache-size` | ignored, with a warning in the Mountpoint Runner's log                                          | used as set                                                                                                                                |
 | A PV without `max-cache-size`   | gets the equal share                                                                            | **no cap**, with a warning in the Mountpoint Runner's log                                                                                  |
 | Size the cache volume as        | the largest working set one PV re-reads × `maxVolumesPerNode` ÷ 0.95                            | the sum of the `maxVolumesPerNode` largest `max-cache-size` values ÷ 0.95                                                                  |
-| `maxVolumesPerNode`             | must be above 0                                                                                 | can be 0 only if `memoryLimitStrategy` is also `none` (see [the `none` strategy](MEMORY.md#the-none-strategy) in MEMORY.md)                |
+| `maxVolumesPerNode`             | must be above 0                                                                                 | can be 0 only if `memoryLimitStrategy` is also `none` (see [the `none` strategy](MOUNTPOINT_RUNNER_CONFIG.md#the-none-strategy))|
 | Cost                            | on a node running fewer cache-enabled PVs than `maxVolumesPerNode`, the spare shares stay empty | you size every PV and the volume yourself, and a PV without a cap can fill the volume, which on the node's disk gets workload pods evicted |
 
 The 5% is reserved headroom because Mountpoint evicts cached data only after a write has gone over its cap. `equalSplit` reserves it for you. Under `none`, the driver passes each `max-cache-size` to Mountpoint as set, so the ÷ 0.95 in the table is headroom you add yourself.
@@ -101,7 +101,7 @@ On the node's disk, the kubelet enforces `sizeLimit` by evicting the Pod, and it
 
 `medium` controls the storage medium for the `emptyDir` volume. If not specified, the cache uses the node's default medium (disk, SSD, or network storage). Set it to `"Memory"` to use a `tmpfs` ramdisk instead, which offers lower latency at the cost of consuming node memory.
 
-If you plan to use `"Memory"` medium: you must raise `resources.requests.memory` by `sizeLimit`, as a tmpfs is charged to the Mountpoint Runner's memory. [MEMORY.md](MEMORY.md#the-equalsplit-strategy) shows the effect on each PV's memory share.
+If you plan to use `"Memory"` medium: you must raise `resources.requests.memory` by `sizeLimit`, as a tmpfs is charged to the Mountpoint Runner's memory. [MOUNTPOINT_RUNNER_CONFIG.md](MOUNTPOINT_RUNNER_CONFIG.md#the-equalsplit-strategy) shows the effect on each PV's memory share.
 
 For example, for a 2Gi cache in memory:
 
@@ -328,7 +328,7 @@ $ kubectl logs -n kube-system <mountpoint-runner-pod> | grep cache.limitStrategy
 cache.limitStrategy=equalSplit: each Mountpoint gets --max-cache-size=2432 (95% of this container's cache volume of 10737418240 bytes, divided by maxVolumesPerNode=4).
 ```
 
-With `none` strategy, the line is `cache.limitStrategy=none: --max-cache-size is left to each PV's mountOptions.` instead. [Verifying the configuration](MEMORY.md#verifying-the-configuration) in MEMORY.md shows how to find `<mountpoint-runner-pod>`.
+With `none` strategy, the line is `cache.limitStrategy=none: --max-cache-size is left to each PV's mountOptions.` instead. [Verifying the configuration](MOUNTPOINT_RUNNER_CONFIG.md#verifying-the-configuration) shows how to find `<mountpoint-runner-pod>`.
 
 ### Changing the cache configuration
 
