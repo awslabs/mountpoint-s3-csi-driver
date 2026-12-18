@@ -50,7 +50,7 @@ func mount(target Target, opts MountOptions) (int, error) {
 	}
 
 	// These flags matches with Mountpoint's and `fuser`s defaults
-	var flags uintptr = uintptr(
+	flags := uintptr(
 		syscall.MS_NODEV | // Do not allow access to devices
 			syscall.MS_NOSUID | // Do not honor set-user-ID and set-group-ID bits or file capabilities when executing programs
 			syscall.MS_NOATIME) // Do not update access times
