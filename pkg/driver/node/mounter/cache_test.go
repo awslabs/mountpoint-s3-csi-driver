@@ -12,7 +12,7 @@ import (
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/util/testutil/assert"
 )
 
-func TestMounterPodCacheVolume(t *testing.T) {
+func TestMountpointRunnerPodCacheVolume(t *testing.T) {
 	emptyDir := corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}
 	ephemeral := corev1.VolumeSource{Ephemeral: &corev1.EphemeralVolumeSource{}}
 
@@ -40,11 +40,11 @@ func TestValidateCacheRequest(t *testing.T) {
 	const bothSurfaces = "both `mountOptions` and `volumeAttributes`"
 
 	type testCase struct {
-		name            string
-		mountOptions    []string
-		volumeCtx       map[string]string
-		mounterHasCache bool
-		expectedCaches  bool
+		name                     string
+		mountOptions             []string
+		volumeCtx                map[string]string
+		mountpointRunnerHasCache bool
+		expectedCaches           bool
 		// expectedErrContains: Rejected with InvalidArgument if set.
 		expectedErrContains string
 	}
@@ -57,28 +57,28 @@ func TestValidateCacheRequest(t *testing.T) {
 			name: "no cache",
 			cases: []testCase{
 				{
-					name:            "caches nothing when no volume attribute or mount option asks for it",
-					volumeCtx:       map[string]string{},
-					mounterHasCache: true,
-					expectedCaches:  false,
+					name:                     "caches nothing when no volume attribute or mount option asks for it",
+					volumeCtx:                map[string]string{},
+					mountpointRunnerHasCache: true,
+					expectedCaches:           false,
 				},
 				{
-					name:            "`cache: Disabled` caches nothing, as disabled is matched in any case",
-					volumeCtx:       map[string]string{volumecontext.Cache: "Disabled"},
-					mounterHasCache: true,
-					expectedCaches:  false,
+					name:                     "`cache: Disabled` caches nothing, as disabled is matched in any case",
+					volumeCtx:                map[string]string{volumecontext.Cache: "Disabled"},
+					mountpointRunnerHasCache: true,
+					expectedCaches:           false,
 				},
 				{
-					name:            "a deprecated attribute alone does not enable the cache",
-					volumeCtx:       map[string]string{volumecontext.CacheEmptyDirMedium: "Memory"},
-					mounterHasCache: true,
-					expectedCaches:  false,
+					name:                     "a deprecated attribute alone does not enable the cache",
+					volumeCtx:                map[string]string{volumecontext.CacheEmptyDirMedium: "Memory"},
+					mountpointRunnerHasCache: true,
+					expectedCaches:           false,
 				},
 				{
-					name:                "rejects an unrecognised cache value, naming it",
-					volumeCtx:           map[string]string{volumecontext.Cache: "emptyDrr"},
-					mounterHasCache:     true,
-					expectedErrContains: `"emptyDrr"`,
+					name:                     "rejects an unrecognised cache value, naming it",
+					volumeCtx:                map[string]string{volumecontext.Cache: "emptyDrr"},
+					mountpointRunnerHasCache: true,
+					expectedErrContains:      `"emptyDrr"`,
 				},
 			},
 		},
@@ -86,22 +86,22 @@ func TestValidateCacheRequest(t *testing.T) {
 			name: "v3 `cache: enabled`",
 			cases: []testCase{
 				{
-					name:            "takes the node's cache",
-					volumeCtx:       map[string]string{volumecontext.Cache: volumecontext.CacheEnabled},
-					mounterHasCache: true,
-					expectedCaches:  true,
+					name:                     "takes the node's cache",
+					volumeCtx:                map[string]string{volumecontext.Cache: volumecontext.CacheEnabled},
+					mountpointRunnerHasCache: true,
+					expectedCaches:           true,
 				},
 				{
-					name:            "`cache: Enabled` takes it too, as enabled is matched in any case",
-					volumeCtx:       map[string]string{volumecontext.Cache: "Enabled"},
-					mounterHasCache: true,
-					expectedCaches:  true,
+					name:                     "`cache: Enabled` takes it too, as enabled is matched in any case",
+					volumeCtx:                map[string]string{volumecontext.Cache: "Enabled"},
+					mountpointRunnerHasCache: true,
+					expectedCaches:           true,
 				},
 				{
-					name:                "rejects the mount when the node has no cache volume",
-					volumeCtx:           map[string]string{volumecontext.Cache: volumecontext.CacheEnabled},
-					mounterHasCache:     false,
-					expectedErrContains: "has no cache volume",
+					name:                     "rejects the mount when the node has no cache volume",
+					volumeCtx:                map[string]string{volumecontext.Cache: volumecontext.CacheEnabled},
+					mountpointRunnerHasCache: false,
+					expectedErrContains:      "has no cache volume",
 				},
 			},
 		},
@@ -109,32 +109,32 @@ func TestValidateCacheRequest(t *testing.T) {
 			name: "v1 `cache` mount option",
 			cases: []testCase{
 				{
-					name:            "opts in and takes the node's cache, whatever path it names",
-					mountOptions:    []string{"cache /tmp/customer-path"},
-					volumeCtx:       map[string]string{},
-					mounterHasCache: true,
-					expectedCaches:  true,
+					name:                     "opts in and takes the node's cache, whatever path it names",
+					mountOptions:             []string{"cache /tmp/customer-path"},
+					volumeCtx:                map[string]string{},
+					mountpointRunnerHasCache: true,
+					expectedCaches:           true,
 				},
 				{
-					name:                "rejects the mount when the node has no cache volume",
-					mountOptions:        []string{"cache /tmp/customer-path"},
-					volumeCtx:           map[string]string{},
-					mounterHasCache:     false,
-					expectedErrContains: "has no cache volume",
+					name:                     "rejects the mount when the node has no cache volume",
+					mountOptions:             []string{"cache /tmp/customer-path"},
+					volumeCtx:                map[string]string{},
+					mountpointRunnerHasCache: false,
+					expectedErrContains:      "has no cache volume",
 				},
 				{
-					name:                "rejects a cache configured with both a mount option and a volume attribute",
-					mountOptions:        []string{"cache /tmp/customer-path"},
-					volumeCtx:           map[string]string{volumecontext.Cache: volumecontext.CacheEnabled},
-					mounterHasCache:     true,
-					expectedErrContains: bothSurfaces,
+					name:                     "rejects a cache configured with both a mount option and a volume attribute",
+					mountOptions:             []string{"cache /tmp/customer-path"},
+					volumeCtx:                map[string]string{volumecontext.Cache: volumecontext.CacheEnabled},
+					mountpointRunnerHasCache: true,
+					expectedErrContains:      bothSurfaces,
 				},
 				{
-					name:                "rejects `cache: disabled` alongside the mount option, as the two disagree",
-					mountOptions:        []string{"cache /tmp/customer-path"},
-					volumeCtx:           map[string]string{volumecontext.Cache: volumecontext.CacheDisabled},
-					mounterHasCache:     true,
-					expectedErrContains: bothSurfaces,
+					name:                     "rejects `cache: disabled` alongside the mount option, as the two disagree",
+					mountOptions:             []string{"cache /tmp/customer-path"},
+					volumeCtx:                map[string]string{volumecontext.Cache: volumecontext.CacheDisabled},
+					mountpointRunnerHasCache: true,
+					expectedErrContains:      bothSurfaces,
 				},
 			},
 		},
@@ -142,16 +142,16 @@ func TestValidateCacheRequest(t *testing.T) {
 			name: "v2 cache type",
 			cases: []testCase{
 				{
-					name:            "`cache: emptyDir` takes the node's cache",
-					volumeCtx:       map[string]string{volumecontext.Cache: volumecontext.CacheTypeEmptyDir},
-					mounterHasCache: true,
-					expectedCaches:  true,
+					name:                     "`cache: emptyDir` takes the node's cache",
+					volumeCtx:                map[string]string{volumecontext.Cache: volumecontext.CacheTypeEmptyDir},
+					mountpointRunnerHasCache: true,
+					expectedCaches:           true,
 				},
 				{
-					name:            "`cache: ephemeral` takes the node's cache whatever its type",
-					volumeCtx:       map[string]string{volumecontext.Cache: volumecontext.CacheTypeEphemeral},
-					mounterHasCache: true,
-					expectedCaches:  true,
+					name:                     "`cache: ephemeral` takes the node's cache whatever its type",
+					volumeCtx:                map[string]string{volumecontext.Cache: volumecontext.CacheTypeEphemeral},
+					mountpointRunnerHasCache: true,
+					expectedCaches:           true,
 				},
 				{
 					name: "accepts the v2-only cache and container resource attributes",
@@ -166,8 +166,8 @@ func TestValidateCacheRequest(t *testing.T) {
 						volumecontext.MountpointContainerResourcesLimitsCpu:      "500m",
 						volumecontext.MountpointContainerResourcesLimitsMemory:   "1Gi",
 					},
-					mounterHasCache: true,
-					expectedCaches:  true,
+					mountpointRunnerHasCache: true,
+					expectedCaches:           true,
 				},
 			},
 		},
@@ -175,11 +175,11 @@ func TestValidateCacheRequest(t *testing.T) {
 			name: "max-cache-size",
 			cases: []testCase{
 				{
-					name:            "max-cache-size alone does not opt in, leaving it for Mountpoint to reject",
-					mountOptions:    []string{"max-cache-size 1024"},
-					volumeCtx:       map[string]string{},
-					mounterHasCache: true,
-					expectedCaches:  false,
+					name:                     "max-cache-size alone does not opt in, leaving it for Mountpoint to reject",
+					mountOptions:             []string{"max-cache-size 1024"},
+					volumeCtx:                map[string]string{},
+					mountpointRunnerHasCache: true,
+					expectedCaches:           false,
 				},
 			},
 		},
@@ -187,11 +187,11 @@ func TestValidateCacheRequest(t *testing.T) {
 			name: "misc",
 			cases: []testCase{
 				{
-					name:            "an S3 Express cache-xz mount option is not a local cache, so it mounts on a node with no cache volume",
-					mountOptions:    []string{"cache-xz test-bucket--usw2-az1--x-s3"},
-					volumeCtx:       map[string]string{},
-					mounterHasCache: false,
-					expectedCaches:  false,
+					name:                     "an S3 Express cache-xz mount option is not a local cache, so it mounts on a node with no cache volume",
+					mountOptions:             []string{"cache-xz test-bucket--usw2-az1--x-s3"},
+					volumeCtx:                map[string]string{},
+					mountpointRunnerHasCache: false,
+					expectedCaches:           false,
 				},
 			},
 		},
@@ -204,7 +204,7 @@ func TestValidateCacheRequest(t *testing.T) {
 					args := mountpoint.ParseArgs(testCase.mountOptions)
 
 					mountpointRunner := &mountpointRunnerPod{}
-					if testCase.mounterHasCache {
+					if testCase.mountpointRunnerHasCache {
 						mountpointRunner.cacheVolume = &corev1.Volume{Name: CacheVolumeName}
 					}
 					caches, err := validateCacheRequest(args, testCase.volumeCtx, volumeID, mountpointRunner, true)

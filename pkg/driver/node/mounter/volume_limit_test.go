@@ -28,21 +28,21 @@ func TestVolumeLimit(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("is the running mounter's label", func(t *testing.T) {
-		dm := limitDM(t, withLimit(runningMounterPod("mounter"), "5"))
+		dm := limitDM(t, withLimit(runningMountpointRunnerPod("mounter"), "5"))
 		dm.SetFallbackVolumeLimit(2)
 		assert.NoError(t, dm.DiscoverMountpointRunner(ctx))
 		assert.Equals(t, int64(5), volumeLimit(t, dm))
 	})
 
 	t.Run("is no limit from a mounter labeled 0", func(t *testing.T) {
-		dm := limitDM(t, withLimit(runningMounterPod("mounter"), "0"))
+		dm := limitDM(t, withLimit(runningMountpointRunnerPod("mounter"), "0"))
 		dm.SetFallbackVolumeLimit(2)
 		assert.NoError(t, dm.DiscoverMountpointRunner(ctx))
 		assert.Equals(t, int64(0), volumeLimit(t, dm))
 	})
 
 	t.Run("is the fallback from a mounter with no valid label", func(t *testing.T) {
-		dm := limitDM(t, runningMounterPod("mounter"))
+		dm := limitDM(t, runningMountpointRunnerPod("mounter"))
 		dm.SetFallbackVolumeLimit(2)
 		assert.NoError(t, dm.DiscoverMountpointRunner(ctx))
 		assert.Equals(t, int64(2), volumeLimit(t, dm))
@@ -64,7 +64,7 @@ func TestVolumeLimit(t *testing.T) {
 	})
 
 	t.Run("is the label of a running mounter that discovery hasn't found yet", func(t *testing.T) {
-		dm := limitDM(t, withLimit(runningMounterPod("mounter"), "3"))
+		dm := limitDM(t, withLimit(runningMountpointRunnerPod("mounter"), "3"))
 		dm.SetFallbackVolumeLimit(8)
 
 		assert.Equals(t, int64(3), volumeLimit(t, dm))
@@ -76,7 +76,7 @@ func TestVolumeLimit(t *testing.T) {
 	})
 
 	t.Run("is the fallback while more than one mounter runs", func(t *testing.T) {
-		dm := limitDM(t, withLimit(runningMounterPod("a"), "4"), withLimit(runningMounterPod("b"), "32"))
+		dm := limitDM(t, withLimit(runningMountpointRunnerPod("a"), "4"), withLimit(runningMountpointRunnerPod("b"), "32"))
 		dm.SetFallbackVolumeLimit(2)
 		assert.Equals(t, int64(2), volumeLimit(t, dm))
 	})
@@ -235,7 +235,7 @@ func TestStaleCheckInterval(t *testing.T) {
 	assert.Equals(t, commDirSlowStaleCheckInterval, staleCheckInterval(time.Hour))
 }
 
-func TestMountWithNoMounterLooksForOneRightAway(t *testing.T) {
+func TestMountWithNoMountpointRunnerLooksForOneRightAway(t *testing.T) {
 	dm := limitDM(t)
 	target := filepath.Join(dm.kubeletPath, "pods", "workload-uid", "volumes", "kubernetes.io~csi", "pv", "mount")
 

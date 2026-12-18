@@ -55,7 +55,7 @@ func (testCtx *dmTestCtx) failMountWithErrorFile(content string) error {
 	return err
 }
 
-func TestMountError_NamesThisNodesMounterPodAndLogPrefix(t *testing.T) {
+func TestMountError_NamesThisNodesMountpointRunnerPodAndLogPrefix(t *testing.T) {
 	testCtx := setupDM(t)
 	err := testCtx.failMountWithErrorFile("Mountpoint exited with code 1: Error: Failed to create S3 client")
 
@@ -68,7 +68,7 @@ func TestMountError_NamesThisNodesMounterPodAndLogPrefix(t *testing.T) {
 	assertNotContainsStr(t, msg, "-l app=s3-csi-mountpoint-runner`")
 }
 
-func TestMountError_MounterNotDiscovered_HintIsNodeScoped(t *testing.T) {
+func TestMountError_MountpointRunnerNotDiscovered_HintIsNodeScoped(t *testing.T) {
 	kubeletPath := t.TempDir()
 	const volumeID = "pv-no-mounter"
 	target := filepath.Join(kubeletPath, "pods", "pod-uid-1", "volumes", "kubernetes.io~csi", volumeID, "mount")

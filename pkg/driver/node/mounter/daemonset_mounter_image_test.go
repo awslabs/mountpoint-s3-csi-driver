@@ -18,7 +18,7 @@ const (
 )
 
 // setMounterPodImage sets the mounter pod's image, then re-runs discovery, which reads it.
-func (testCtx *dmTestCtx) setMounterPodImage(image string) {
+func (testCtx *dmTestCtx) setMountpointRunnerPodImage(image string) {
 	testCtx.t.Helper()
 	pods := testCtx.client.CoreV1().Pods("kube-system")
 	list, err := pods.List(testCtx.ctx, metav1.ListOptions{})
@@ -35,7 +35,7 @@ func TestDaemonsetMounterImageMismatch(t *testing.T) {
 		t.Setenv("CSI_NODE_IMAGE", imageB)
 		testCtx := setupDM(t)
 		logs := testutil.CaptureKlog(t)
-		testCtx.setMounterPodImage(imageA) // runs discovery
+		testCtx.setMountpointRunnerPodImage(imageA) // runs discovery
 
 		assert.Contains(t, logs.String(), "image mismatch on node "+testCtx.nodeName)
 		for _, step := range []string{
@@ -61,7 +61,7 @@ func TestDaemonsetMounterImageMismatch(t *testing.T) {
 		t.Setenv("CSI_NODE_IMAGE", imageA)
 		testCtx := setupDM(t)
 		logs := testutil.CaptureKlog(t)
-		testCtx.setMounterPodImage(imageA)
+		testCtx.setMountpointRunnerPodImage(imageA)
 
 		testCtx.mountAndServe(testCtx.podUID, nil)
 

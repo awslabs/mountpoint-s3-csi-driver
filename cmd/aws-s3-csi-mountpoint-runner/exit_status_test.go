@@ -80,7 +80,7 @@ func TestErrorFile_OtherSignal_ReportsSignalWithoutOOMHint(t *testing.T) {
 // The CSI node's hint greps the mounter log for `[<mount-id>]`, so every line the mounter logs about a
 // mount carries that token too, not only its Mountpoint's output: with a cache (V4), a refused UID, and
 // an exit whose cache directory cannot be removed.
-func TestMounterLogLinesCarryTheMountIdToken(t *testing.T) {
+func TestMountpointRunnerLogLinesCarryTheMountIdToken(t *testing.T) {
 	var buf bytes.Buffer
 	var flags flag.FlagSet
 	klog.InitFlags(&flags)

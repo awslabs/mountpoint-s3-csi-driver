@@ -18,8 +18,8 @@ import (
 // Tests for a node with two running mounter pods, which happens when two mounter entries match it.
 // They capture klog's process-global output, so none may call t.Parallel.
 
-func TestCheckForMultipleMounterPodsLogsAndKeepsMounter(t *testing.T) {
-	first, second := runningMounterPod("mounter-first"), runningMounterPod("mounter-second")
+func TestCheckForMultipleMountpointRunnerPodsLogsAndKeepsMountpointRunner(t *testing.T) {
+	first, second := runningMountpointRunnerPod("mounter-first"), runningMountpointRunnerPod("mounter-second")
 	dm := overlapDM(t, first, second)
 	dm.mountpointRunner.Store(&mountpointRunnerPod{commDir: dm.commDirOf(*first)})
 	lockMount(t, dm)
@@ -32,8 +32,8 @@ func TestCheckForMultipleMounterPodsLogsAndKeepsMounter(t *testing.T) {
 	assert.Equals(t, dm.commDirOf(*first), dm.mountpointRunner.Load().commDir)
 }
 
-func TestCheckForMultipleMounterPodsWithNoneInUse(t *testing.T) {
-	dm := overlapDM(t, runningMounterPod("mounter-first"), runningMounterPod("mounter-second"))
+func TestCheckForMultipleMountpointRunnerPodsWithNoneInUse(t *testing.T) {
+	dm := overlapDM(t, runningMountpointRunnerPod("mounter-first"), runningMountpointRunnerPod("mounter-second"))
 	logs := testutil.CaptureKlog(t)
 
 	dm.checkForMultipleMountpointRunnerPods()
@@ -41,9 +41,9 @@ func TestCheckForMultipleMounterPodsWithNoneInUse(t *testing.T) {
 	assert.Contains(t, logs.String(), "None of them holds this node's mounts, so new S3 mounts on it fail until only one runs")
 }
 
-func TestDiscoverMounterPicksMounterInUse(t *testing.T) {
+func TestDiscoverMountpointRunnerPicksMountpointRunnerInUse(t *testing.T) {
 	// Listed in name order, so only the in-use rule can pick inUse over the first pod.
-	first, inUse := runningMounterPod("mounter-a"), runningMounterPod("mounter-b")
+	first, inUse := runningMountpointRunnerPod("mounter-a"), runningMountpointRunnerPod("mounter-b")
 	dm := overlapDM(t, first, inUse)
 	entry, _ := dm.mountMap.GetOrCreate("pv-1")
 	entry.CommDir = dm.commDirOf(*inUse)
@@ -56,10 +56,10 @@ func TestDiscoverMounterPicksMounterInUse(t *testing.T) {
 	assert.Contains(t, logs.String(), "Using mounter-b")
 }
 
-func TestDiscoverMounterFailsWithNoMounterInUse(t *testing.T) {
-	dm := overlapDM(t, runningMounterPod("mounter-a"), runningMounterPod("mounter-b"))
+func TestDiscoverMountpointRunnerFailsWithNoMountpointRunnerInUse(t *testing.T) {
+	dm := overlapDM(t, runningMountpointRunnerPod("mounter-a"), runningMountpointRunnerPod("mounter-b"))
 	entry, _ := dm.mountMap.GetOrCreate("pv-1")
-	entry.CommDir = dm.commDirOf(*runningMounterPod("mounter-gone"))
+	entry.CommDir = dm.commDirOf(*runningMountpointRunnerPod("mounter-gone"))
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 
@@ -67,10 +67,10 @@ func TestDiscoverMounterFailsWithNoMounterInUse(t *testing.T) {
 	assert.Equals(t, (*mountpointRunnerPod)(nil), dm.mountpointRunner.Load())
 }
 
-func TestDiscoverMounterSkipsDeletingPod(t *testing.T) {
-	deleting, inUse := runningMounterPod("mounter-a"), runningMounterPod("mounter-b")
+func TestDiscoverMountpointRunnerSkipsDeletingPod(t *testing.T) {
+	deleting, inUse := runningMountpointRunnerPod("mounter-a"), runningMountpointRunnerPod("mounter-b")
 	deleting.DeletionTimestamp = &metav1.Time{Time: time.Now()}
-	dm := overlapDM(t, deleting, inUse, runningMounterPod("mounter-c"))
+	dm := overlapDM(t, deleting, inUse, runningMountpointRunnerPod("mounter-c"))
 	for volumeID, pod := range map[string]*corev1.Pod{"pv-1": deleting, "pv-2": inUse} {
 		entry, _ := dm.mountMap.GetOrCreate(volumeID)
 		entry.CommDir = dm.commDirOf(*pod)
@@ -81,20 +81,20 @@ func TestDiscoverMounterSkipsDeletingPod(t *testing.T) {
 	assert.Equals(t, dm.commDirOf(*inUse), dm.mountpointRunner.Load().commDir)
 }
 
-func TestRediscoveryKeepsItsMounterWithoutMountLocks(t *testing.T) {
+func TestRediscoveryKeepsItsMountpointRunnerWithoutMountLocks(t *testing.T) {
 	for _, testCase := range []struct {
-		name       string
-		hasMounter bool
+		name                string
+		hasMountpointRunner bool
 	}{
 		{"after its socket is gone", true},
 		{"after a failed mount request cleared it", false},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			// Listed in name order, so own is picked only by matching the pod it had.
-			first, own := runningMounterPod("mounter-a"), runningMounterPod("mounter-b")
+			first, own := runningMountpointRunnerPod("mounter-a"), runningMountpointRunnerPod("mounter-b")
 			dm := overlapDM(t, first, own)
 			dm.lastCommDir = dm.commDirOf(*own)
-			if testCase.hasMounter {
+			if testCase.hasMountpointRunner {
 				dm.mountpointRunner.Store(&mountpointRunnerPod{commDir: dm.lastCommDir})
 			}
 			lockMount(t, dm)
@@ -108,9 +108,9 @@ func TestRediscoveryKeepsItsMounterWithoutMountLocks(t *testing.T) {
 	}
 }
 
-func TestRediscoveryPicksNoMounterWhenItsOwnIsGone(t *testing.T) {
-	dm := overlapDM(t, runningMounterPod("mounter-a"), runningMounterPod("mounter-b"))
-	dm.lastCommDir = dm.commDirOf(*runningMounterPod("mounter-gone"))
+func TestRediscoveryPicksNoMountpointRunnerWhenItsOwnIsGone(t *testing.T) {
+	dm := overlapDM(t, runningMountpointRunnerPod("mounter-a"), runningMountpointRunnerPod("mounter-b"))
+	dm.lastCommDir = dm.commDirOf(*runningMountpointRunnerPod("mounter-gone"))
 	dm.mountpointRunner.Store(&mountpointRunnerPod{commDir: dm.lastCommDir})
 
 	assert.Equals(t, false, dm.checkCommDir())
@@ -127,7 +127,7 @@ func overlapDM(t *testing.T, pods ...*corev1.Pod) *DaemonsetMounter {
 }
 
 // runningMounterPod is a running mounter pod on test-node.
-func runningMounterPod(name string) *corev1.Pod {
+func runningMountpointRunnerPod(name string) *corev1.Pod {
 	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: name, Namespace: mountpointRunnerNamespace, UID: types.UID(name),

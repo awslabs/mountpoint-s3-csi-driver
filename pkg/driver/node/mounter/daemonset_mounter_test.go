@@ -53,13 +53,13 @@ type dmTestCtx struct {
 	mount        *mountutils.FakeMounter
 	mountSyscall func(target string, opts mpmounter.MountOptions) (int, error)
 
-	nodeName      string
-	bucketName    string
-	volumeID      string
-	podUID        string
-	mounterPodUID string
-	kubeletPath   string
-	commDir       string
+	nodeName               string
+	bucketName             string
+	volumeID               string
+	podUID                 string
+	mountpointRunnerPodUID string
+	kubeletPath            string
+	commDir                string
 
 	// ownership records every chown/chmod the mounter applied, keyed by path, so tests can assert
 	// what the isolation logic did without needing root.
@@ -111,11 +111,11 @@ func setupDM(t *testing.T) *dmTestCtx {
 	podUID := uuid.New().String()
 	volumeID := "s3-csi-driver-volume"
 	nodeName := "test-node"
-	mounterPodUID := uuid.New().String()
+	mountpointRunnerPodUID := uuid.New().String()
 
 	// No cache volume: only setupDMWithCache creates one, so every other test exercises the
 	// caching-disabled path.
-	commDir := filepath.Join(kubeletPath, "pods", mounterPodUID, "volumes", "kubernetes.io~empty-dir", mounter.CommVolumeName)
+	commDir := filepath.Join(kubeletPath, "pods", mountpointRunnerPodUID, "volumes", "kubernetes.io~empty-dir", mounter.CommVolumeName)
 	err = os.MkdirAll(commDir, 0750)
 	assert.NoError(t, err)
 
@@ -124,7 +124,7 @@ func setupDM(t *testing.T) *dmTestCtx {
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "s3-csi-mountpoint-runner-abcde",
 			Namespace: "kube-system",
-			UID:       types.UID(mounterPodUID),
+			UID:       types.UID(mountpointRunnerPodUID),
 			Labels:    map[string]string{"app": "s3-csi-mountpoint-runner"},
 			OwnerReferences: []metav1.OwnerReference{
 				{APIVersion: "apps/v1", Kind: "DaemonSet", Name: "s3-csi-mountpoint-runner-gpu", UID: "mounter-ds-uid", Controller: ptr.To(true)},
@@ -145,19 +145,19 @@ func setupDM(t *testing.T) *dmTestCtx {
 	fakeMounter := mountutils.NewFakeMounter(nil)
 
 	testCtx := &dmTestCtx{
-		t:             t,
-		ctx:           ctx,
-		client:        client,
-		mount:         fakeMounter,
-		nodeName:      nodeName,
-		bucketName:    bucketName,
-		volumeID:      volumeID,
-		podUID:        podUID,
-		mounterPodUID: mounterPodUID,
-		kubeletPath:   kubeletPath,
-		commDir:       commDir,
-		owners:        map[string][2]int{},
-		modes:         map[string]fs.FileMode{},
+		t:                      t,
+		ctx:                    ctx,
+		client:                 client,
+		mount:                  fakeMounter,
+		nodeName:               nodeName,
+		bucketName:             bucketName,
+		volumeID:               volumeID,
+		podUID:                 podUID,
+		mountpointRunnerPodUID: mountpointRunnerPodUID,
+		kubeletPath:            kubeletPath,
+		commDir:                commDir,
+		owners:                 map[string][2]int{},
+		modes:                  map[string]fs.FileMode{},
 	}
 
 	mountSyscall := func(target string, opts mpmounter.MountOptions) (int, error) {
@@ -202,7 +202,7 @@ func setupDMWithCache(t *testing.T) *dmTestCtx {
 	t.Helper()
 
 	testCtx := setupDM(t)
-	testCtx.setMounterPodCacheVolume(&corev1.Volume{
+	testCtx.setMountpointRunnerPodCacheVolume(&corev1.Volume{
 		Name:         mounter.CacheVolumeName,
 		VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}},
 	})
@@ -211,7 +211,7 @@ func setupDMWithCache(t *testing.T) *dmTestCtx {
 
 // setMounterPodCacheVolume sets the mounter pod's cache volume, or removes it when nil, then
 // re-runs discovery - the only thing that reads the pod's volumes, so without it the old value stands.
-func (testCtx *dmTestCtx) setMounterPodCacheVolume(volume *corev1.Volume) {
+func (testCtx *dmTestCtx) setMountpointRunnerPodCacheVolume(volume *corev1.Volume) {
 	testCtx.t.Helper()
 
 	pods := testCtx.client.CoreV1().Pods("kube-system")
@@ -238,7 +238,7 @@ func (testCtx *dmTestCtx) setMounterPodCacheVolume(volume *corev1.Volume) {
 
 // replaceMounterPod replaces the mounter pod with a new one, as a mounter rollout does, and returns
 // the new pod's comm dir.
-func (testCtx *dmTestCtx) replaceMounterPod() string {
+func (testCtx *dmTestCtx) replaceMountpointRunnerPod() string {
 	testCtx.t.Helper()
 
 	pods := testCtx.client.CoreV1().Pods("kube-system")
@@ -706,7 +706,7 @@ func TestDaemonsetMounter(t *testing.T) {
 			assert.Equals(t, testCtx.commDir, commDir)
 
 			// Also assert against literals to test accuracy of the comm dir path as well.
-			assert.Equals(t, filepath.Join(testCtx.kubeletPath, "pods", testCtx.mounterPodUID, "volumes", "kubernetes.io~empty-dir", "comm"), commDir)
+			assert.Equals(t, filepath.Join(testCtx.kubeletPath, "pods", testCtx.mountpointRunnerPodUID, "volumes", "kubernetes.io~empty-dir", "comm"), commDir)
 		})
 
 		t.Run("DiscoverMountpointRunner rejects invalid pod states", func(t *testing.T) {
@@ -876,7 +876,7 @@ func TestDaemonsetMounter(t *testing.T) {
 					// While this mount waits on the old socket, the watcher rediscovers.
 					testCtx.mountSyscall = func(tgt string, opts mpmounter.MountOptions) (int, error) {
 						if testCase.replacesPod {
-							wantCommDir = testCtx.replaceMounterPod()
+							wantCommDir = testCtx.replaceMountpointRunnerPod()
 						}
 						assert.NoError(t, testCtx.dm.DiscoverMountpointRunner(testCtx.ctx))
 						testCtx.mount.Mount("mountpoint-s3", tgt, "fuse", nil)
@@ -1088,7 +1088,7 @@ func TestDaemonsetMounter_PathOwnership(t *testing.T) {
 	})
 }
 
-func TestDaemonsetMounter_PodSharing(t *testing.T) {
+func TestDaemonsetMounter_ProcessSharing(t *testing.T) {
 	t.Run("Second pod shares existing mount without new FUSE mount", func(t *testing.T) {
 		testCtx := setupDM(t)
 		target1 := testCtx.targetPath("pod-a-uid")
@@ -1497,7 +1497,7 @@ func TestDaemonsetMounter_Cache(t *testing.T) {
 		} {
 			t.Run(testCase.name, func(t *testing.T) {
 				testCtx := setupDM(t)
-				testCtx.setMounterPodCacheVolume(&corev1.Volume{Name: mounter.CacheVolumeName, VolumeSource: testCase.nodeCache})
+				testCtx.setMountpointRunnerPodCacheVolume(&corev1.Volume{Name: mounter.CacheVolumeName, VolumeSource: testCase.nodeCache})
 				logs := testutil.CaptureKlog(t)
 
 				got := testCtx.mountAndServe("pod-a-uid", testCase.volumeCtx)
@@ -1572,7 +1572,7 @@ func TestDaemonsetMounter_Cache(t *testing.T) {
 
 		// Simulate mounter is back + rerun discovery, but has no cache volume;
 		// PV accepted above (reached Send before) is now rejected.
-		testCtx.setMounterPodCacheVolume(nil)
+		testCtx.setMountpointRunnerPodCacheVolume(nil)
 
 		err = mountWithoutServing(testCtx, testCtx.ctx, "pod-after-rediscovery", cacheRequest)
 		assert.Equals(t, codes.InvalidArgument, status.Code(err))
