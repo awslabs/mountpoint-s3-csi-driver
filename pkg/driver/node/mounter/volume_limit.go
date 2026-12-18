@@ -52,7 +52,7 @@ func (s *volumeLimitState) foundCh() chan struct{} {
 }
 
 // MounterFound returns a channel that is closed once a mounter is discovered on this node for the first time.
-func (dm *DaemonsetMounter) MounterFound() <-chan struct{} {
+func (dm *DaemonsetMounter) MountpointRunnerFound() <-chan struct{} {
 	dm.limit.mu.Lock()
 	defer dm.limit.mu.Unlock()
 	return dm.limit.foundCh()
@@ -65,12 +65,12 @@ func (dm *DaemonsetMounter) SetFallbackVolumeLimit(limit int64) {
 }
 
 // setMounter records m as this node's mounter, or nil once it is gone or stale.
-func (dm *DaemonsetMounter) setMounter(m *mounterPod) {
+func (dm *DaemonsetMounter) setMountpointRunner(m *mountpointRunnerPod) {
 	s := &dm.limit
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	dm.mounter.Store(m)
+	dm.mountpointRunner.Store(m)
 	if m != nil && !s.foundClosed {
 		close(s.foundCh())
 		s.foundClosed = true
@@ -78,7 +78,7 @@ func (dm *DaemonsetMounter) setMounter(m *mounterPod) {
 }
 
 // VolumeLimit returns the volume limit to advertise for this node (0 for none): the running mounter's
-// MounterMaxVolumesLabel, or the fallback limit while none runs. It fails only when it can't tell whether a
+// MountpointRunnerMaxVolumesLabel, or the fallback limit while none runs. It fails only when it can't tell whether a
 // mounter runs, as the fallback can be more than a running mounter takes.
 func (dm *DaemonsetMounter) VolumeLimit(ctx context.Context) (int64, error) {
 	limit, reason, warn, err := dm.currentVolumeLimit(ctx)
@@ -109,20 +109,20 @@ func (dm *DaemonsetMounter) VolumeLimit(ctx context.Context) (int64, error) {
 // currentVolumeLimit returns the volume limit that holds now, why, and whether that deserves a warning.
 func (dm *DaemonsetMounter) currentVolumeLimit(ctx context.Context) (int64, string, bool, error) {
 	maxVolumes, found := int64(0), false
-	if m := dm.mounter.Load(); m != nil {
+	if m := dm.mountpointRunner.Load(); m != nil {
 		maxVolumes, found = m.maxVolumes, true
 	} else {
 		// Discovery may not have found a mounter that runs yet, so look. A running mounter's label wins over the
 		// fallback: one left from before a helm upgrade that raised maxVolumesPerNode takes fewer volumes.
-		running, err := dm.runningMounterPods(ctx)
+		running, err := dm.runningMountpointRunnerPods(ctx)
 		switch {
-		case errors.Is(err, ErrMultipleMounterPods):
+		case errors.Is(err, ErrMultipleMountpointRunnerPods):
 			// New mounts fail until only one mounter runs. Until then, advertise this pair's limit.
 		case err != nil:
 			return 0, "", false, fmt.Errorf("can't tell whether a Mountpoint Runner Pod runs on node %s, so it can't "+
 				"tell its volume limit: %w", dm.nodeID, err)
 		case len(running) == 1:
-			maxVolumes, found = mounterPodMaxVolumes(running[0]), true
+			maxVolumes, found = mountpointRunnerPodMaxVolumes(running[0]), true
 			// Discovery takes it on now, rather than on its backed-off schedule.
 			dm.requestRediscovery()
 		}
@@ -134,14 +134,14 @@ func (dm *DaemonsetMounter) currentVolumeLimit(ctx context.Context) (int64, stri
 		return dm.fallbackVolumeLimit, "no Mountpoint Runner Pod this node can use runs yet, so new S3 mounts on it fail " +
 			"until one does. Until then it advertises " + fallback, false, nil
 	case maxVolumes < 0:
-		return dm.fallbackVolumeLimit, "its Mountpoint Runner Pod has no valid " + MounterMaxVolumesLabel +
+		return dm.fallbackVolumeLimit, "its Mountpoint Runner Pod has no valid " + MountpointRunnerMaxVolumesLabel +
 			" label, so it advertises " + fallback, true, nil
 	case maxVolumes == 0:
-		return 0, "its Mountpoint Runner Pod's " + MounterMaxVolumesLabel + " label is 0. The scheduler will not " +
+		return 0, "its Mountpoint Runner Pod's " + MountpointRunnerMaxVolumesLabel + " label is 0. The scheduler will not " +
 			"limit the number of S3 volumes on this node, which may lead to resource exhaustion (memory OOM, or disk " +
 			"exhaustion when cache is enabled) on the Mountpoint Runner Pod", true, nil
 	default:
-		return maxVolumes, "its Mountpoint Runner Pod's " + MounterMaxVolumesLabel + " label", false, nil
+		return maxVolumes, "its Mountpoint Runner Pod's " + MountpointRunnerMaxVolumesLabel + " label", false, nil
 	}
 }
 
@@ -150,7 +150,7 @@ func (dm *DaemonsetMounter) currentVolumeLimit(ctx context.Context) (int64, stri
 // only at registration. It warns once per limit until kubelet's limit holds again, and not while no mounter
 // runs.
 func (dm *DaemonsetMounter) warnIfVolumeLimitStale() {
-	m := dm.mounter.Load()
+	m := dm.mountpointRunner.Load()
 
 	s := &dm.limit
 	s.mu.Lock()
@@ -173,7 +173,7 @@ func (dm *DaemonsetMounter) warnIfVolumeLimitStale() {
 		"(EKS 1.34 and later, Kubernetes 1.35 and later); elsewhere, restart this node's s3-csi-node pod so it registers again: "+
 		"`kubectl delete pod -n %s -l app=s3-csi-node --field-selector spec.nodeName=%s`",
 		dm.nodeID, formatVolumeLimit(s.advertised), formatVolumeLimit(limit), time.Since(s.advertisedAt).Round(time.Second),
-		mounterNamespace, dm.nodeID)
+		mountpointRunnerNamespace, dm.nodeID)
 }
 
 // describeVolumeLimit returns limit for a log line: "no volume limit" for 0, else "a volume limit of <limit>".

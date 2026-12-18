@@ -30,7 +30,7 @@ func TestMounterPodCacheVolume(t *testing.T) {
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			pod := corev1.Pod{Spec: corev1.PodSpec{Volumes: testCase.volumes}}
-			assert.Equals(t, testCase.expected, mounterPodCacheVolume(pod) != nil)
+			assert.Equals(t, testCase.expected, mountpointRunnerPodCacheVolume(pod) != nil)
 		})
 	}
 }
@@ -203,11 +203,11 @@ func TestValidateCacheRequest(t *testing.T) {
 				t.Run(testCase.name, func(t *testing.T) {
 					args := mountpoint.ParseArgs(testCase.mountOptions)
 
-					mounter := &mounterPod{}
+					mountpointRunner := &mountpointRunnerPod{}
 					if testCase.mounterHasCache {
-						mounter.cacheVolume = &corev1.Volume{Name: CacheVolumeName}
+						mountpointRunner.cacheVolume = &corev1.Volume{Name: CacheVolumeName}
 					}
-					caches, err := validateCacheRequest(args, testCase.volumeCtx, volumeID, mounter, true)
+					caches, err := validateCacheRequest(args, testCase.volumeCtx, volumeID, mountpointRunner, true)
 
 					if testCase.expectedErrContains != "" {
 						if err == nil {
@@ -230,8 +230,8 @@ func TestCacheHelpersWithoutNodeCacheOrClaimTemplate(t *testing.T) {
 	noClaimTemplate := &corev1.Volume{VolumeSource: corev1.VolumeSource{Ephemeral: &corev1.EphemeralVolumeSource{}}}
 	cacheVolumeSummary(noClaimTemplate)
 	for _, nodeCache := range []*corev1.Volume{nil, noClaimTemplate} {
-		warnDeprecatedCacheSettings(map[string]string{volumecontext.Cache: volumecontext.CacheTypeEmptyDir}, "test-volume-id", &mounterPod{cacheVolume: nodeCache})
-		warnDeprecatedCacheSettings(map[string]string{volumecontext.Cache: volumecontext.CacheTypeEphemeral}, "test-volume-id", &mounterPod{cacheVolume: nodeCache})
+		warnDeprecatedCacheSettings(map[string]string{volumecontext.Cache: volumecontext.CacheTypeEmptyDir}, "test-volume-id", &mountpointRunnerPod{cacheVolume: nodeCache})
+		warnDeprecatedCacheSettings(map[string]string{volumecontext.Cache: volumecontext.CacheTypeEphemeral}, "test-volume-id", &mountpointRunnerPod{cacheVolume: nodeCache})
 	}
 }
 

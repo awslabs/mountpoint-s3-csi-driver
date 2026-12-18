@@ -16,10 +16,10 @@ const memoryRequestEnvName = "MOUNTPOINT_RUNNER_MEMORY_REQUEST_BYTES"
 
 const requestField = "resources.requests.memory"
 
-// mounterOverheadMiB is held back from the memory request for this Go process, which lives in the same
+// mountpointRunnerOverheadMiB is held back from the memory request for this Go process, which lives in the same
 // cgroup as the Mountpoints it supervises but is invisible to their memory accounting. It measures
 // ~20-26 MiB in practice; the rest is slack for future growth.
-const mounterOverheadMiB = 64
+const mountpointRunnerOverheadMiB = 64
 
 type memoryLimitStrategy string
 
@@ -87,7 +87,7 @@ func newMemoryLimit(strategy memoryLimitStrategy, requestBytes, tmpfsBytes, maxV
 	}
 
 	tmpfsMiB := tmpfsBytes / bytesPerMiB
-	budgetMiB := requestBytes/bytesPerMiB - tmpfsMiB - mounterOverheadMiB
+	budgetMiB := requestBytes/bytesPerMiB - tmpfsMiB - mountpointRunnerOverheadMiB
 
 	tmpfsReserved, tmpfsRemedy := "", ""
 	if tmpfsMiB > 0 {
@@ -98,7 +98,7 @@ func newMemoryLimit(strategy memoryLimitStrategy, requestBytes, tmpfsBytes, maxV
 		return memoryLimit{}, fmt.Errorf("this container's %s of %d bytes is at or below the %d MiB "+
 			"reserved for the Mountpoint Runner process itself%s, leaving nothing for Mountpoint. Raise "+
 			"mountpointRunner.%s%s",
-			requestField, requestBytes, mounterOverheadMiB, tmpfsReserved, requestField, tmpfsRemedy)
+			requestField, requestBytes, mountpointRunnerOverheadMiB, tmpfsReserved, requestField, tmpfsRemedy)
 	}
 
 	shareMiB := budgetMiB / maxVolumesPerNode
@@ -107,14 +107,14 @@ func newMemoryLimit(strategy memoryLimitStrategy, requestBytes, tmpfsBytes, maxV
 			"for the Mountpoint Runner process%s) divided by maxVolumesPerNode=%d gives %d MiB per Mountpoint, below "+
 			"Mountpoint's minimum %s of %d MiB. Raise mountpointRunner.%s or lower "+
 			"mountpointRunner.maxVolumesPerNode%s",
-			requestField, requestBytes, budgetMiB, mounterOverheadMiB, tmpfsReserved, maxVolumesPerNode, shareMiB,
+			requestField, requestBytes, budgetMiB, mountpointRunnerOverheadMiB, tmpfsReserved, maxVolumesPerNode, shareMiB,
 			mountpoint.ArgMemoryTarget, mountpoint.MinMemoryTargetMiB, requestField, tmpfsRemedy)
 	}
 
 	klog.Infof("memoryLimitStrategy=%s: each Mountpoint gets %s=%d (this container's %s of %d bytes, "+
 		"minus %d MiB for the Mountpoint Runner process%s, divided by maxVolumesPerNode=%d).",
 		memoryLimitEqualSplit, mountpoint.ArgMemoryTarget, shareMiB, requestField, requestBytes,
-		mounterOverheadMiB, tmpfsReserved, maxVolumesPerNode)
+		mountpointRunnerOverheadMiB, tmpfsReserved, maxVolumesPerNode)
 	return memoryLimit{strategy: strategy, shareMiB: shareMiB}, nil
 }
 

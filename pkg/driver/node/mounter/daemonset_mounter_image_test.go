@@ -27,7 +27,7 @@ func (testCtx *dmTestCtx) setMounterPodImage(image string) {
 	pod.Spec.Containers = []corev1.Container{{Name: "mountpoint-runner", Image: image}}
 	_, err = pods.Update(testCtx.ctx, pod, metav1.UpdateOptions{})
 	assert.NoError(testCtx.t, err)
-	assert.NoError(testCtx.t, testCtx.dm.DiscoverMounter(testCtx.ctx))
+	assert.NoError(testCtx.t, testCtx.dm.DiscoverMountpointRunner(testCtx.ctx))
 }
 
 func TestDaemonsetMounterImageMismatch(t *testing.T) {

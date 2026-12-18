@@ -30,21 +30,21 @@ func TestVolumeLimit(t *testing.T) {
 	t.Run("is the running mounter's label", func(t *testing.T) {
 		dm := limitDM(t, withLimit(runningMounterPod("mounter"), "5"))
 		dm.SetFallbackVolumeLimit(2)
-		assert.NoError(t, dm.DiscoverMounter(ctx))
+		assert.NoError(t, dm.DiscoverMountpointRunner(ctx))
 		assert.Equals(t, int64(5), volumeLimit(t, dm))
 	})
 
 	t.Run("is no limit from a mounter labeled 0", func(t *testing.T) {
 		dm := limitDM(t, withLimit(runningMounterPod("mounter"), "0"))
 		dm.SetFallbackVolumeLimit(2)
-		assert.NoError(t, dm.DiscoverMounter(ctx))
+		assert.NoError(t, dm.DiscoverMountpointRunner(ctx))
 		assert.Equals(t, int64(0), volumeLimit(t, dm))
 	})
 
 	t.Run("is the fallback from a mounter with no valid label", func(t *testing.T) {
 		dm := limitDM(t, runningMounterPod("mounter"))
 		dm.SetFallbackVolumeLimit(2)
-		assert.NoError(t, dm.DiscoverMounter(ctx))
+		assert.NoError(t, dm.DiscoverMountpointRunner(ctx))
 		assert.Equals(t, int64(2), volumeLimit(t, dm))
 	})
 
@@ -100,10 +100,10 @@ func TestVolumeLimit(t *testing.T) {
 		dm.SetFallbackVolumeLimit(2)
 		assert.Equals(t, int64(2), volumeLimit(t, dm))
 
-		dm.setMounter(&mounterPod{maxVolumes: 6})
+		dm.setMountpointRunner(&mountpointRunnerPod{maxVolumes: 6})
 		assert.Equals(t, int64(6), volumeLimit(t, dm))
 
-		dm.setMounter(nil)
+		dm.setMountpointRunner(nil)
 		assert.Equals(t, int64(2), volumeLimit(t, dm))
 	})
 
@@ -113,7 +113,7 @@ func TestVolumeLimit(t *testing.T) {
 
 		dm.VolumeLimit(ctx)
 		dm.VolumeLimit(ctx)
-		dm.setMounter(&mounterPod{maxVolumes: 3})
+		dm.setMountpointRunner(&mountpointRunnerPod{maxVolumes: 3})
 		dm.VolumeLimit(ctx)
 		dm.VolumeLimit(ctx)
 
@@ -126,10 +126,10 @@ func TestVolumeLimit(t *testing.T) {
 		logs := testutil.CaptureKlog(t)
 
 		dm.VolumeLimit(ctx)
-		dm.setMounter(&mounterPod{maxVolumes: 0})
+		dm.setMountpointRunner(&mountpointRunnerPod{maxVolumes: 0})
 		dm.VolumeLimit(ctx)
 
-		assert.Contains(t, logs.String(), "advertising no volume limit for node test-node: its Mountpoint Runner Pod's "+MounterMaxVolumesLabel+" label is 0")
+		assert.Contains(t, logs.String(), "advertising no volume limit for node test-node: its Mountpoint Runner Pod's "+MountpointRunnerMaxVolumesLabel+" label is 0")
 	})
 }
 
@@ -142,12 +142,12 @@ func TestWarnIfVolumeLimitStale(t *testing.T) {
 		dm.staleVolumeLimitWarnAfter = 0
 		// Kubelet registered the node pod before its mounter ran, and never asks again.
 		dm.VolumeLimit(ctx)
-		dm.setMounter(&mounterPod{maxVolumes: 4})
+		dm.setMountpointRunner(&mountpointRunnerPod{maxVolumes: 4})
 		logs := testutil.CaptureKlog(t)
 
 		dm.warnIfVolumeLimitStale()
 		assert.Contains(t, logs.String(), stale)
-		assert.Contains(t, logs.String(), "kubectl delete pod -n "+mounterNamespace+" -l app=s3-csi-node --field-selector spec.nodeName=test-node")
+		assert.Contains(t, logs.String(), "kubectl delete pod -n "+mountpointRunnerNamespace+" -l app=s3-csi-node --field-selector spec.nodeName=test-node")
 
 		warned := logs.Len()
 		dm.warnIfVolumeLimitStale()
@@ -159,7 +159,7 @@ func TestWarnIfVolumeLimitStale(t *testing.T) {
 		dm.SetFallbackVolumeLimit(2)
 		dm.staleVolumeLimitWarnAfter = 0
 		dm.VolumeLimit(ctx)
-		dm.setMounter(&mounterPod{maxVolumes: 4})
+		dm.setMountpointRunner(&mountpointRunnerPod{maxVolumes: 4})
 		logs := testutil.CaptureKlog(t)
 
 		dm.warnIfVolumeLimitStale()
@@ -171,13 +171,13 @@ func TestWarnIfVolumeLimitStale(t *testing.T) {
 		dm := limitDM(t)
 		dm.staleVolumeLimitWarnAfter = 0
 		dm.VolumeLimit(ctx)
-		dm.setMounter(&mounterPod{maxVolumes: 4})
+		dm.setMountpointRunner(&mountpointRunnerPod{maxVolumes: 4})
 		dm.warnIfVolumeLimitStale()
 		// Kubelet catches up, then reads no limit from a replacement mounter labeled 0, then the mounter labeled 4 is back.
 		dm.VolumeLimit(ctx)
-		dm.setMounter(&mounterPod{maxVolumes: 0})
+		dm.setMountpointRunner(&mountpointRunnerPod{maxVolumes: 0})
 		dm.VolumeLimit(ctx)
-		dm.setMounter(&mounterPod{maxVolumes: 4})
+		dm.setMountpointRunner(&mountpointRunnerPod{maxVolumes: 4})
 		logs := testutil.CaptureKlog(t)
 
 		dm.warnIfVolumeLimitStale()
@@ -189,7 +189,7 @@ func TestWarnIfVolumeLimitStale(t *testing.T) {
 		dm := limitDM(t)
 		dm.staleVolumeLimitWarnAfter = time.Minute
 		dm.VolumeLimit(ctx)
-		dm.setMounter(&mounterPod{maxVolumes: 4})
+		dm.setMountpointRunner(&mountpointRunnerPod{maxVolumes: 4})
 		logs := testutil.CaptureKlog(t)
 
 		// Kubelet asked less than staleVolumeLimitWarnAfter ago.
@@ -205,7 +205,7 @@ func TestWarnIfVolumeLimitStale(t *testing.T) {
 	t.Run("doesn't warn before kubelet first asks", func(t *testing.T) {
 		dm := limitDM(t)
 		dm.staleVolumeLimitWarnAfter = 0
-		dm.setMounter(&mounterPod{maxVolumes: 4})
+		dm.setMountpointRunner(&mountpointRunnerPod{maxVolumes: 4})
 		logs := testutil.CaptureKlog(t)
 
 		dm.warnIfVolumeLimitStale()
@@ -216,9 +216,9 @@ func TestWarnIfVolumeLimitStale(t *testing.T) {
 	t.Run("doesn't warn while no mounter runs", func(t *testing.T) {
 		dm := limitDM(t)
 		dm.staleVolumeLimitWarnAfter = 0
-		dm.setMounter(&mounterPod{maxVolumes: 4})
+		dm.setMountpointRunner(&mountpointRunnerPod{maxVolumes: 4})
 		dm.VolumeLimit(ctx)
-		dm.setMounter(nil)
+		dm.setMountpointRunner(nil)
 		logs := testutil.CaptureKlog(t)
 
 		dm.warnIfVolumeLimitStale()
@@ -269,6 +269,6 @@ func volumeLimit(t *testing.T, dm *DaemonsetMounter) int64 {
 
 // withLimit sets the mounter pod's MounterMaxVolumesLabel.
 func withLimit(pod *corev1.Pod, limit string) *corev1.Pod {
-	pod.Labels[MounterMaxVolumesLabel] = limit
+	pod.Labels[MountpointRunnerMaxVolumesLabel] = limit
 	return pod
 }

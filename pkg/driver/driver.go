@@ -70,7 +70,7 @@ const (
 
 	// mounterWaitBeforeServing is how long startup looks for this node's mounter before serving, so the first
 	// mount requests after a restart find it. Keep it well under the liveness probe's budget (about 18s).
-	mounterWaitBeforeServing = 5 * time.Second
+	mountpointRunnerWaitBeforeServing = 5 * time.Second
 
 	// fallbackMaxVolumesPerNodeEnv is the volume limit to advertise while no mounter runs on this node, which the
 	// chart sets to this pair's mountpointRunner.maxVolumesPerNode. Unset means none.
@@ -98,8 +98,8 @@ type Driver struct {
 
 	Clientset kubernetes.Interface
 
-	// mounterFound is closed once this node can mount S3 volumes, which the agent-not-ready taint removal waits for.
-	mounterFound <-chan struct{}
+	// mountpointRunnerFound is closed once this node can mount S3 volumes, which the agent-not-ready taint removal waits for.
+	mountpointRunnerFound <-chan struct{}
 
 	// nodeLock is held for the process's lifetime, so no other CSI node works on this node meanwhile. Kept here so it
 	// stays reachable: a collected lock would release itself.
@@ -206,8 +206,8 @@ func NewDriver(endpoint string, mpVersion string, nodeID string) (*Driver, error
 	}
 
 	// Without a mounter this node pod still serves the volumes already on its node, so it keeps looking in the background.
-	ctx, cancel := context.WithTimeout(context.Background(), mounterWaitBeforeServing)
-	if err := dm.DiscoverMounter(ctx); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), mountpointRunnerWaitBeforeServing)
+	if err := dm.DiscoverMountpointRunner(ctx); err != nil {
 		klog.Warningf("No Mountpoint Runner Pod this node can use yet (%v). Serving the volumes already on this node "+
 			"and failing new S3 mounts until there is one. V3 requires the %s startup taint on nodes, which keeps workloads off "+
 			"a new node until its Mountpoint Runner Pod runs", err, node.AgentNotReadyNodeTaintKey)
@@ -217,13 +217,13 @@ func NewDriver(endpoint string, mpVersion string, nodeID string) (*Driver, error
 	go dm.StartPeriodicCleanup(stopCh)
 
 	return &Driver{
-		Endpoint:     endpoint,
-		NodeID:       nodeID,
-		NodeServer:   node.NewS3NodeServer(nodeID, dm),
-		Clientset:    clientset,
-		mounterFound: dm.MounterFound(),
-		nodeLock:     lock,
-		stopCh:       stopCh,
+		Endpoint:              endpoint,
+		NodeID:                nodeID,
+		NodeServer:            node.NewS3NodeServer(nodeID, dm),
+		Clientset:             clientset,
+		mountpointRunnerFound: dm.MountpointRunnerFound(),
+		nodeLock:              lock,
+		stopCh:                stopCh,
 	}, nil
 }
 
@@ -277,7 +277,7 @@ func (d *Driver) Run() error {
 // is first found, so a node that the taint keeps workloads off stays that way while its mounter isn't running.
 func (d *Driver) startTaintWatcherOnceMounting(stopCh <-chan struct{}) {
 	select {
-	case <-d.mounterFound:
+	case <-d.mountpointRunnerFound:
 	case <-stopCh:
 		return
 	}
