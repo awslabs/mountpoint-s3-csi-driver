@@ -2146,6 +2146,45 @@ func TestDaemonsetMounter_HealthyMountKeepsServingAcrossRepublishes(t *testing.T
 	testCtx.assertUnmounted(source)
 }
 
+// A PV recreated under the same name with a new volumeHandle, while a Pod of the old PV still runs on the
+// node, doesn't share the old PV's Mountpoint: its Pod waits until the old Pods are gone, then gets its own.
+func TestDaemonsetMounter_RecreatedPVWithNewHandleDoesNotShare(t *testing.T) {
+	testCtx := setupDM(t)
+	testCtx.mountAndServe("pod-a-uid", nil)
+
+	newPV := testCtx.driverProvideCtx("pod-b-uid")
+	newPV.VolumeID = "new-volume-handle"
+	targetB := testCtx.targetPath("pod-b-uid")
+	err := testCtx.dm.Mount(testCtx.ctx, testCtx.bucketName, targetB, newPV, nil, mountpoint.ParseArgs(nil), "", nil)
+	if err == nil {
+		t.Fatal("expected a Pod of the recreated PV to be refused the old PV's mount")
+	}
+	assert.Contains(t, err.Error(), "volumeHandle mismatch")
+	assert.Equals(t, false, testCtx.isMounted(targetB))
+
+	assert.NoError(t, testCtx.dm.Unmount(testCtx.ctx, testCtx.targetPath("pod-a-uid"), credentialprovider.CleanupContext{
+		WritePath: testCtx.commDir,
+		PodID:     "pod-a-uid",
+		VolumeID:  testCtx.volumeID,
+		MountKind: credentialprovider.MountKindDaemonset,
+	}))
+
+	mountRes := make(chan error, 1)
+	go func() {
+		mountRes <- testCtx.dm.Mount(testCtx.ctx, testCtx.bucketName, targetB, newPV, nil, mountpoint.ParseArgs(nil), "", nil)
+	}()
+	testCtx.receiveMountOptions()
+	assert.NoError(t, <-mountRes)
+	assert.Equals(t, true, testCtx.isMounted(targetB))
+	assert.NoError(t, testCtx.dm.Unmount(testCtx.ctx, targetB, credentialprovider.CleanupContext{
+		WritePath: testCtx.commDir,
+		PodID:     "pod-b-uid",
+		VolumeID:  "new-volume-handle",
+		MountKind: credentialprovider.MountKindDaemonset,
+	}))
+	assert.Equals(t, false, testCtx.isMounted(targetB))
+}
+
 // A PV's mountOptions can be edited while pods use it, but its running Mountpoint keeps the options it
 // started with. Those pods keep republishing and refreshing credentials, while a new pod with the edited
 // options waits until they are gone, as for any other setting it cannot share.

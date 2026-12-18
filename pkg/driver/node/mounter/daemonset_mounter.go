@@ -1714,6 +1714,10 @@ func (dm *DaemonsetMounter) RebuildMountMap() error {
 			}
 			if err := removeMetaFile(metaPath); err != nil {
 				klog.Errorf("MountMap: %v for volume %s, keeping in-memory tracking (will retry next cleanup)", err, meta.VolumeID)
+				// Reserve the handle for this kept entry too, as above.
+				if err := dm.reclaimHandle(meta); err != nil {
+					return err
+				}
 				dm.populateEntryFromMeta(meta, sourcePath, false, nil)
 				continue
 			}
