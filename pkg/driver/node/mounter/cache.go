@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	// CacheVolumeName is the name of the mounter pod's cache volume, which the chart mounts at /cache.
+	// CacheVolumeName is the name of the Mountpoint Runner Pod's cache volume, which the chart mounts at /cache.
 	CacheVolumeName = "cache"
 )
 
@@ -28,7 +28,7 @@ var deprecatedVolumeAttributes = []string{
 	volumecontext.CacheEphemeralStorageResourceRequest,
 }
 
-// mounterPodCacheVolume returns the volume a mounter pod mounts for its Mountpoints to cache in, or nil if it has none.
+// mountpointRunnerPodCacheVolume returns the volume a Mountpoint Runner Pod mounts for its Mountpoints to cache in, or nil if it has none.
 func mountpointRunnerPodCacheVolume(pod corev1.Pod) *corev1.Volume {
 	if i := slices.IndexFunc(pod.Spec.Volumes, func(v corev1.Volume) bool { return v.Name == CacheVolumeName }); i >= 0 {
 		return &pod.Spec.Volumes[i]
@@ -36,7 +36,7 @@ func mountpointRunnerPodCacheVolume(pod corev1.Pod) *corev1.Volume {
 	return nil
 }
 
-// cacheVolumeSummary describes a mounter pod's cache volume for the discovery log.
+// cacheVolumeSummary describes a Mountpoint Runner Pod's cache volume for the discovery log.
 func cacheVolumeSummary(cacheVolume *corev1.Volume) string {
 	switch {
 	case cacheVolume == nil:

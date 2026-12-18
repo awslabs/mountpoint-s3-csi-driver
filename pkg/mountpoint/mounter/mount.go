@@ -139,7 +139,7 @@ func (m *Mounter) IsMountPoint(target Target) (bool, error) {
 //     table, EINTR, fd exhaustion) prevented a determination. Callers MUST NOT
 //     treat this as dead; they should retry later.
 //
-// A dead FUSE mount (after mounter pod crash) stays in the mount table but returns ENOTCONN on any I/O.
+// A dead FUSE mount (after a Mountpoint Runner Pod crash) stays in the mount table but returns ENOTCONN on any I/O.
 func (m *Mounter) IsHealthyMountpoint(target Target) (bool, error) {
 	isMounted, err := m.CheckMountpoint(target)
 	if err != nil {

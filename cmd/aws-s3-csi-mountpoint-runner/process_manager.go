@@ -30,7 +30,7 @@ const errorFilePerm = fs.FileMode(0600)
 const cacheVolumePerm = fs.FileMode(0711)
 
 // perPvCacheDirPerm closes a PV's cache directory to every UID but the one its Mountpoint runs as;
-// the mounter overrides it with CAP_DAC_OVERRIDE.
+// the Mountpoint Runner overrides it with CAP_DAC_OVERRIDE.
 const perPvCacheDirPerm = fs.FileMode(0700)
 
 // ProcessManager tracks and manages Mountpoint child processes.
@@ -186,7 +186,7 @@ func (pm *ProcessManager) Launch(mountId string, mountpointPath string, options 
 	cmd.Stderr = newPrefixWriter(os.Stderr, mountId)
 
 	// Give the child the per-mount credentials csi-node determined, so the kernel isolates it from
-	// every other Mountpoint on this node. Supplementary groups are cleared: the mounter runs as
+	// every other Mountpoint on this node. Supplementary groups are cleared: the Mountpoint Runner runs as
 	// root, and inheriting its groups would hand the child access to every other mount's files.
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Credential: &syscall.Credential{

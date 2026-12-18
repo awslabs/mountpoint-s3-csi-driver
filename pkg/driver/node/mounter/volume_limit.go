@@ -13,22 +13,22 @@ import (
 
 // The volume limit this node pod advertises to the scheduler, through NodeGetInfo.
 //
-// It is the MounterMaxVolumesLabel of this node's running mounter. A node pod with no mounter still serves the
+// It is the MountpointRunnerMaxVolumesLabel of this node's running Mountpoint Runner. A node pod with no Mountpoint Runner still serves the
 // volumes already on its node, which need unmounting (and those V1 and V2 mounted, credential refresh), so it
-// registers right away and advertises its pair's mountpointRunner.maxVolumesPerNode, the limit its mounter will have. The
+// registers right away and advertises its pair's mountpointRunner.maxVolumesPerNode, the limit its Mountpoint Runner will have. The
 // startup taint, not
-// registration, keeps workloads off a new node until its mounter runs.
+// registration, keeps workloads off a new node until its Mountpoint Runner runs.
 const (
 	// defaultStaleVolumeLimitWarnAfter is how long kubelet can keep a limit that no longer holds, without
 	// re-reading it, before this node pod warns that kubelet isn't refreshing it.
 	defaultStaleVolumeLimitWarnAfter = 60 * time.Second
 )
 
-// volumeLimitState tracks this node's mounter over time for VolumeLimit. Its zero value is ready to use.
+// volumeLimitState tracks this node's Mountpoint Runner Pod over time for VolumeLimit. Its zero value is ready to use.
 type volumeLimitState struct {
 	mu sync.Mutex
 
-	// found is closed once a mounter is discovered for the first time.
+	// found is closed once a Mountpoint Runner is discovered for the first time.
 	found       chan struct{}
 	foundClosed bool
 
@@ -43,7 +43,7 @@ type volumeLimitState struct {
 	staleWarned    bool
 }
 
-// foundCh returns the channel closed once a mounter is first discovered. Caller must hold s.mu.
+// foundCh returns the channel closed once a Mountpoint Runner is first discovered. Caller must hold s.mu.
 func (s *volumeLimitState) foundCh() chan struct{} {
 	if s.found == nil {
 		s.found = make(chan struct{})
@@ -51,20 +51,20 @@ func (s *volumeLimitState) foundCh() chan struct{} {
 	return s.found
 }
 
-// MounterFound returns a channel that is closed once a mounter is discovered on this node for the first time.
+// MountpointRunnerFound returns a channel that is closed once a Mountpoint Runner is discovered on this node for the first time.
 func (dm *DaemonsetMounter) MountpointRunnerFound() <-chan struct{} {
 	dm.limit.mu.Lock()
 	defer dm.limit.mu.Unlock()
 	return dm.limit.foundCh()
 }
 
-// SetFallbackVolumeLimit sets the volume limit to advertise while no mounter runs on this node, 0 for none.
+// SetFallbackVolumeLimit sets the volume limit to advertise while no Mountpoint Runner runs on this node, 0 for none.
 // Call it before serving NodeGetInfo.
 func (dm *DaemonsetMounter) SetFallbackVolumeLimit(limit int64) {
 	dm.fallbackVolumeLimit = limit
 }
 
-// setMounter records m as this node's mounter, or nil once it is gone or stale.
+// setMountpointRunner records m as this node's Mountpoint Runner Pod, or nil once it is gone or stale.
 func (dm *DaemonsetMounter) setMountpointRunner(m *mountpointRunnerPod) {
 	s := &dm.limit
 	s.mu.Lock()
@@ -77,9 +77,9 @@ func (dm *DaemonsetMounter) setMountpointRunner(m *mountpointRunnerPod) {
 	}
 }
 
-// VolumeLimit returns the volume limit to advertise for this node (0 for none): the running mounter's
+// VolumeLimit returns the volume limit to advertise for this node (0 for none): the running Mountpoint Runner's
 // MountpointRunnerMaxVolumesLabel, or the fallback limit while none runs. It fails only when it can't tell whether a
-// mounter runs, as the fallback can be more than a running mounter takes.
+// Mountpoint Runner runs, as the fallback can be more than a running Mountpoint Runner takes.
 func (dm *DaemonsetMounter) VolumeLimit(ctx context.Context) (int64, error) {
 	limit, reason, warn, err := dm.currentVolumeLimit(ctx)
 	if err != nil {
@@ -112,12 +112,12 @@ func (dm *DaemonsetMounter) currentVolumeLimit(ctx context.Context) (int64, stri
 	if m := dm.mountpointRunner.Load(); m != nil {
 		maxVolumes, found = m.maxVolumes, true
 	} else {
-		// Discovery may not have found a mounter that runs yet, so look. A running mounter's label wins over the
+		// Discovery may not have found a Mountpoint Runner that runs yet, so look. A running Mountpoint Runner's label wins over the
 		// fallback: one left from before a helm upgrade that raised maxVolumesPerNode takes fewer volumes.
 		running, err := dm.runningMountpointRunnerPods(ctx)
 		switch {
 		case errors.Is(err, ErrMultipleMountpointRunnerPods):
-			// New mounts fail until only one mounter runs. Until then, advertise this pair's limit.
+			// New mounts fail until only one Mountpoint Runner runs. Until then, advertise this pair's limit.
 		case err != nil:
 			return 0, "", false, fmt.Errorf("can't tell whether a Mountpoint Runner Pod runs on node %s, so it can't "+
 				"tell its volume limit: %w", dm.nodeID, err)
@@ -146,8 +146,8 @@ func (dm *DaemonsetMounter) currentVolumeLimit(ctx context.Context) (int64, stri
 }
 
 // warnIfVolumeLimitStale logs a warning when kubelet still has a limit other than the one of this node's
-// running mounter, and hasn't re-read it for staleVolumeLimitWarnAfter, which happens where kubelet reads it
-// only at registration. It warns once per limit until kubelet's limit holds again, and not while no mounter
+// running Mountpoint Runner, and hasn't re-read it for staleVolumeLimitWarnAfter, which happens where kubelet reads it
+// only at registration. It warns once per limit until kubelet's limit holds again, and not while no Mountpoint Runner
 // runs.
 func (dm *DaemonsetMounter) warnIfVolumeLimitStale() {
 	m := dm.mountpointRunner.Load()
