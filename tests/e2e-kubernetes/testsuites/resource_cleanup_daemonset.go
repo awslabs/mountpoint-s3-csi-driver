@@ -134,9 +134,9 @@ func (t *s3CSIResourceCleanupDaemonsetTestSuite) DefineTests(driver storageframe
 		checkReadFromPathSucceedEventually(ctx, f, pods2[0], "/mnt/volume1/remount.txt", toWrite, seed)
 	})
 
-	// Kill the mounter so the source goes dead, but keep the workload running so no inline
+	// Kill the Mountpoint Runner so the source goes dead, but keep the workload running so no inline
 	// unmount fires — that way only the periodic cleanup job can reclaim the source.
-	ginkgo.It("should reclaim a dead source after the mounter pod is killed", ginkgo.Serial, func(ctx context.Context) {
+	ginkgo.It("should reclaim a dead source after the Mountpoint Runner Pod is killed", ginkgo.Serial, func(ctx context.Context) {
 		resource := createVolumeResourceWithMountOptions(ctx, l.config, pattern, nil)
 		l.resources = append(l.resources, resource)
 		pvName := resource.Pv.Name
@@ -148,8 +148,8 @@ func (t *s3CSIResourceCleanupDaemonsetTestSuite) DefineTests(driver storageframe
 		checkWriteToPathSucceedEventually(ctx, f, pods[0], "/mnt/volume1/dead.txt", toWrite, seed)
 		gomega.Expect(countFuseMountsForVolume(ctx, f, targetNode, pvName)).To(gomega.Equal(1))
 
-		// mount-s3 dies with the mounter pod; the source goes dead (ENOTCONN) but stays listed.
-		ginkgo.By("Killing the mounter pod to make the source dead")
+		// mount-s3 dies with the Mountpoint Runner Pod; the source goes dead (ENOTCONN) but stays listed.
+		ginkgo.By("Killing the Mountpoint Runner Pod to make the source dead")
 		killMountpointRunnerPodOnNode(ctx, f, targetNode)
 
 		// The workload is still running, so no inline unmount fires — only the periodic job
@@ -162,7 +162,7 @@ func (t *s3CSIResourceCleanupDaemonsetTestSuite) DefineTests(driver storageframe
 
 	// With requiresRepublish, a container restart in a pod whose Mountpoint died must still see an I/O
 	// error, never an empty directory that would silently hide the lost mount (writes would land in the
-	// node's disk). Only this mount's Mountpoint is killed, so the mounter pod and its /comm survive, and
+	// node's disk). Only this mount's Mountpoint is killed, so the Mountpoint Runner Pod and its /comm survive, and
 	// the cleanup job's reclaim of the dead source is observable there.
 	// Not Serial: it kills only its own mount's Mountpoint, which no parallel spec shares.
 	ginkgo.It("should keep failing I/O, not show an empty directory, when a workload container restarts after its Mountpoint dies", func(ctx context.Context) {

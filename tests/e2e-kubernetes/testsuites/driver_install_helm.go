@@ -54,7 +54,7 @@ func (h *helmInstall) apply(ctx context.Context, values map[string]any) {
 	up.Namespace = helmReleaseNamespace
 	// values is complete; with an empty set Helm would otherwise reuse the release's current values.
 	up.ResetValues = true
-	// Not Wait: Helm would wait for every mounter pod to be updated, which an OnDelete DaemonSet never does by itself.
+	// Not Wait: Helm would wait for every Mountpoint Runner Pod to be updated, which an OnDelete DaemonSet never does by itself.
 	_, err := up.RunWithContext(ctx, h.name, h.chart, values)
 	framework.ExpectNoError(err, "upgrading release %q", h.name)
 }

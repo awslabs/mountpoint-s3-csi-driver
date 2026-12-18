@@ -99,7 +99,7 @@ func findWorkload(t *testing.T, workloads []renderedWorkload, kind, name string)
 	return renderedWorkload{}
 }
 
-// Values rendering the mounter without and with a cache volume.
+// Values rendering the Mountpoint Runner without and with a cache volume.
 var cacheValues = map[string]string{
 	"without a cache": `
 mountpointRunner: {maxVolumesPerNode: 4, memoryLimitStrategy: none}`,

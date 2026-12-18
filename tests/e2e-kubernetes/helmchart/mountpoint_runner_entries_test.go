@@ -37,7 +37,7 @@ func TestAdditionalDaemonSetsRejectInvalidValues(t *testing.T) {
 		// Also checks the chart's copy of the default node.affinity still matches values.yaml.
 		{"an entry with the default placement unchanged", `additionalDaemonSets: {b: {node: {nodeSelector: {x: "1"}}}}`, "additionalDaemonSets needs the default s3-csi-node and s3-csi-mountpoint-runner kept off the entries' nodes"},
 		{"an entry service account", `additionalDaemonSets: {b: {node: {nodeSelector: {x: "1"}, serviceAccount: {name: b}}}}`, "additionalDaemonSets.b.node.serviceAccount: set it on node instead"},
-		{"invalid entry mounter", narrowDefault + `additionalDaemonSets: {b: {node: {nodeSelector: {x: "1"}}, mountpointRunner: {memoryLimitStrategy: halves}}}`, "additionalDaemonSets.b.mountpointRunner: memoryLimitStrategy must be one of"},
+		{"invalid entry mountpointRunner", narrowDefault + `additionalDaemonSets: {b: {node: {nodeSelector: {x: "1"}}, mountpointRunner: {memoryLimitStrategy: halves}}}`, "additionalDaemonSets.b.mountpointRunner: memoryLimitStrategy must be one of"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			_, err := renderDaemonSets(t, testCase.values)
@@ -52,7 +52,7 @@ func TestAdditionalDaemonSetsRejectInvalidValues(t *testing.T) {
 func TestAdditionalDaemonSetsPlacementAndOverrides(t *testing.T) {
 	daemonSets, err := renderDaemonSets(t, `imagePullSecrets: [regcred]
 node: {nodeSelector: {team: data}, logLevel: 5, podAnnotations: {a: node}}
-mountpointRunner: {maxVolumesPerNode: 6, resources: {requests: {memory: 6Gi}}, podAnnotations: {a: mounter}, logLevel: 6}
+mountpointRunner: {maxVolumesPerNode: 6, resources: {requests: {memory: 6Gi}}, podAnnotations: {a: mountpoint-runner}, logLevel: 6}
 additionalDaemonSets:
   bigmem:
     node: {nodeSelector: {pool: bigmem}, podLabels: {cost: ml}, podAnnotations: {b: bigmem}, logLevel: 7, tolerateAllTaints: false, tolerations: [{key: gpu, operator: Exists}],
@@ -79,7 +79,7 @@ additionalDaemonSets:
 		assert.Equals(t, []string{"mem Gt 65535"}, terms(daemonSets[name]))
 	}
 
-	// Everything else is copied from node and mounter, and the entry overrides what it sets.
+	// Everything else is copied from node and mountpointRunner, and the entry overrides what it sets.
 	assert.Equals(t, "ml", daemonSets["s3-csi-node-bigmem"].Spec.Template.Labels["cost"])
 	assert.Equals(t, true, slices.Contains(daemonSets["s3-csi-node-cached"].Spec.Template.Spec.Containers[0].Args, "--v=5"))
 	assert.Equals(t, true, slices.Contains(daemonSets["s3-csi-node-bigmem"].Spec.Template.Spec.Containers[0].Args, "--v=7"))
@@ -108,11 +108,11 @@ additionalDaemonSets:
 	// Annotations follow the same copy and override, each on its own kind of pod.
 	for name, want := range map[string]map[string]string{
 		"s3-csi-node":                     {"a": "node"},
-		"s3-csi-mountpoint-runner":        {"a": "mounter"},
+		"s3-csi-mountpoint-runner":        {"a": "mountpoint-runner"},
 		"s3-csi-node-bigmem":              {"a": "node", "b": "bigmem"},
 		"s3-csi-mountpoint-runner-bigmem": {"a": "bigmem"},
 		"s3-csi-node-cached":              {"a": "node"},
-		"s3-csi-mountpoint-runner-cached": {"a": "mounter"},
+		"s3-csi-mountpoint-runner-cached": {"a": "mountpoint-runner"},
 	} {
 		assert.Equals(t, want, daemonSets[name].Spec.Template.Annotations)
 	}
@@ -186,7 +186,7 @@ func TestAdditionalDaemonSetsFallbackVolumeLimit(t *testing.T) {
   big: {node: {nodeSelector: {pool: big}}, mountpointRunner: {maxVolumesPerNode: 32, memoryLimitStrategy: none}}
   unbounded: {node: {nodeSelector: {pool: free}}, mountpointRunner: {maxVolumesPerNode: 0, memoryLimitStrategy: none}}`)
 	assert.NoError(t, err)
-	// Until its mounter runs, each pair's CSI node advertises its own pair's limit, where 0 means none.
+	// Until its Mountpoint Runner runs, each pair's CSI node advertises its own pair's limit, where 0 means none.
 	for name, want := range map[string]string{"s3-csi-node": "4", "s3-csi-node-big": "32", "s3-csi-node-unbounded": "0"} {
 		assert.Equals(t, want, envValue(daemonSets[name], "s3-plugin", "FALLBACK_MAX_VOLUMES_PER_NODE"))
 	}

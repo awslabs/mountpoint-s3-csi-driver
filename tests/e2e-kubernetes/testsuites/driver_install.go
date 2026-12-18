@@ -33,7 +33,7 @@ import (
 const (
 	// mountpointRunnerRestartTimeout covers provisioning, attaching and mounting an ephemeral cache; an unbound one blocks 2m3s per attempt.
 	mountpointRunnerRestartTimeout = 6 * time.Minute
-	// csiNodeRestartTimeout only covers pod start: the mounter it waits for is already Ready.
+	// csiNodeRestartTimeout only covers pod start: the Mountpoint Runner it waits for is already Ready.
 	csiNodeRestartTimeout = 2 * time.Minute
 )
 
@@ -123,13 +123,13 @@ func (r *driverRelease) upgradeOnly(ctx context.Context, values map[string]any) 
 // restartDriverPods replaces the driver pods so they run the install as it is now.
 func restartDriverPods(ctx context.Context, f *framework.Framework) {
 	GinkgoHelper()
-	// The mounter is OnDelete, so a change to the install alone changes none of its pods.
-	By("Restarting the mounter pods, then the s3-csi-node pods")
+	// The Mountpoint Runner is OnDelete, so a change to the install alone changes none of its pods.
+	By("Restarting the Mountpoint Runner Pods, then the s3-csi-node pods")
 	deletePods(ctx, f, mountpointRunnerPodLabel)
 	for _, name := range daemonSetNames(ctx, f, mountpointRunnerDaemonSetName) {
 		waitForDaemonSetReady(ctx, f, name, mountpointRunnerPodLabel, mountpointRunnerRestartTimeout)
 	}
-	// After the mounters, so each s3-csi-node finds its mounter at startup and registers its limit right away.
+	// After the Mountpoint Runners, so each s3-csi-node finds its Mountpoint Runner at startup and registers its limit right away.
 	deletePods(ctx, f, csiNodePodLabel)
 	for _, name := range daemonSetNames(ctx, f, csiDriverDaemonSetName) {
 		waitForDaemonSetReady(ctx, f, name, csiNodePodLabel, csiNodeRestartTimeout)
@@ -164,7 +164,7 @@ func waitForDaemonSetReady(ctx context.Context, f *framework.Framework, name, la
 		if err != nil {
 			return false, err
 		}
-		// Every mounter DaemonSet's pods carry the same label, so count only this one's.
+		// Every Mountpoint Runner DaemonSet's pods carry the same label, so count only this one's.
 		var own int32
 		for i := range pods.Items {
 			if !metav1.IsControlledBy(&pods.Items[i], ds) {

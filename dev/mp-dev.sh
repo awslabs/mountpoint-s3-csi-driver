@@ -142,7 +142,7 @@ deploy_helm_chart() {
         --set experimental.dynamicVolumeProvisioningFromExistingBucket=true \
         ./charts/aws-mountpoint-s3-csi-driver
 
-    # Restart the Mountpoint Runner pods (OnDelete strategy means helm upgrade alone won't recreate it)
+    # Restart the Mountpoint Runner Pods (OnDelete strategy means helm upgrade alone won't recreate them)
     kubectl -n kube-system delete po -lapp=s3-csi-mountpoint-runner --ignore-not-found
 }
 

@@ -31,7 +31,7 @@ import (
 )
 
 const (
-	// Where the chart mounts the mounter's cache volume; spelled out as the contract between the chart's volumeMounts and `--cache`.
+	// Where the chart mounts the Mountpoint Runner's cache volume; spelled out as the contract between the chart's volumeMounts and `--cache`.
 	cacheMountPath = "/cache"
 	// The directory Mountpoint creates inside the `--cache` directory it is given.
 	mountpointCacheDirName = "mountpoint-cache"
@@ -44,7 +44,7 @@ const (
 	ioFileSize     = 1024
 )
 
-// cacheEnabledAttributes is the v3 opt-in: whichever cache the node's mounter has.
+// cacheEnabledAttributes is the v3 opt-in: whichever cache the node's Mountpoint Runner Pod has.
 var cacheEnabledAttributes = map[string]string{"cache": "enabled"}
 
 // clusterPrerequisite is something a cache configuration needs from the cluster, and doubles as the skip message.
@@ -110,7 +110,7 @@ var cacheVolumes = []cacheVolume{
 			"ephemeral":     map[string]any{"storageClassName": nvmeCacheStorageClassName, "resourceRequests": "10240Mi"},
 			"limitStrategy": "equalSplit",
 		},
-		// A mounter on a node without a free disk stays Pending, so only labelled nodes run the driver and the workloads.
+		// A Mountpoint Runner on a node without a free disk stays Pending, so only labelled nodes run the driver and the workloads.
 		nodeSelector: map[string]string{localNVMeNodeLabel: "true"},
 		requires:     requiresLocalNVMe,
 	},
@@ -140,9 +140,9 @@ func (t *s3CSIDaemonsetCacheTestSuite) DefineTests(driver storageframework.TestD
 	f := framework.NewFrameworkWithCustomTimeouts(NamespacePrefix+"daemonset-cache", storageframework.GetDriverTimeouts(driver))
 	f.NamespacePodSecurityLevel = admissionapi.LevelBaseline
 
-	// Serial and Ordered: each cache type reinstalls the mounter, which restarts every Mountpoint on every node.
+	// Serial and Ordered: each cache type reinstalls the Mountpoint Runner, which restarts every Mountpoint on every node.
 	// ContinueOnFailure, so a failed spec does not skip the cache types after it (a failed BeforeAll still does).
-	Describe("Local cache on the mounter DaemonSet", Ordered, ContinueOnFailure, Serial, func() {
+	Describe("Local cache on the Mountpoint Runner DaemonSet", Ordered, ContinueOnFailure, Serial, func() {
 		var (
 			config  *storageframework.PerTestConfig
 			release *driverRelease
@@ -159,7 +159,7 @@ func (t *s3CSIDaemonsetCacheTestSuite) DefineTests(driver storageframework.TestD
 		})
 
 		for _, tc := range cacheVolumes {
-			// BeforeAll, not BeforeEach: one reconfiguration replaces every mounter pod, so per spec would multiply the rollouts by the specs in a row.
+			// BeforeAll, not BeforeEach: one reconfiguration replaces every Mountpoint Runner Pod, so per spec would multiply the rollouts by the specs in a row.
 			Context("with "+tc.name, func() {
 				var provided bool
 				BeforeAll(func(ctx context.Context) {
@@ -188,10 +188,10 @@ func (t *s3CSIDaemonsetCacheTestSuite) DefineTests(driver storageframework.TestD
 
 					By("Checking /cache belongs to root and the PV's directory to the mount's UID alone")
 					stat, stderr, err := execInMountpointRunnerPod(ctx, f, m.node, "stat -c '%n %a %u %g' "+cacheMountPath+" "+m.cacheDir)
-					framework.ExpectNoError(err, "stat in the mounter on node %s: %s", m.node, stderr)
+					framework.ExpectNoError(err, "stat in the Mountpoint Runner on node %s: %s", m.node, stderr)
 					Expect(strings.TrimSpace(stat)).To(Equal(fmt.Sprintf("%s 711 0 0\n%s 700 %d %d", cacheMountPath, m.cacheDir, m.uid, m.uid)))
 
-					// The mounter holds CAP_DAC_OVERRIDE to remove cache directories, so use another UID to simulate a different mount's Mountpoint
+					// The Mountpoint Runner holds CAP_DAC_OVERRIDE to remove cache directories, so use another UID to simulate a different mount's Mountpoint
 					By("Confirming another UID cannot read inside the PV's cache or credential directory")
 					otherUID := m.uid + 1
 					for _, dir := range []string{m.cacheDir, filepath.Join("/comm", mountoptions.VolumeKey(m.vol.Pv.Name))} {
@@ -237,12 +237,12 @@ func (t *s3CSIDaemonsetCacheTestSuite) DefineTests(driver storageframework.TestD
 					})
 				}
 
-				It("grants the mounter only SETUID, SETGID, KILL, CHOWN, DAC_OVERRIDE and FOWNER, and its Mountpoint none", func(ctx context.Context) {
-					By("Checking the mounter holds only SETUID, SETGID, KILL, CHOWN, DAC_OVERRIDE and FOWNER")
+				It("grants the Mountpoint Runner only SETUID, SETGID, KILL, CHOWN, DAC_OVERRIDE and FOWNER, and its Mountpoint none", func(ctx context.Context) {
+					By("Checking the Mountpoint Runner holds only SETUID, SETGID, KILL, CHOWN, DAC_OVERRIDE and FOWNER")
 					expectMountpointRunnerCapabilities(ctx, f, capSetuid|capSetgid|capKill|capChown|capDACOverride|capFowner)
 
 					m := mountCachedVolume(ctx, f, config, pattern, tc.nodeSelector, nil)
-					By("Checking Mountpoint holds no capabilities, though the mounter holds CAP_DAC_OVERRIDE and CAP_FOWNER")
+					By("Checking Mountpoint holds no capabilities, though the Mountpoint Runner holds CAP_DAC_OVERRIDE and CAP_FOWNER")
 					c := mountpointProcessRunningAs(ctx, f, m.node, m.uid)
 					Expect([]string{c.capPrm, c.capEff, c.capAmb}).To(Equal([]string{"0000000000000000", "0000000000000000", "0000000000000000"}),
 						"Mountpoint pid %s must hold no permitted, effective or ambient capabilities", c.pid)
@@ -259,22 +259,22 @@ func (t *s3CSIDaemonsetCacheTestSuite) DefineTests(driver storageframework.TestD
 					if emptyDir, ok := tc.helm["emptyDir"].(map[string]any); ok {
 						Expect(cacheVol.EmptyDir).To(HaveField("Medium", v1.StorageMedium(emptyDir["medium"].(string))))
 					} else {
-						Expect(cacheVol.Ephemeral).NotTo(BeNil(), "the mounter has no ephemeral cache volume: %+v", cacheVol)
+						Expect(cacheVol.Ephemeral).NotTo(BeNil(), "the Mountpoint Runner has no ephemeral cache volume: %+v", cacheVol)
 					}
 					requestMiB := mountpointRunner.Spec.Containers[0].Resources.Requests.Memory().Value() / (1024 * 1024)
 					maxCacheSizeMiB, memoryTargetMiB := equalSplitShares(tc.helm, requestMiB)
 
-					// The mounter computes both after s3-csi-node sent the options, so Mountpoint's argv is the only place to read them.
-					By("Reading the arguments the mounter started this mount's Mountpoint with")
+					// The Mountpoint Runner computes both after s3-csi-node sent the options, so Mountpoint's argv is the only place to read them.
+					By("Reading the arguments the Mountpoint Runner started this mount's Mountpoint with")
 					args := mountpointArgs(ctx, f, m)
 					Expect(args).To(ContainElement(fmt.Sprintf("--max-cache-size=%d", maxCacheSizeMiB)))
 					Expect(args).To(ContainElement(fmt.Sprintf("--memory-target=%d", memoryTargetMiB)),
-						"from a %d MiB memory request and cache %v, from a mounter running with %v", requestMiB, tc.helm, mountpointRunnerArgs)
+						"from a %d MiB memory request and cache %v, from a Mountpoint Runner running with %v", requestMiB, tc.helm, mountpointRunnerArgs)
 				})
 
 				It("removes the PV's cache directory when its last consumer unmounts", func(ctx context.Context) {
 					m := mountCachedVolume(ctx, f, config, pattern, tc.nodeSelector, nil)
-					Expect(cacheDirExists(ctx, f, m)).To(BeTrue(), "the mounter created no %s on node %s", m.cacheDir, m.node)
+					Expect(cacheDirExists(ctx, f, m)).To(BeTrue(), "the Mountpoint Runner created no %s on node %s", m.cacheDir, m.node)
 
 					By("Deleting the workload, which stops its Mountpoint")
 					framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, m.pod))
@@ -303,8 +303,8 @@ func (t *s3CSIDaemonsetCacheTestSuite) DefineTests(driver storageframework.TestD
 					_, stderr, err = execInMountpointRunnerPod(ctx, f, m.node, "kill -9 "+pid)
 					framework.ExpectNoError(err, "killing Mountpoint pid %s: %s", pid, stderr)
 
-					// The workload stays, so nothing calls NodeUnpublishVolume: only the mounter, seeing Mountpoint exit, removes the directory.
-					By("Waiting for the mounter to remove the dead Mountpoint's cache directory")
+					// The workload stays, so nothing calls NodeUnpublishVolume: only the Mountpoint Runner, seeing Mountpoint exit, removes the directory.
+					By("Waiting for the Mountpoint Runner to remove the dead Mountpoint's cache directory")
 					waitAndAssertCacheDirReclaimed(ctx, f, m)
 				})
 
@@ -318,9 +318,9 @@ func (t *s3CSIDaemonsetCacheTestSuite) DefineTests(driver storageframework.TestD
 					m := cachedMount{vol: vol, pod: pod, node: pod.Spec.NodeName, uid: uid,
 						cacheDir: filepath.Join(cacheMountPath, fmt.Sprintf("uid-%d", uid))}
 
-					By("Checking Mountpoint runs without --cache, and the mounter made no cache directory for it")
+					By("Checking Mountpoint runs without --cache, and the Mountpoint Runner made no cache directory for it")
 					Expect(mountpointArgs(ctx, f, m)).NotTo(ContainElement(HavePrefix("--cache")))
-					Expect(cacheDirExists(ctx, f, m)).To(BeFalse(), "the mounter created %s for a PV that does not cache", m.cacheDir)
+					Expect(cacheDirExists(ctx, f, m)).To(BeFalse(), "the Mountpoint Runner created %s for a PV that does not cache", m.cacheDir)
 
 					By("Writing and reading a file through the uncached mount")
 					path := filepath.Join(e2epod.VolumeMountPath1, cachedFileName)
@@ -352,7 +352,7 @@ func (t *s3CSIDaemonsetCacheTestSuite) DefineTests(driver storageframework.TestD
 			It("rejects a PV that asks for a cache, naming the Helm value that turns one on", func(ctx context.Context) {
 				vol := createVolumeResourceWithAttributes(ctx, config, pattern, cacheEnabledAttributes, nil)
 
-				// Not pinned to a node: every mounter has the same spec.
+				// Not pinned to a node: every Mountpoint Runner has the same spec.
 				By("Creating a workload whose PV asks for a cache anyway")
 				pod := e2epod.MakePod(f.Namespace.Name, nil, []*v1.PersistentVolumeClaim{vol.Pvc}, admissionapi.LevelBaseline, "")
 				pod, err := createPodWithoutWaiting(ctx, f.ClientSet, f.Namespace.Name, pod)
@@ -363,8 +363,8 @@ func (t *s3CSIDaemonsetCacheTestSuite) DefineTests(driver storageframework.TestD
 				assertPodFailsToMount(ctx, f, pod, "mountpointRunner.cache")
 			})
 
-			It("grants the mounter only SETUID, SETGID and KILL", func(ctx context.Context) {
-				By("Checking the mounter holds only SETUID, SETGID and KILL")
+			It("grants the Mountpoint Runner only SETUID, SETGID and KILL", func(ctx context.Context) {
+				By("Checking the Mountpoint Runner holds only SETUID, SETGID and KILL")
 				expectMountpointRunnerCapabilities(ctx, f, capSetuid|capSetgid|capKill)
 			})
 		})
@@ -386,7 +386,7 @@ func clusterProvides(ctx context.Context, f *framework.Framework, req clusterPre
 	return true
 }
 
-// withMounterCache returns the installed values with the default mounter carrying cache (nil: none) and
+// withMountpointRunnerCache returns the installed values with the default Mountpoint Runner carrying cache (nil: none) and
 // defaultMaxVolumesPerNode, and both driver DaemonSets on nodeSelector's nodes only (nil: every node).
 func withMountpointRunnerCache(r *driverRelease, cache map[string]any, nodeSelector map[string]string) map[string]any {
 	mountpointRunner := map[string]any{}
@@ -422,7 +422,7 @@ type cachedMount struct {
 	vol  *storageframework.VolumeResource
 	pod  *v1.Pod
 	node string
-	// uid is the UID the mount's Mountpoint runs as, and cacheDir the directory in the mounter pod named for it.
+	// uid is the UID the mount's Mountpoint runs as, and cacheDir the directory in the Mountpoint Runner Pod named for it.
 	uid      int
 	cacheDir string
 }
@@ -436,7 +436,7 @@ func mountCachedVolume(ctx context.Context, f *framework.Framework, config *stor
 		e2epod.MakePod(f.Namespace.Name, nodeSelector, []*v1.PersistentVolumeClaim{vol.Pvc}, admissionapi.LevelBaseline, ""))
 	framework.ExpectNoError(err)
 	DeferCleanup(func(ctx context.Context) error { return e2epod.DeletePodWithWait(ctx, f.ClientSet, pod) })
-	// s3-csi-node chowns the mount's credential directory to the UID it allocated, so the UID does not come from the mounter.
+	// s3-csi-node chowns the mount's credential directory to the UID it allocated, so the UID does not come from the Mountpoint Runner.
 	uid := statPath(ctx, f, pod.Spec.NodeName, filepath.Join(commDirHostPath(ctx, f, pod.Spec.NodeName), mountoptions.VolumeKey(vol.Pv.Name))).uid
 	return cachedMount{vol: vol, pod: pod, node: pod.Spec.NodeName, uid: uid,
 		cacheDir: filepath.Join(cacheMountPath, fmt.Sprintf("uid-%d", uid))}
@@ -469,7 +469,7 @@ func waitAndAssertMountpointCachedBlocks(ctx context.Context, f *framework.Frame
 	}).WithTimeout(time.Minute).WithPolling(2*time.Second).Should(BeTrue(), "Mountpoint cached no block under %s", m.cacheDir)
 }
 
-// asMountUID wraps cmd to run as the mount's UID, the only one that can look inside its cache directory besides the mounter.
+// asMountUID wraps cmd to run as the mount's UID, the only one that can look inside its cache directory besides the Mountpoint Runner.
 func asMountUID(m cachedMount, cmd string) string {
 	return fmt.Sprintf("setpriv --reuid=%d --regid=%d --clear-groups %s", m.uid, m.uid, cmd)
 }
@@ -497,7 +497,7 @@ const (
 	capSetuid      = 1 << 7
 )
 
-// expectMounterCapabilities checks that every mounter, PID 1 of its container, holds exactly the want capabilities.
+// expectMountpointRunnerCapabilities checks that every Mountpoint Runner, PID 1 of its container, holds exactly the want capabilities.
 func expectMountpointRunnerCapabilities(ctx context.Context, f *framework.Framework, want uint64) {
 	GinkgoHelper()
 	pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{LabelSelector: mountpointRunnerPodLabel})
@@ -505,10 +505,10 @@ func expectMountpointRunnerCapabilities(ctx context.Context, f *framework.Framew
 	Expect(pods.Items).NotTo(BeEmpty())
 	for _, pod := range pods.Items {
 		out, stderr, err := execInMountpointRunnerPod(ctx, f, pod.Spec.NodeName, "grep '^CapEff:' /proc/1/status")
-		framework.ExpectNoError(err, "reading the mounter's capabilities on %s: %s", pod.Spec.NodeName, stderr)
+		framework.ExpectNoError(err, "reading the Mountpoint Runner's capabilities on %s: %s", pod.Spec.NodeName, stderr)
 		fields := strings.Fields(out)
-		Expect(fields).To(HaveLen(2), "unexpected CapEff line from the mounter on %s: %q", pod.Spec.NodeName, out)
-		Expect(fields[1]).To(Equal(fmt.Sprintf("%016x", want)), "the mounter on %s holds other capabilities than expected", pod.Spec.NodeName)
+		Expect(fields).To(HaveLen(2), "unexpected CapEff line from the Mountpoint Runner on %s: %q", pod.Spec.NodeName, out)
+		Expect(fields[1]).To(Equal(fmt.Sprintf("%016x", want)), "the Mountpoint Runner on %s holds other capabilities than expected", pod.Spec.NodeName)
 	}
 }
 
@@ -519,18 +519,18 @@ func equalSplitShares(cache map[string]any, memoryRequestMiB int64) (maxCacheSiz
 	if emptyDir, ok := cache["emptyDir"].(map[string]any); ok {
 		size = resource.MustParse(emptyDir["sizeLimit"].(string))
 		if emptyDir["medium"] == "Memory" {
-			// A tmpfs cache is charged to the mounter's memory, so equalSplit leaves it out of the memory share.
+			// A tmpfs cache is charged to the Mountpoint Runner's memory, so equalSplit leaves it out of the memory share.
 			tmpfsMiB = size.Value() / (1024 * 1024)
 		}
 	} else {
 		size = resource.MustParse(cache["ephemeral"].(map[string]any)["resourceRequests"].(string))
 	}
-	// 95% of the cache volume, and the memory request less 64 MiB for the mounter and any tmpfs, each divided by maxVolumesPerNode.
+	// 95% of the cache volume, and the memory request less 64 MiB for the Mountpoint Runner and any tmpfs, each divided by maxVolumesPerNode.
 	return size.Value() * 95 / 100 / defaultMaxVolumesPerNode / (1024 * 1024),
 		(memoryRequestMiB - tmpfsMiB - 64) / defaultMaxVolumesPerNode
 }
 
-// mountpointArgs returns the arguments the mounter started the mount's Mountpoint with.
+// mountpointArgs returns the arguments the Mountpoint Runner started the mount's Mountpoint with.
 func mountpointArgs(ctx context.Context, f *framework.Framework, m cachedMount) []string {
 	GinkgoHelper()
 	pid := mountpointProcessRunningAs(ctx, f, m.node, m.uid).pid
@@ -550,7 +550,7 @@ func cacheDirExists(ctx context.Context, f *framework.Framework, m cachedMount) 
 	return strings.TrimSpace(stdout) == "present", nil
 }
 
-// waitAndAssertCacheDirReclaimed waits for the mounter to remove the PV's cache directory, which it does once the mount's
+// waitAndAssertCacheDirReclaimed waits for the Mountpoint Runner to remove the PV's cache directory, which it does once the mount's
 // Mountpoint exits, so possibly after NodeUnpublishVolume has returned.
 func waitAndAssertCacheDirReclaimed(ctx context.Context, f *framework.Framework, m cachedMount) {
 	GinkgoHelper()
@@ -611,8 +611,8 @@ func ebsCSIDriverDaemonSet(ctx context.Context, f *framework.Framework) *appsv1.
 // Could add later:
 //   - the PV's `max-cache-size` being ignored, by asking for a larger one in the equal-share spec.
 //   - an uncached PV on a no-cache install.
-//   - cache growth against the volume's size: the disk emptyDir's sizeLimit does not bound the mounter's cache (the kubelet
-//     does not evict the system-node-critical mounter), while tmpfs and ephemeral volumes stop at their size; and
+//   - cache growth against the volume's size: the disk emptyDir's sizeLimit does not bound the Mountpoint Runner's cache (the kubelet
+//     does not evict the system-node-critical Mountpoint Runner Pod), while tmpfs and ephemeral volumes stop at their size; and
 //     --max-cache-size keeps each mount within its share.
-//   - a mounter pod crash with leftovers, to test the startup cleanup.
+//   - a Mountpoint Runner Pod crash with leftovers, to test the startup cleanup.
 //   - a planted `uid-X` before a launch, to test the pre-launch removal.

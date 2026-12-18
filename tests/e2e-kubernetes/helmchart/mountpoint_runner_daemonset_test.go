@@ -52,7 +52,7 @@ func TestMountpointRunnerDaemonSetRejectsInvalidMemory(t *testing.T) {
 }
 
 func TestMountpointRunnerDaemonSetRejectsInvalidCache(t *testing.T) {
-	// Helm merges each row over the default mounter values.
+	// Helm merges each row over the default mountpointRunner values.
 	for _, testCase := range []struct {
 		name                string
 		mountpointRunner    string
@@ -153,14 +153,14 @@ func TestMountpointRunnerDaemonSetGrantsCacheCapabilitiesOnlyWithACache(t *testi
 	})
 }
 
-// renderMounterDaemonSet renders the chart with values, a values file's YAML, and returns the mounter DaemonSet's manifest.
+// renderMountpointRunnerDaemonSet renders the chart with values, a values file's YAML, and returns the Mountpoint Runner DaemonSet's manifest.
 func renderMountpointRunnerDaemonSet(t *testing.T, values string) (string, error) {
 	t.Helper()
 	manifests, err := renderChart(t, values)
 	return manifests[templatePath("mountpoint-runner-daemonset.yaml")], err
 }
 
-// The capabilities the mounter adds back are checked by TestMounterDaemonSetGrantsCacheCapabilitiesOnlyWithACache.
+// The capabilities the Mountpoint Runner adds back are checked by TestMountpointRunnerDaemonSetGrantsCacheCapabilitiesOnlyWithACache.
 func TestMountpointRunnerIsUnprivilegedAndCannotEscalate(t *testing.T) {
 	for name, values := range cacheValues {
 		t.Run(name, func(t *testing.T) {
@@ -171,29 +171,29 @@ func TestMountpointRunnerIsUnprivilegedAndCannotEscalate(t *testing.T) {
 			assert.Equals(t, false, mountpointRunner.pod.HostPID)
 			assert.Equals(t, false, mountpointRunner.pod.HostIPC)
 			if mountpointRunner.pod.AutomountServiceAccountToken == nil || *mountpointRunner.pod.AutomountServiceAccountToken {
-				t.Error("the mounter pod must set automountServiceAccountToken: false")
+				t.Error("the Mountpoint Runner Pod must set automountServiceAccountToken: false")
 			}
 
 			containers := allContainers(mountpointRunner.pod)
 			assert.Equals(t, 1, len(containers))
 			sc := containers[0].SecurityContext
 			if sc == nil {
-				t.Fatal("the mounter container has no securityContext")
+				t.Fatal("the mountpoint-runner container has no securityContext")
 			}
 			if sc.Privileged != nil && *sc.Privileged {
-				t.Error("the mounter container must not be privileged")
+				t.Error("the mountpoint-runner container must not be privileged")
 			}
 			if sc.AllowPrivilegeEscalation == nil || *sc.AllowPrivilegeEscalation {
-				t.Error("the mounter container must set allowPrivilegeEscalation: false")
+				t.Error("the mountpoint-runner container must set allowPrivilegeEscalation: false")
 			}
 			if sc.ReadOnlyRootFilesystem == nil || !*sc.ReadOnlyRootFilesystem {
-				t.Error("the mounter container must set readOnlyRootFilesystem: true")
+				t.Error("the mountpoint-runner container must set readOnlyRootFilesystem: true")
 			}
 			if sc.SeccompProfile == nil || sc.SeccompProfile.Type != corev1.SeccompProfileTypeRuntimeDefault {
-				t.Error("the mounter container must use the RuntimeDefault seccomp profile")
+				t.Error("the mountpoint-runner container must use the RuntimeDefault seccomp profile")
 			}
 			if sc.Capabilities == nil {
-				t.Fatal("the mounter container sets no capabilities")
+				t.Fatal("the mountpoint-runner container sets no capabilities")
 			}
 			assert.Equals(t, []corev1.Capability{"ALL"}, sc.Capabilities.Drop)
 		})
