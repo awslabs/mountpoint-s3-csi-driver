@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	nodePluginContainer = "s3-plugin"
-	mounterDaemonSet    = "s3-csi-mountpoint-runner"
+	nodePluginContainer       = "s3-plugin"
+	mountpointRunnerDaemonSet = "s3-csi-mountpoint-runner"
 )
 
 // renderedWorkload is a workload the chart renders, with the pod template it runs.

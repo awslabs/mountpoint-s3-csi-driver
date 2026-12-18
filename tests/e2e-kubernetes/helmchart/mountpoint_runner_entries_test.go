@@ -153,7 +153,7 @@ additionalDaemonSets: {big: {node: {nodeSelector: {p: big}}}, gone: null}`)
 	}
 }
 
-func TestMounterLogLevel(t *testing.T) {
+func TestMountpointRunnerLogLevel(t *testing.T) {
 	// logLevel: null falls back to 4, not an empty --v=, and 0 stays 0.
 	for values, want := range map[string]string{
 		`mountpointRunner: {logLevel: null}`: "--v=4",
@@ -230,11 +230,11 @@ func TestAdditionalDaemonSetsPairPodsShareScheduling(t *testing.T) {
 	assert.NoError(t, err)
 	// Both pods of a pair run on the same nodes, so they need the same placement and tolerations.
 	for _, pair := range []string{"", "-defaults", "-gpu"} {
-		node, mounter := daemonSets["s3-csi-node"+pair].Spec.Template.Spec, daemonSets["s3-csi-mountpoint-runner"+pair].Spec.Template.Spec
-		assert.Equals(t, node.NodeSelector, mounter.NodeSelector)
-		assert.Equals(t, node.Affinity, mounter.Affinity)
-		assert.Equals(t, node.Tolerations, mounter.Tolerations)
-		assert.Equals(t, node.PriorityClassName, mounter.PriorityClassName)
+		node, mountpointRunner := daemonSets["s3-csi-node"+pair].Spec.Template.Spec, daemonSets["s3-csi-mountpoint-runner"+pair].Spec.Template.Spec
+		assert.Equals(t, node.NodeSelector, mountpointRunner.NodeSelector)
+		assert.Equals(t, node.Affinity, mountpointRunner.Affinity)
+		assert.Equals(t, node.Tolerations, mountpointRunner.Tolerations)
+		assert.Equals(t, node.PriorityClassName, mountpointRunner.PriorityClassName)
 	}
 	catchAll := corev1.Toleration{Operator: corev1.TolerationOpExists}
 	assert.Equals(t, []corev1.Toleration{catchAll}, daemonSets["s3-csi-node"].Spec.Template.Spec.Tolerations)
