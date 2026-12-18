@@ -458,6 +458,12 @@ func (dm *DaemonsetMounter) mountOrShareSource(ctx context.Context, bucketName s
 		incomingParams.ServiceAccountEKSRoleARN = roleARN
 	}
 
+	// A republish keeps the options its Mountpoint started with, as it keeps the role: a PV's edited
+	// mountOptions reach only a new Mountpoint, so they must not fail the running pod's credential refresh.
+	if targetIsMounted && entry.sourceMounted {
+		incomingParams.MountOptions = entry.Params.MountOptions
+	}
+
 	if err := dm.resolveExistingSource(ctx, entry, volumeID, &incomingParams); err != nil {
 		return err
 	}
@@ -1712,6 +1718,10 @@ func (dm *DaemonsetMounter) RebuildMountMap() error {
 			}
 			if err := removeMetaFile(metaPath); err != nil {
 				klog.Errorf("MountMap: %v for volume %s, keeping in-memory tracking (will retry next cleanup)", err, meta.VolumeID)
+				// Reserve the handle for this kept entry too, as above.
+				if err := dm.reclaimHandle(meta); err != nil {
+					return err
+				}
 				dm.populateEntryFromMeta(meta, sourcePath, false, nil)
 				continue
 			}

@@ -596,6 +596,42 @@ func TestRebuildMountMap_ReclaimsVolumeHandle(t *testing.T) {
 	assert.Contains(t, err.Error(), "already used on this node")
 }
 
+// A dead volume whose meta file can't be removed is kept for the next cleanup, and keeps its handle
+// reserved, so a different PV can't take it before the kept entry is torn down.
+func TestRebuildMountMap_DeadSourceKeptWhenMetaRemovalFailsReclaimsHandle(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove files from a read-only directory")
+	}
+	kubeletPath := t.TempDir()
+	sourcePath := SourceMountPath(kubeletPath, "pv-dead")
+	entry := &MountEntry{
+		VolumeID:   "pv-dead",
+		SourcePath: sourcePath,
+		Params:     MountParams{AuthenticationSource: "driver", ServiceAccountName: "default", VolumeHandle: "handle-1"},
+	}
+	assert.NoError(t, WriteMeta(kubeletPath, entry))
+	metaDir := filepath.Dir(MetaFileName(kubeletPath, "pv-dead"))
+	assert.NoError(t, os.Chmod(metaDir, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(metaDir, 0o755) })
+
+	// Mount table has no entry for sourcePath, so the source is dead.
+	dm := newTestDMWithMountInfoAndCredProvider(kubeletPath, fakeMountInfoProvider([]mountutils.MountInfo{
+		{MountPoint: "/some/other/mount", Major: 0, Minor: 99},
+	}))
+	assert.NoError(t, dm.RebuildMountMap())
+
+	kept := dm.mountMap.Get("pv-dead")
+	if kept == nil {
+		t.Fatal("expected the dead volume to be kept when its meta file can't be removed")
+	}
+	assert.Equals(t, "handle-1", kept.Params.VolumeHandle)
+	err := dm.mountMap.ClaimHandle("handle-1", "pv-other")
+	if err == nil {
+		t.Fatal("expected the kept entry's handle to stay reserved")
+	}
+	assert.Contains(t, err.Error(), "already used on this node")
+}
+
 func TestRebuildMountMap_ErrorsOnMissingHandle(t *testing.T) {
 	kubeletPath := t.TempDir()
 	sourcePath := SourceMountPath(kubeletPath, "pv-nohandle")
