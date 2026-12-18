@@ -3,8 +3,8 @@
 This document covers how to configure the CSI driver: be it through driver install-time configuration or in the volume specs.
 
 Most Mountpoint-specific configuration can be found in [the Mountpoint documentation](https://github.com/awslabs/mountpoint-s3/blob/main/doc/CONFIGURATION.md) and should be specified as `mountOptions`.
-One notable exception is for Mountpoint's local data caching: the driver's Helm values can give each node a cache volume, and a PV turns the cache on with the `cache` volume attribute. See the dedicated [Mountpoint S3 CSI driver caching documentation](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/CACHING.md) for more information on cache configuration.
-Mountpoint's memory usage is configured through the driver's Helm values. See the dedicated [Mountpoint S3 CSI driver memory documentation](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/MEMORY.md) for how to size it.
+One notable exception is for Mountpoint's local data caching: the driver's Helm values can give each node a cache volume, and a PV turns the cache on with the `cache` volume attribute. See the dedicated [Mountpoint S3 CSI driver caching documentation](CACHING.md) for more information on cache configuration.
+Mountpoint's memory usage is configured through the driver's Helm values. See the dedicated [Mountpoint S3 CSI driver memory documentation](MEMORY.md) for how to size it.
 
 ## AWS Credentials
 
@@ -558,8 +558,9 @@ To set the taint with Karpenter or Cluster Autoscaler, see [AUTOSCALING.md](AUTO
 - `mountpointRunner.memoryLimitStrategy` and `mountpointRunner.resources`: memory for the Mountpoint Runner. See [MEMORY.md](MEMORY.md).
 - `mountpointRunner.cache`: an optional local cache. See [CACHING.md](CACHING.md).
 - `mountpointRunner.podLabels` and `mountpointRunner.podAnnotations`: extra labels and annotations on the `s3-csi-mountpoint-runner` Pods.
+- `mountpointRunner.logLevel`: the Mountpoint Runner's log verbosity. See [LOGGING.md](LOGGING.md#the-mountpoint-runner-component-aws-s3-csi-mountpoint-runner).
 
-The Mountpoint Runner uses the `OnDelete` update strategy, so a changed Mountpoint Runner setting reaches a node only when its Mountpoint Runner Pod is replaced. See [Updating the configuration](MIXED_FLEET_CONFIG.md#updating-the-configuration).
+The Mountpoint Runner uses the `OnDelete` update strategy, so a changed Mountpoint Runner setting reaches a node only when its Mountpoint Runner Pod is replaced. See [Changing the configuration](UPGRADING.md#changing-the-configuration).
 
 <!-- TODO: MOUNTPOINT_RUNNER_CONFIG.md (or similar) replaces MEMORY.md, with maxVolumesPerNode, memory and CPU. -->
 
@@ -589,7 +590,7 @@ If you use Cluster Autoscaler, only enable this when Cluster Autoscaler runs wit
 - `podAnnotations`: annotations on every driver Pod. A Pod's own `podAnnotations` (`node`, `mountpointRunner`, `controller`) win on the same key.
 - `imagePullSecrets`: pull secrets for every driver Pod: the `s3-csi-node`, Mountpoint Runner and controller Pods.
 
-For the controller (`controller`) and the other values, see the comments in [values.yaml](../charts/aws-mountpoint-s3-csi-driver/values.yaml).
+For turning the controller off and placing it, see [The controller component](INSTALL.md#the-controller-component). For the other values, see the comments in [values.yaml](../charts/aws-mountpoint-s3-csi-driver/values.yaml).
 
 ### Mixed fleet
 
