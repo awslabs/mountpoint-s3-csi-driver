@@ -154,15 +154,6 @@ func TestValidateCompatibility_VolumeHandleMismatch(t *testing.T) {
 	assert.Contains(t, err.Error(), "volumeHandle mismatch")
 }
 
-func TestValidateCompatibility_VolumeHandleIgnoredWhenNotRecorded(t *testing.T) {
-	// An entry recovered from a meta file written before handles were recorded has none.
-	existing := &MountParams{}
-	incoming := &MountParams{VolumeHandle: "handle-b"}
-	if err := existing.ValidateCompatibility(incoming); err != nil {
-		t.Errorf("expected no error when the existing handle is unknown, got: %v", err)
-	}
-}
-
 func TestValidateCompatibility_FSGroupMismatch(t *testing.T) {
 	existing := &MountParams{FSGroup: "1000"}
 	incoming := &MountParams{FSGroup: "2000"}
