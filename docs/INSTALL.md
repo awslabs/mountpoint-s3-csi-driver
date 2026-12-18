@@ -97,6 +97,8 @@ helm upgrade --install aws-mountpoint-s3-csi-driver \
 
 Review the [configuration values](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/charts/aws-mountpoint-s3-csi-driver/values.yaml) for customizing the Helm chart.
 
+<!-- Keeps the old anchor of this section, which the EKS add-on configuration schema and v2 charts link to. -->
+<a name="configuring-nodeselector-for-the-controller-component"></a>
 ##### The controller component
 
 The CSI Driver's [controller component](./ARCHITECTURE.md#the-controller-component-aws-s3-csi-controller) only cleans up after the Mountpoint Pods v2 left on a cluster upgraded to v3. The chart deploys it with `supportLegacyPodMounts: true`, the default. On a new cluster that never ran v1 or v2, you can turn off the legacy support, and the chart then deploys no controller:

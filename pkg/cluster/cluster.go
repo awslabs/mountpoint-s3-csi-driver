@@ -68,14 +68,3 @@ func InstallationMethod() string {
 
 	return "unknown"
 }
-
-// MountpointPodUserID returns the appropriate RunAsUser for Mountpoint Pod based on the cluster variant.
-func (c Variant) MountpointPodUserID() *int64 {
-	if c == OpenShift {
-		// OpenShift clusters automatically assign non-root uid from predefined namespace range
-		// https://www.redhat.com/en/blog/a-guide-to-openshift-and-uids
-		return nil
-	}
-
-	return DefaultMountpointUID
-}

@@ -19,8 +19,8 @@ import (
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/envprovider"
 )
 
-// Permissions for the credentials of a Mountpoint Pod, the per-mount pod [PodMounter] creates. Used
-// only by that mounter and by the daemonset mounter's refresh of pods it inherited from it.
+// Permissions for the credentials of a V2 Mountpoint Pod, the per-mount pod V2 created. Used only by
+// the daemonset mounter's credential refresh of the V2 Mountpoint Pods left from before an upgrade.
 //
 // csi-node writes these as root and never chowns them, and the pod runs as a non-root user with
 // primary GID 0 — an arbitrary UID on OpenShift — so the group bits are its only way in.
