@@ -155,7 +155,7 @@ func TestNewCacheLimitNone(t *testing.T) {
 }
 
 // mustCacheLimit resolves a configuration the test expects to be valid. An unusable one never produces
-// a cacheLimit at all — the mounter exits instead, which TestNewCacheLimitEqualSplit covers.
+// a cacheLimit at all — the Mountpoint Runner exits instead, which TestNewCacheLimitEqualSplit covers.
 func mustCacheLimit(t *testing.T, strategy cacheLimitStrategy, capacityBytes, maxVolumesPerNode int64) cacheLimit {
 	t.Helper()
 	limit, err := newCacheLimit(strategy, capacityBytes, maxVolumesPerNode)
@@ -311,7 +311,7 @@ func TestCacheLimitWarnings(t *testing.T) {
 	}
 }
 
-// Asserted on content because this text is what the operator who owns the config sees in the mounter's
+// Asserted on content because this text is what the operator who owns the config sees in the Mountpoint Runner's
 // crash-loop, and is the only place the arithmetic is spelled out.
 func TestNewCacheLimitErrorMessages(t *testing.T) {
 	testCases := []struct {

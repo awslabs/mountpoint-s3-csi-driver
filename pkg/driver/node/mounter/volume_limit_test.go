@@ -27,61 +27,61 @@ import (
 func TestVolumeLimit(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("is the running mounter's label", func(t *testing.T) {
-		dm := limitDM(t, withLimit(runningMountpointRunnerPod("mounter"), "5"))
+	t.Run("is the running Mountpoint Runner's label", func(t *testing.T) {
+		dm := limitDM(t, withLimit(runningMountpointRunnerPod("mountpoint-runner"), "5"))
 		dm.SetFallbackVolumeLimit(2)
 		assert.NoError(t, dm.DiscoverMountpointRunner(ctx))
 		assert.Equals(t, int64(5), volumeLimit(t, dm))
 	})
 
-	t.Run("is no limit from a mounter labeled 0", func(t *testing.T) {
-		dm := limitDM(t, withLimit(runningMountpointRunnerPod("mounter"), "0"))
+	t.Run("is no limit from a Mountpoint Runner labeled 0", func(t *testing.T) {
+		dm := limitDM(t, withLimit(runningMountpointRunnerPod("mountpoint-runner"), "0"))
 		dm.SetFallbackVolumeLimit(2)
 		assert.NoError(t, dm.DiscoverMountpointRunner(ctx))
 		assert.Equals(t, int64(0), volumeLimit(t, dm))
 	})
 
-	t.Run("is the fallback from a mounter with no valid label", func(t *testing.T) {
-		dm := limitDM(t, runningMountpointRunnerPod("mounter"))
+	t.Run("is the fallback from a Mountpoint Runner with no valid label", func(t *testing.T) {
+		dm := limitDM(t, runningMountpointRunnerPod("mountpoint-runner"))
 		dm.SetFallbackVolumeLimit(2)
 		assert.NoError(t, dm.DiscoverMountpointRunner(ctx))
 		assert.Equals(t, int64(2), volumeLimit(t, dm))
 	})
 
-	t.Run("is the fallback right away with no mounter", func(t *testing.T) {
+	t.Run("is the fallback right away with no Mountpoint Runner", func(t *testing.T) {
 		dm := limitDM(t)
 		dm.SetFallbackVolumeLimit(4)
 		start := time.Now()
 		assert.Equals(t, int64(4), volumeLimit(t, dm))
 		if took := time.Since(start); took > 5*time.Second {
-			t.Fatalf("took %v, so it waited for a mounter", took)
+			t.Fatalf("took %v, so it waited for a Mountpoint Runner", took)
 		}
 	})
 
-	t.Run("is none with no mounter and no fallback", func(t *testing.T) {
+	t.Run("is none with no Mountpoint Runner and no fallback", func(t *testing.T) {
 		dm := limitDM(t)
 		assert.Equals(t, int64(0), volumeLimit(t, dm))
 	})
 
-	t.Run("is the label of a running mounter that discovery hasn't found yet", func(t *testing.T) {
-		dm := limitDM(t, withLimit(runningMountpointRunnerPod("mounter"), "3"))
+	t.Run("is the label of a running Mountpoint Runner that discovery hasn't found yet", func(t *testing.T) {
+		dm := limitDM(t, withLimit(runningMountpointRunnerPod("mountpoint-runner"), "3"))
 		dm.SetFallbackVolumeLimit(8)
 
 		assert.Equals(t, int64(3), volumeLimit(t, dm))
 		select {
 		case <-dm.rediscoverCh:
 		default:
-			t.Fatal("VolumeLimit didn't ask StartCommDirWatch to look for the mounter")
+			t.Fatal("VolumeLimit didn't ask StartCommDirWatch to look for the Mountpoint Runner")
 		}
 	})
 
-	t.Run("is the fallback while more than one mounter runs", func(t *testing.T) {
+	t.Run("is the fallback while more than one Mountpoint Runner runs", func(t *testing.T) {
 		dm := limitDM(t, withLimit(runningMountpointRunnerPod("a"), "4"), withLimit(runningMountpointRunnerPod("b"), "32"))
 		dm.SetFallbackVolumeLimit(2)
 		assert.Equals(t, int64(2), volumeLimit(t, dm))
 	})
 
-	t.Run("fails when it can't tell whether a mounter runs", func(t *testing.T) {
+	t.Run("fails when it can't tell whether a Mountpoint Runner runs", func(t *testing.T) {
 		dm := limitDM(t)
 		dm.SetFallbackVolumeLimit(4)
 		dm.clientset.(*fake.Clientset).PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
@@ -95,7 +95,7 @@ func TestVolumeLimit(t *testing.T) {
 		assert.Equals(t, true, dm.limit.advertisedAt.IsZero())
 	})
 
-	t.Run("follows the mounter as it comes and goes", func(t *testing.T) {
+	t.Run("follows the Mountpoint Runner as it comes and goes", func(t *testing.T) {
 		dm := limitDM(t)
 		dm.SetFallbackVolumeLimit(2)
 		assert.Equals(t, int64(2), volumeLimit(t, dm))
@@ -140,7 +140,7 @@ func TestWarnIfVolumeLimitStale(t *testing.T) {
 	t.Run("warns once when kubelet keeps a limit that no longer holds", func(t *testing.T) {
 		dm := limitDM(t)
 		dm.staleVolumeLimitWarnAfter = 0
-		// Kubelet registered the node pod before its mounter ran, and never asks again.
+		// Kubelet registered the node pod before its Mountpoint Runner ran, and never asks again.
 		dm.VolumeLimit(ctx)
 		dm.setMountpointRunner(&mountpointRunnerPod{maxVolumes: 4})
 		logs := testutil.CaptureKlog(t)
@@ -154,7 +154,7 @@ func TestWarnIfVolumeLimitStale(t *testing.T) {
 		assert.Equals(t, warned, logs.Len())
 	})
 
-	t.Run("warns when kubelet keeps a fallback the mounter's limit differs from", func(t *testing.T) {
+	t.Run("warns when kubelet keeps a fallback the Mountpoint Runner's limit differs from", func(t *testing.T) {
 		dm := limitDM(t)
 		dm.SetFallbackVolumeLimit(2)
 		dm.staleVolumeLimitWarnAfter = 0
@@ -173,7 +173,7 @@ func TestWarnIfVolumeLimitStale(t *testing.T) {
 		dm.VolumeLimit(ctx)
 		dm.setMountpointRunner(&mountpointRunnerPod{maxVolumes: 4})
 		dm.warnIfVolumeLimitStale()
-		// Kubelet catches up, then reads no limit from a replacement mounter labeled 0, then the mounter labeled 4 is back.
+		// Kubelet catches up, then reads no limit from a replacement Mountpoint Runner labeled 0, then the Mountpoint Runner labeled 4 is back.
 		dm.VolumeLimit(ctx)
 		dm.setMountpointRunner(&mountpointRunnerPod{maxVolumes: 0})
 		dm.VolumeLimit(ctx)
@@ -213,7 +213,7 @@ func TestWarnIfVolumeLimitStale(t *testing.T) {
 		assert.Equals(t, false, strings.Contains(logs.String(), "the volume limit kubelet has"))
 	})
 
-	t.Run("doesn't warn while no mounter runs", func(t *testing.T) {
+	t.Run("doesn't warn while no Mountpoint Runner runs", func(t *testing.T) {
 		dm := limitDM(t)
 		dm.staleVolumeLimitWarnAfter = 0
 		dm.setMountpointRunner(&mountpointRunnerPod{maxVolumes: 4})
@@ -228,7 +228,7 @@ func TestWarnIfVolumeLimitStale(t *testing.T) {
 }
 
 func TestStaleCheckInterval(t *testing.T) {
-	// Every second while a restarting mounter is back within its restart time, then less often.
+	// Every second while a restarting Mountpoint Runner is back within its restart time, then less often.
 	assert.Equals(t, commDirStaleCheckInterval, staleCheckInterval(0))
 	assert.Equals(t, commDirStaleCheckInterval, staleCheckInterval(commDirFastStaleCheckWindow-time.Second))
 	assert.Equals(t, commDirSlowStaleCheckInterval, staleCheckInterval(commDirFastStaleCheckWindow))
@@ -246,7 +246,7 @@ func TestMountWithNoMountpointRunnerLooksForOneRightAway(t *testing.T) {
 	select {
 	case <-dm.rediscoverCh:
 	default:
-		t.Fatal("Mount didn't ask StartCommDirWatch to look for a mounter")
+		t.Fatal("Mount didn't ask StartCommDirWatch to look for a Mountpoint Runner")
 	}
 }
 
@@ -267,7 +267,7 @@ func volumeLimit(t *testing.T, dm *DaemonsetMounter) int64 {
 	return limit
 }
 
-// withLimit sets the mounter pod's MounterMaxVolumesLabel.
+// withLimit sets the Mountpoint Runner Pod's MountpointRunnerMaxVolumesLabel.
 func withLimit(pod *corev1.Pod, limit string) *corev1.Pod {
 	pod.Labels[MountpointRunnerMaxVolumesLabel] = limit
 	return pod

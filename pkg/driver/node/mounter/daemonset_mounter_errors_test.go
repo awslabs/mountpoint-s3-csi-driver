@@ -25,7 +25,7 @@ import (
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/util/testutil/assert"
 )
 
-// failMountWithErrorFile runs Mount, plays a mounter whose Mountpoint fails to start by writing
+// failMountWithErrorFile runs Mount, plays a Mountpoint Runner whose Mountpoint fails to start by writing
 // `content` to the error file, and returns Mount's error.
 func (testCtx *dmTestCtx) failMountWithErrorFile(content string) error {
 	testCtx.t.Helper()
@@ -45,7 +45,7 @@ func (testCtx *dmTestCtx) failMountWithErrorFile(content string) error {
 	}()
 	testCtx.receiveMountOptions()
 	errFile := filepath.Join(testCtx.commDir, mounter.GetErrorFileName(testCtx.volumeID))
-	// Atomically, as the mounter writes it (a plain WriteFile could be polled while still empty).
+	// Atomically, as the Mountpoint Runner writes it (a plain WriteFile could be polled while still empty).
 	assert.NoError(testCtx.t, util.WriteFileOwned(errFile, []byte(content), 0600, 0))
 	err := <-mountRes
 	if err == nil {
@@ -61,7 +61,7 @@ func TestMountError_NamesThisNodesMountpointRunnerPodAndLogPrefix(t *testing.T) 
 
 	msg := err.Error()
 	assert.Contains(t, msg, "Error: Failed to create S3 client")
-	// setupDM's mounter pod on this node, not a label selector spanning every node's mounter.
+	// setupDM's Mountpoint Runner Pod on this node, not a label selector spanning every node's Mountpoint Runner Pod.
 	assert.Contains(t, msg, "Logs: `kubectl logs")
 	assert.Contains(t, msg, "s3-csi-mountpoint-runner-abcde -c mountpoint-runner")
 	assert.Contains(t, msg, "grep -F '["+testCtx.volumeID+"]'")
@@ -70,7 +70,7 @@ func TestMountError_NamesThisNodesMountpointRunnerPodAndLogPrefix(t *testing.T) 
 
 func TestMountError_MountpointRunnerNotDiscovered_HintIsNodeScoped(t *testing.T) {
 	kubeletPath := t.TempDir()
-	const volumeID = "pv-no-mounter"
+	const volumeID = "pv-no-mountpoint-runner"
 	target := filepath.Join(kubeletPath, "pods", "pod-uid-1", "volumes", "kubernetes.io~csi", volumeID, "mount")
 	dm := mounter.NewDaemonsetMounter(nil, "node-a", mpmounter.NewWithMount(&fakeHealthMount{}),
 		nil, nil, nil, nil, "", cluster.DefaultKubernetes)

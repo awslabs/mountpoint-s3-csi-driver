@@ -102,13 +102,13 @@ func TestNewMemoryLimitEqualSplit(t *testing.T) {
 			wantErr:           true,
 		},
 		{
-			name:              "a request at the mounter's own overhead leaves nothing",
+			name:              "a request at the Mountpoint Runner's own overhead leaves nothing",
 			requestBytes:      64 * mib,
 			maxVolumesPerNode: 4,
 			wantErr:           true,
 		},
 		{
-			name:              "a request below the mounter's own overhead leaves nothing",
+			name:              "a request below the Mountpoint Runner's own overhead leaves nothing",
 			requestBytes:      32 * mib,
 			maxVolumesPerNode: 4,
 			wantErr:           true,
@@ -170,7 +170,7 @@ func TestNewMemoryLimitNone(t *testing.T) {
 }
 
 // mustMemoryLimit resolves a configuration the test expects to be valid. An unusable one never produces
-// a memoryLimit at all — the mounter exits instead, which TestNewMemoryLimitEqualSplit covers.
+// a memoryLimit at all — the Mountpoint Runner exits instead, which TestNewMemoryLimitEqualSplit covers.
 func mustMemoryLimit(t *testing.T, strategy memoryLimitStrategy, requestBytes, maxVolumesPerNode int64) memoryLimit {
 	t.Helper()
 	limit, err := newMemoryLimit(strategy, requestBytes, 0, maxVolumesPerNode)
@@ -236,7 +236,7 @@ func TestMemoryLimitTargetFor(t *testing.T) {
 	}
 }
 
-// Asserted on content because this text is what the operator who owns the config sees in the mounter's
+// Asserted on content because this text is what the operator who owns the config sees in the Mountpoint Runner's
 // crash-loop, and is the only place the arithmetic is spelled out.
 func TestNewMemoryLimitErrorMessages(t *testing.T) {
 	testCases := []struct {

@@ -514,7 +514,7 @@ func TestRebuildMountMap_RestoresUIDs(t *testing.T) {
 func TestRebuildMountMap_RecoversLiveSourceWithBindMounts(t *testing.T) {
 	kubeletPath := t.TempDir()
 	sourcePath := SourceMountPath(kubeletPath, "vol-live")
-	commDir := "/var/lib/kubelet/pods/mounter-uid-abc/volumes/kubernetes.io~empty-dir/comm"
+	commDir := "/var/lib/kubelet/pods/mountpoint-runner-uid-abc/volumes/kubernetes.io~empty-dir/comm"
 
 	entry := &MountEntry{
 		VolumeID:   "vol-live",
@@ -805,7 +805,7 @@ func TestRebuildMountMap_DeadSourceCleansCredentials(t *testing.T) {
 	kubeletPath := t.TempDir()
 
 	// Create a comm dir with credential files that should be cleaned up
-	commDir := filepath.Join(kubeletPath, "pods", "mounter-uid", "volumes", "kubernetes.io~empty-dir", "comm")
+	commDir := filepath.Join(kubeletPath, "pods", "mountpoint-runner-uid", "volumes", "kubernetes.io~empty-dir", "comm")
 	credDir := filepath.Join(commDir, mountoptions.VolumeKey("vol-dead-creds"))
 	err := os.MkdirAll(credDir, 0750)
 	assert.NoError(t, err)
@@ -975,7 +975,7 @@ func TestCleanupOrphans(t *testing.T) {
 			expectMetaPresent: true,
 		},
 		{
-			// A dead source still in the mount table with a live tracked target (mounter
+			// A dead source still in the mount table with a live tracked target (Mountpoint Runner Pod
 			// crashed, workload pod still running) is torn down: teardown is gated on
 			// source health, not on live targets. The stale target's mount is broken
 			// anyway (recreate the pod to recover); the meta/cred churn a republishing

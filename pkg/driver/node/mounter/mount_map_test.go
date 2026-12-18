@@ -477,7 +477,7 @@ func TestMountMap_ClaimHandle_SamePVIsIdempotent(t *testing.T) {
 	if err := m.ClaimHandle("handle-1", "pv-a"); err != nil {
 		t.Fatalf("first claim failed: %v", err)
 	}
-	// Same PV re-claiming (republish / pod-sharing) must succeed.
+	// Same PV re-claiming (republish / process sharing) must succeed.
 	if err := m.ClaimHandle("handle-1", "pv-a"); err != nil {
 		t.Fatalf("re-claim by same PV failed: %v", err)
 	}

@@ -17,7 +17,7 @@ const (
 	imageB = "registry.example/aws-mountpoint-s3-csi-driver:v3.1.0"
 )
 
-// setMounterPodImage sets the mounter pod's image, then re-runs discovery, which reads it.
+// setMountpointRunnerPodImage sets the Mountpoint Runner Pod's image, then re-runs discovery, which reads it.
 func (testCtx *dmTestCtx) setMountpointRunnerPodImage(image string) {
 	testCtx.t.Helper()
 	pods := testCtx.client.CoreV1().Pods("kube-system")
