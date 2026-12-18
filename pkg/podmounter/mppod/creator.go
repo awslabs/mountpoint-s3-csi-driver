@@ -227,7 +227,7 @@ func (c *Creator) configureLocalCache(mpPod *corev1.Pod, mpContainer *corev1.Con
 
 	if cacheEnabledViaOptions {
 		if cacheType != "" {
-			return errors.New("Cache configured with both `mountOptions` and `volumeAttributes`, please remove the deprecated cache configuration in `mountOptions`")
+			return errors.New("cache configured with both `mountOptions` and `volumeAttributes`, please remove the deprecated cache configuration in `mountOptions`")
 		}
 
 		cacheType = volumecontext.CacheTypeEmptyDir
