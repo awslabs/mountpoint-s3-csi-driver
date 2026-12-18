@@ -307,7 +307,7 @@ func TestHandleLegacyV2Refresh(t *testing.T) {
 		assert.Equals(t, mpPodUID, rec.lastCtx.MountpointPodID)
 	})
 
-	t.Run("no S3PA returns error", func(t *testing.T) {
+	t.Run("no S3PA skips refresh", func(t *testing.T) {
 		rec := &recordingCredProvider{}
 		dm := &DaemonsetMounter{
 			clientset: fake.NewSimpleClientset(), nodeID: "node-1", kubeletPath: t.TempDir(),
@@ -316,9 +316,7 @@ func TestHandleLegacyV2Refresh(t *testing.T) {
 		}
 
 		err := dm.handleLegacyV2Refresh(context.Background(), "pv-1", newProvideCtx("vol-1", "wl-1", credentialprovider.AuthenticationSourcePod), "")
-		if err == nil {
-			t.Fatal("expected error when no S3PA matches")
-		}
+		assert.NoError(t, err)
 		if rec.called {
 			t.Fatal("expected no credential refresh when no S3PA matches")
 		}

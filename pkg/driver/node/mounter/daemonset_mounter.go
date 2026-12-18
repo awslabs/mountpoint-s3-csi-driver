@@ -1320,9 +1320,8 @@ func (dm *DaemonsetMounter) handleLegacyV2Refresh(ctx context.Context, pvName st
 		return fmt.Errorf("failed to look up S3PA for V2 mount %s, will retry: %w", credentialCtx.VolumeID, err)
 	}
 	if s3pa == nil {
-		// The controller only drops a workload from its S3PA once the workload pod is gone, and kubelet
-		// only republishes for existing pods, so a missing match means these credentials can't be refreshed.
-		return fmt.Errorf("no MountpointS3PodAttachment found for V2 mount %s (workload %s), so its credentials can't be refreshed", credentialCtx.VolumeID, credentialCtx.WorkloadPodID)
+		klog.V(2).Infof("DaemonsetMounter: no matching S3PA found for V2 mount %s (workload %s), mount may be draining", credentialCtx.VolumeID, credentialCtx.WorkloadPodID)
+		return nil
 	}
 
 	mpPod, err := dm.clientset.CoreV1().Pods(mountpointPodNamespace).Get(ctx, mpPodName, metav1.GetOptions{})
@@ -1375,7 +1374,7 @@ func (dm *DaemonsetMounter) handleLegacyV2Refresh(ctx context.Context, pvName st
 // A non-nil error indicates a transient failure listing the S3PA cache — callers should propagate it
 // so kubelet retries, rather than treating it as "no V2 mount" (which would risk a wrong V3 mount
 // attempt over an existing V2 mount).
-// A nil S3PA with a nil error means no matching S3PA was found.
+// A nil S3PA with a nil error means no matching S3PA was found (mount may be draining).
 func (dm *DaemonsetMounter) findV2S3PodAttachment(ctx context.Context, pvName string, credentialCtx credentialprovider.ProvideContext, fsGroup string) (*crdv2.MountpointS3PodAttachment, string, error) {
 	if dm.s3paCache == nil {
 		return nil, "", nil
