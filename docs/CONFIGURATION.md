@@ -673,7 +673,7 @@ You can't change a PV's `volumeAttributes`, and you shouldn't change its `mountO
 - `volumeAttributes`: Kubernetes rejects edits to a PV's volume source, which holds its `volumeAttributes`, with `spec.persistentvolumesource is immutable after creation` (see [the PV update validation](https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/apis/core/validation/validation.go#L2207-L2211) in Kubernetes).
 - `mountOptions`: Kubernetes accepts the edit, but the PV's Mountpoint on each node keeps the options it started with. Pods already running keep working, but a new Pod of the PV fails to mount on a node where that Mountpoint still runs, as the end of this section explains.
 
-A new PV keeps your workload running: a PV with a new name gets its own Mountpoint on each node that runs its Pods, so old and new Pods run side by side while a rolling update moves them over. Deleting a PV or PVC deletes nothing in your bucket. Replace `s3-pv` and `s3-pvc` below with the old PV's and PVC's names, and the `<...>` values with your own.
+A new PV keeps your workload running: a PV with a new name gets its own Mountpoint on each node that runs its Pods, so old and new Pods run side by side while a rolling update moves them over. Deleting a PV or PVC deletes nothing in your bucket.
 
 1. Create a new PV and PVC with the new values and new names. Give the PV a new `volumeHandle`, since two PVs with the same `volumeHandle` can't mount on one node, and a `claimRef` naming the new PVC. Wait until the new PVC is `Bound`.
 
@@ -682,14 +682,14 @@ A new PV keeps your workload running: a PV with a new name gets its own Mountpoi
 3. Check that no Pod uses the old PVC: `Used By` must show `<none>`.
 
    ```sh
-   kubectl describe pvc s3-pvc -n <namespace>
+   kubectl describe pvc <old-pvc-name> -n <namespace>
    ```
 
 4. Delete the old PVC, then the old PV. A deletion can't be cancelled, so start only once `Used By` shows `<none>`.
 
    ```sh
-   kubectl delete pvc s3-pvc -n <namespace>
-   kubectl delete pv s3-pv
+   kubectl delete pvc <old-pvc-name> -n <namespace>
+   kubectl delete pv <old-pv-name>
    ```
 
 The new PV starts with an empty cache. During the rollout, a node running Pods of both PVs counts both against [`maxVolumesPerNode`](#limit-s3-volumes-per-node-maxvolumespernode), so a new Pod stays `Pending` if every node it fits on is at the limit. With the cache `limitStrategy` set to `none`, such a node holds both PVs' caches at once, so check that both fit on its cache volume.
