@@ -20,14 +20,14 @@ import (
 )
 
 // Permissions for the credentials of a V2 Mountpoint Pod, the per-mount pod V2 created. Used only by
-// the daemonset mounter's credential refresh of the V2 Mountpoint Pods left from before an upgrade.
+// the CSI node's credential refresh of the V2 Mountpoint Pods left from before an upgrade.
 //
 // csi-node writes these as root and never chowns them, and the pod runs as a non-root user with
 // primary GID 0 — an arbitrary UID on OpenShift — so the group bits are its only way in.
 const CredentialFilePerm = fs.FileMode(0640)
 const CredentialDirPerm = fs.FileMode(0750)
 
-// Permissions for the credentials of one mount served by the daemonset mounter, which csi-node chowns
+// Permissions for the credentials of one mount served by the Mountpoint Runner, which csi-node chowns
 // to that mount's allocated UID. Owner-only: group access would expose them to every other Mountpoint
 // on the node.
 const IsolatedCredentialFilePerm = fs.FileMode(0400)
