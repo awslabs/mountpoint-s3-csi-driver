@@ -1,6 +1,7 @@
 package mounter
 
 import (
+	"fmt"
 	"sync"
 	"testing"
 
@@ -151,7 +152,7 @@ func TestValidateCompatibility_VolumeHandleMismatch(t *testing.T) {
 	existing := &MountParams{VolumeHandle: "handle-a"}
 	incoming := &MountParams{VolumeHandle: "handle-b"}
 	err := existing.ValidateCompatibility(incoming)
-	assert.Contains(t, err.Error(), "volumeHandle mismatch")
+	assert.Contains(t, fmt.Sprint(err), "volumeHandle mismatch")
 }
 
 func TestValidateCompatibility_FSGroupMismatch(t *testing.T) {
