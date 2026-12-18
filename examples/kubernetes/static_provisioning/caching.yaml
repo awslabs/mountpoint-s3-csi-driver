@@ -19,9 +19,8 @@ spec:
     volumeHandle: s3-csi-driver-volume # Must be unique
     volumeAttributes:
       bucketName: s3-csi-driver
-      # See more details in https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/CACHING.md
-      cache: emptyDir # Use emptyDir volume for cache
-      cacheEmptyDirSizeLimit: 500Mi # 500Mi size limit for emptyDir cache volume
+      # Needs a cache volume on the node, or the mount fails. See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/CACHING.md
+      cache: enabled
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

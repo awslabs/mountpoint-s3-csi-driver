@@ -198,7 +198,6 @@ To recover:
    ```bash
    $ kubectl get csinode <node-name> -o jsonpath='{.spec.drivers[*].name}'
    ```
-   <!-- TODO: the EKS add-on path is true once the add-on's configuration schema accepts additionalDaemonSets, which is being added in parallel. -->
 
 ### My Pod is stuck at `ContainerCreating` with error "no usable Mountpoint Runner Pod on node"
 
@@ -212,6 +211,11 @@ $ kubectl describe pod -n kube-system <mountpoint-runner-pod-name>
 ```
 
 - A `Pending` Mountpoint Runner usually doesn't fit on its node: its events show `Insufficient memory` or `Insufficient cpu` when the node has less free than its pair's `mountpointRunner.resources.requests`. Free up the node, use larger nodes for that pair, or lower its `resources.requests`.
+- A `Pending` Mountpoint Runner with an `ephemeral` cache may be waiting for its cache volume. The Mountpoint Runner Pod's events, or those of its PVC, `<mountpoint-runner-pod-name>-cache`, say why: for example, a misspelled `storageClassName`, a StorageClass whose provisioner isn't installed, or no free local PV on the node.
+  ```bash
+  $ kubectl describe pvc -n kube-system <mountpoint-runner-pod-name>-cache
+  ```
+  If you fix the `cache` values, delete the `Pending` Mountpoint Runner Pod so it's recreated with them, since the Mountpoint Runner uses the `OnDelete` update strategy. A `Pending` Mountpoint Runner serves no mounts, so deleting it breaks nothing.
 - More than one Mountpoint Runner Pod on the node means more than one pair matches it: see [My node runs more than one `s3-csi-node` Pod](#my-node-runs-more-than-one-s3-csi-node-pod).
 
 Until a Mountpoint Runner runs, the node's volume limit is its pair's `mountpointRunner.maxVolumesPerNode`. When the Mountpoint Runner runs, it becomes that Mountpoint Runner's `maxVolumesPerNode`. On EKS 1.34 and later, and Kubernetes 1.35 and later, the kubelet reads the new limit within 10 seconds. On earlier versions, the kubelet reads it only when `s3-csi-node` starts, so if the `s3-csi-node` Pod logs "the volume limit kubelet has for node", restart it:
@@ -225,7 +229,6 @@ $ kubectl delete pod -n kube-system -l app=s3-csi-node --field-selector spec.nod
 The PV requests a local cache (`cache: enabled` in its `volumeAttributes`), but the node's Mountpoint Runner Pod (`s3-csi-mountpoint-runner`, or `s3-csi-mountpoint-runner-<name>` for an `additionalDaemonSets` entry) has no cache volume. If the Pod should run on nodes whose pair has a cache, give it a `nodeSelector` or node affinity for them instead. To give this node's Mountpoint Runner a cache:
 
 1. Add `mountpointRunner.cache`, or `additionalDaemonSets.<name>.mountpointRunner.cache` for the entry whose nodes need it, to the driver's values, and apply the change (`helm upgrade`, or update the EKS add-on's configuration values). See [CACHING.md](CACHING.md).
-   <!-- TODO: the EKS add-on path is true once its schema accepts additionalDaemonSets. -->
 2. The Mountpoint Runner uses the `OnDelete` update strategy, so replace the Mountpoint Runner Pod on each node that needs the cache. Replacing it breaks every S3 mount on the node, so drain the node first: see [Replacing a node's Mountpoint Runner Pod](UPGRADING.md#replacing-a-nodes-mountpoint-runner-pod).
 
 ### My workload Pod gets "Transport endpoint is not connected" errors

@@ -33,26 +33,26 @@ If upgrading from v1/v2 to v3, start with [Upgrading to v3](UPGRADING_TO_V3.md).
 
 Mountpoint processes do not know how much cache the other processes use, so without a cap on each PV, one PV can take the cache space that the others need.
 
-`cache.limitStrategy` is required in each `cache` block, and decides where each PV's `max-cache-size` comes from. Note `maxVolumesPerNode` is the limit of S3 volumes per node, and both the scheduler and the driver enforce this limit; [Sizing the Mountpoint Runner memory request](MEMORY.md#sizing-the-mountpoint-runner-memory-request) in MEMORY.md shows how to choose it.
+`cache.limitStrategy` is required in each `cache` block, and decides where each Mountpoint process gets its `--max-cache-size`: from the PV's mount options (`none`), or from the driver's split of the cache volume (`equalSplit`). Note [`maxVolumesPerNode`](https://kubernetes.io/docs/concepts/storage/storage-limits/) is the limit of S3 volumes per node, and both the scheduler and the driver enforce this limit; setting it to 0 disables the limit. [Sizing the Mountpoint Runner memory request](MEMORY.md#sizing-the-mountpoint-runner-memory-request) in MEMORY.md shows how to choose it.
 
 A PV's cache directory is deleted when its Mountpoint process exits or crashes. Until a deletion finishes, the directory still takes one of the node's `maxVolumesPerNode` slots, so the Mountpoint Runner may refuse a new mount.
 
 We recommend `equalSplit` strategy. `equalSplit` gives every PV on a node an equal share of the cache volume. Choose `none` strategy only if PVs on the same node need different cache sizes, or you need to disable the limit on S3 volumes per node (via `maxVolumesPerNode: 0`).
 
-|                                                                                                                                                                          | `equalSplit` (recommended)                                                                      | `none`                                                                                                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Each PV's cap                                                                                                                                                            | 95% of the cache volume ÷ `maxVolumesPerNode`                                                   | the PV's `max-cache-size`, in MiB                                                                                                          |
-| A PV that sets `max-cache-size`                                                                                                                                          | ignored, with a warning in the Mountpoint Runner's log                                          | used as set                                                                                                                                |
-| A PV without `max-cache-size`                                                                                                                                            | gets the equal share                                                                            | **no cap**, with a warning in the Mountpoint Runner's log                                                                                  |
-| Size the cache volume as                                                                                                                                                 | the largest working set one PV re-reads × `maxVolumesPerNode` ÷ 0.95                            | the sum of the `maxVolumesPerNode` largest `max-cache-size` values ÷ 0.95                                                                  |
-| [`maxVolumesPerNode`](https://kubernetes.io/docs/concepts/storage/storage-limits/) (maximum number of S3 volumes on one node; setting it to 0 disables the volume limit) | must be above 0                                                                                 | can be 0 only if `memoryLimitStrategy` is also `none` (see [the `none` strategy](MEMORY.md#the-none-strategy) in MEMORY.md)                |
-| Cost                                                                                                                                                                     | on a node running fewer cache-enabled PVs than `maxVolumesPerNode`, the spare shares stay empty | you size every PV and the volume yourself, and a PV without a cap can fill the volume, which on the node's disk gets workload pods evicted |
+|                                 | `equalSplit` (recommended)                                                                      | `none`                                                                                                                                     |
+| ------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Each PV's cap                   | 95% of the cache volume ÷ `maxVolumesPerNode`                                                   | the PV's `max-cache-size`, in MiB                                                                                                          |
+| A PV that sets `max-cache-size` | ignored, with a warning in the Mountpoint Runner's log                                          | used as set                                                                                                                                |
+| A PV without `max-cache-size`   | gets the equal share                                                                            | **no cap**, with a warning in the Mountpoint Runner's log                                                                                  |
+| Size the cache volume as        | the largest working set one PV re-reads × `maxVolumesPerNode` ÷ 0.95                            | the sum of the `maxVolumesPerNode` largest `max-cache-size` values ÷ 0.95                                                                  |
+| `maxVolumesPerNode`             | must be above 0                                                                                 | can be 0 only if `memoryLimitStrategy` is also `none` (see [the `none` strategy](MEMORY.md#the-none-strategy) in MEMORY.md)                |
+| Cost                            | on a node running fewer cache-enabled PVs than `maxVolumesPerNode`, the spare shares stay empty | you size every PV and the volume yourself, and a PV without a cap can fill the volume, which on the node's disk gets workload pods evicted |
 
-The 5% is reserved headroom because Mountpoint evicts cached data only after a write has gone over its cap. 
+The 5% is reserved headroom because Mountpoint evicts cached data only after a write has gone over its cap. `equalSplit` reserves it for you. Under `none`, the driver passes each `max-cache-size` to Mountpoint as set, so the ÷ 0.95 in the table is headroom you add yourself.
 
 #### Under `none` strategy
 
-Since the scheduler counts S3 volumes instead of cache sizes, any `maxVolumesPerNode` of your cache-enabled PVs can land on one node. With `maxVolumesPerNode: 0`, nothing bounds the total cache size. 
+Since the scheduler counts S3 volumes instead of cache sizes, any `maxVolumesPerNode` of your cache-enabled PVs can land on one node. With `maxVolumesPerNode: 0`, nothing bounds the total cache size.
 
 We highly recommend setting `max-cache-size` on every PV that enables cache:
 
@@ -62,17 +62,22 @@ spec:
     - max-cache-size 5000   # in MiB
 ```
 
+Before you switch from `equalSplit` to `none`, give every PV that caches a `max-cache-size`. Your PVs probably don't set it yet, because `equalSplit` ignores it. To add it, create a new PV with it, as [Using different PV configuration values](CONFIGURATION.md#using-different-pv-configuration-values) shows.
+
 ### Step 2: Give each node a cache volume
 
 The CSI Driver allows you to configure an [emptyDir](https://kubernetes.io/docs/concepts/storage/volumes/#emptydir) or a [generic ephemeral volume](https://kubernetes.io/docs/concepts/storage/ephemeral-volumes/#generic-ephemeral-volumes) as the cache volume.
 
-Add a `cache` block, with exactly one of `emptyDir` or `ephemeral`, to `mountpointRunner`, or to `additionalDaemonSets.<name>.mountpointRunner` if using `additionalDaemonSets`, for the nodes whose S3 workloads require cache. Here are some examples, with example changes to `values.yaml` for Helm installation method. EKS Add-on users can set the same keys in the add-on's configuration values, as its JSON schema describes.
+Add a `cache` block, with exactly one of `emptyDir` or `ephemeral`, to `mountpointRunner`, or to `additionalDaemonSets.<name>.mountpointRunner` if using `additionalDaemonSets`, for the nodes whose S3 workloads require cache. Here are some examples, with example changes to `values.yaml` for Helm installation method. EKS Add-on users can set the same keys in the add-on's configuration values, as its JSON schema describes. [values.yaml overview](CONFIGURATION.md#valuesyaml-overview) in CONFIGURATION.md shows how to check whether your add-on version accepts them.
 
-| Cache volume                                      | Use it when                                                                  | Cost                                         |
-| ------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------- |
-| Node disk (`emptyDir`)                            | you want the simplest setup                                                  | shares the node's disk with other processes  |
-| Memory (`emptyDir` with `medium: "Memory"`)       | you want the lowest latency, and the data you read repeatedly fits in memory | reserves `sizeLimit` of memory on every node |
-| EBS volume (`ephemeral` with an EBS StorageClass) | you want the cache to be away from the node's root disk                      | an EBS volume for every node                 |
+An `additionalDaemonSets` entry without a `cache` block copies the top-level `mountpointRunner.cache`. An entry's own `cache` block replaces it whole, and `cache: null` gives the entry no cache. See [How it works](MIXED_FLEET_CONFIG.md#how-it-works) in MIXED_FLEET_CONFIG.md, which also covers a Helm `--reuse-values` caveat for `cache: null`.
+
+| Cache volume                                           | Use it when                                                                  | Cost                                                         |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Node disk (`emptyDir`)                                 | you want the simplest setup                                                  | shares the node's disk with other processes                  |
+| Memory (`emptyDir` with `medium: "Memory"`)            | you want the lowest latency, and the data you read repeatedly fits in memory | reserves `sizeLimit` of memory on every node                 |
+| EBS volume (`ephemeral` with an EBS StorageClass)      | you want the cache to be away from the node's root disk                      | an EBS volume for every node                                 |
+| Instance store (`ephemeral` with a local StorageClass) | your nodes have NVMe instance store disks                                    | needs a local volume provisioner, and uses one disk per node |
 
 #### `emptyDir`
 
@@ -92,7 +97,7 @@ mountpointRunner:
 On the node's disk, the kubelet enforces `sizeLimit` by evicting the Pod, and it never evicts the `system-node-critical` Mountpoint Runner Pod, so only the cap from Step 1 bounds the cache.
 
 > [!WARNING]
-> Choose a `sizeLimit` that fits in the disk's free space and still leaves 10% of the disk free, kubelet's default [eviction threshold](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction). Otherwise when the cache fills up, kubelet will evict workload pods on that node.
+> Choose a `sizeLimit` that fits in the disk's free space and still leaves 15% of the disk free. Otherwise when the cache fills up, kubelet will evict workload pods on that node. With Kubernetes' default thresholds, kubelet evicts pods once the disk has less than 10% free (`nodefs.available`), or less than 15% (`imagefs.available`) if container images are stored on the same disk. Your nodes' kubelet configuration may set other [eviction thresholds](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/#eviction-thresholds): for example, EKS-optimized Amazon Linux 2023 nodes set [`nodefs.available<10%` and no `imagefs.available` threshold](https://github.com/awslabs/amazon-eks-ami/blob/e0f89b599cf4d51c7305ed359bdb7c908f94ba4b/nodeadm/internal/kubelet/config.go#L116-L120).
 
 `medium` controls the storage medium for the `emptyDir` volume. If not specified, the cache uses the node's default medium (disk, SSD, or network storage). Set it to `"Memory"` to use a `tmpfs` ramdisk instead, which offers lower latency at the cost of consuming node memory.
 
@@ -125,9 +130,12 @@ You can specify `ephemeral` in the `cache` block, alongside a StorageClass and a
 
 The cache volume must let root change file ownership: the Mountpoint Runner makes each PV's cache directory private to that PV's Mountpoint process, and fails to start if it cannot. So NFS with `root_squash` and EFS access points are not supported; EBS and instance store volumes work.
 
+> [!WARNING]
+> If a node's cache volume can't be provisioned, for example because `storageClassName` is misspelled or the StorageClass's provisioner isn't installed, its Mountpoint Runner Pod stays `Pending`, and no S3 volume mounts on that node, cached or not. See [My Pod is stuck at `ContainerCreating` with error "no usable Mountpoint Runner Pod on node"](TROUBLESHOOTING.md#my-pod-is-stuck-at-containercreating-with-error-no-usable-mountpoint-runner-pod-on-node).
+
 ##### Using EBS CSI Driver to provision an EBS volume dynamically
 
-Using `ephemeral`, you can use the [Amazon Elastic Block Store (EBS) CSI driver](https://github.com/kubernetes-sigs/aws-ebs-csi-driver) to dynamically provision an EBS volume. 
+Using `ephemeral`, you can use the [Amazon Elastic Block Store (EBS) CSI driver](https://github.com/kubernetes-sigs/aws-ebs-csi-driver) to dynamically provision an EBS volume.
 
 First, make sure to install the EBS CSI Driver in your cluster by following their [installation guide](https://github.com/kubernetes-sigs/aws-ebs-csi-driver/blob/master/docs/install.md).
 
@@ -217,7 +225,7 @@ You can now specify StorageClass `nvme-ssd` in the `cache` block of an `addition
 node:
   nodeSelector:
     alpha.eksctl.io/nodegroup-name: general     # your default node group
-...
+# ...
 additionalDaemonSets:
   nvme:
     node:
@@ -234,9 +242,11 @@ additionalDaemonSets:
 
 Set `resourceRequests` to at most the PV's `CAPACITY` above. The claim binds a whole disk, but `equalSplit` divides `resourceRequests`, not the disk.
 
-One thing to note is that, since the local NVMe instance storage disks are local to the nodes, you need to ensure your workload is scheduled onto a node with local NVMe. You can use [`nodeSelector`](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#nodeselector) or [Node affinity](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#affinity-and-anti-affinity) rules to achieve that. 
+Each Mountpoint Runner Pod's claim binds one local PV, so the Mountpoint Runner caches on one disk of its node: an `i3.8xlarge` node uses one of its four. To cache on all of a node's instance store disks, combine them into one RAID0 array that holds the kubelet's directory, and use an `emptyDir` cache instead. Karpenter does this with [`instanceStorePolicy: RAID0`](https://karpenter.sh/docs/concepts/nodeclasses/#specinstancestorepolicy) in the EC2NodeClass, and Amazon Linux 2023 nodes with [`localStorage.strategy: RAID0`](https://awslabs.github.io/amazon-eks-ami/nodeadm/doc/api/#localstorageoptions) under `spec.instance` in nodeadm's NodeConfig.
 
-Also note that the label in `nodeSelector` must not clash with the default group in `node.nodeSelector`. In the example above, the `nvme` pair (`s3-csi-node-nvme` and `s3-csi-mountpoint-runner-nvme`) runs only on the `storage-nvme` nodes, and the default pair on the `general` nodes.
+One thing to note is that, since the local NVMe instance storage disks are local to the nodes, you need to ensure your workload is scheduled onto a node with local NVMe. You can use [`nodeSelector`](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#nodeselector) or [Node affinity](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#affinity-and-anti-affinity) rules to achieve that.
+
+Also note that no node may match both pairs. Once you add an entry, the chart requires `node.nodeSelector`, or a `node.affinity` other than the default, to keep the default pair off the entry's nodes. The chart can't detect every overlap, so check that your labels keep the pairs apart: see the warning in [How it works](MIXED_FLEET_CONFIG.md#how-it-works). In the example above, the `nvme` pair (`s3-csi-node-nvme` and `s3-csi-mountpoint-runner-nvme`) runs only on the `storage-nvme` nodes, and the default pair on the `general` nodes.
 
 For example, this configuration would ensure that your workload is scheduled on a node from the `eksctl` node group `storage-nvme`:
 
@@ -303,15 +313,15 @@ spec:
 | anything else        | the PV fails to mount |
 
 > [!WARNING]
-> On a node with no configured cache volume, a PV that sets `cache: enabled` will fail to mount.
+> On a node with no configured cache volume, a PV that sets `cache: enabled` will fail to mount. If only some nodes have a cache volume, give the Pods that use such a PV a `nodeSelector` or node affinity for those nodes, as [Running workloads on the right nodes](MIXED_FLEET_CONFIG.md#running-workloads-on-the-right-nodes) describes.
 
 #### Legacy support
 
-The v2 values `emptyDir` and `ephemeral`, and the v1 `cache <dir>` mount option, also turn the cache on with the node's cache volume. We recommend `cache: enabled` instead. The v2 attributes `cacheEmptyDirMedium`, `cacheEmptyDirSizeLimit`, `cacheEphemeralStorageClassName` and `cacheEphemeralStorageResourceRequest` are ignored. For a PV that still uses any of these v1 or v2 settings, s3-csi-node logs a warning when a pod mounts it.
+The v2 values `emptyDir` and `ephemeral`, and the v1 `cache <dir>` mount option, also turn the cache on with the node's cache volume. Use `cache: enabled` for new PVs. For a PV that still uses a v1 or v2 cache setting, s3-csi-node logs a warning when a pod mounts it. [What changes for a PV that caches](UPGRADING_TO_V3.md#what-changes-for-a-pv-that-caches) says what v3 does with the v1 and v2 cache settings, and [After you upgrade the driver](UPGRADING_TO_V3.md#after-you-upgrade-the-driver) says to keep existing PVs as they are, and how to move one to `cache: enabled` if you need to.
 
 ### Verifying the configuration
 
-The Mountpoint Runner logs its cache strategy when it starts, and the warnings in the [Step 1](#step-1-choose-how-pvs-share-the-cache-volume) table when a PV mounts:
+The Mountpoint Runner logs the warnings in the [Step 1](#step-1-choose-how-pvs-share-the-cache-volume) table each time a PV's Mountpoint starts on a node. It logs its cache strategy when it starts:
 
 ```sh
 $ kubectl logs -n kube-system <mountpoint-runner-pod> | grep cache.limitStrategy
@@ -320,7 +330,13 @@ cache.limitStrategy=equalSplit: each Mountpoint gets --max-cache-size=2432 (95% 
 
 With `none` strategy, the line is `cache.limitStrategy=none: --max-cache-size is left to each PV's mountOptions.` instead. [Verifying the configuration](MEMORY.md#verifying-the-configuration) in MEMORY.md shows how to find `<mountpoint-runner-pod>`.
 
-### Shared Cache
+### Changing the cache configuration
+
+The Mountpoint Runner uses the `OnDelete` update strategy, so a changed `cache` block reaches a node only when you replace the node's Mountpoint Runner Pod. A changed top-level `mountpointRunner.cache` also applies to every `additionalDaemonSets` entry that copies it, so replace those entries' Mountpoint Runner Pods too. Replacing a Mountpoint Runner Pod breaks every S3 mount on its node. If you use Helm 4's `--wait` or `--rollback-on-failure`, or deploy with Flux, see [Upgrading with Helm and GitOps tools](UPGRADING.md#upgrading-with-helm-and-gitops-tools) first. After you apply the change with `helm upgrade` or in the EKS add-on's configuration values, replace each node's Mountpoint Runner Pod as [Replacing a node's Mountpoint Runner Pod](UPGRADING.md#replacing-a-nodes-mountpoint-runner-pod) shows.
+
+To give a PV different cache settings, such as turning its cache on or off, see [Using different PV configuration values](CONFIGURATION.md#using-different-pv-configuration-values).
+
+## Shared Cache
 
 When mounting an S3 bucket, you can opt in to a shared cache in [Amazon S3 Express One Zone](https://aws.amazon.com/s3/storage-classes/express-one-zone/). You should use the shared cache if you repeatedly read small objects (up to 1 MB) from multiple compute instances, or the size of the dataset that you repeatedly read often exceeds the size of your local cache. This improves latency when reading the same data repeatedly from multiple instances by avoiding redundant requests to your mounted S3 bucket. To enable shared cache, specify the `cache-xz` flag in `mountOptions` with your directory bucket name:
 
@@ -339,7 +355,7 @@ spec:
 
 See [Mountpoint's documentation](https://github.com/awslabs/mountpoint-s3/blob/main/doc/CONFIGURATION.md#shared-cache) for more details about shared cache.
 
-### Combined Local and Shared Cache
+## Combined Local and Shared Cache
 
 You can opt in to a local cache and shared cache together if you have unused space on your instance, but also want to share the cache across multiple instances. This avoids redundant read requests from the same instance to the shared cache in S3 directory bucket when the required data is cached in local storage, reducing request cost as well as improving performance. To opt in to local and shared cache together, you can specify both the [Local Cache](#local-data-cache) and [Shared Cache](#shared-cache) in your PV:
 
@@ -360,7 +376,3 @@ spec:
 ```
 
 See [Mountpoint's documentation](https://github.com/awslabs/mountpoint-s3/blob/main/doc/CONFIGURATION.md#combined-local-and-shared-cache) for more details about combined local and shared cache.
-
-
-<!-- TODO: How to change cache volume configurations (point towards guide on updating config with drain / delete process) -->
-<!-- TODO: How to change cache PV configurations (point towards guide on PV) -->

@@ -155,9 +155,12 @@ spec:
       cache: enabled
 ```
 
-v3 treats `cache: emptyDir` and `cache: ephemeral` as `cache: enabled`. The PV caches in its node's cache volume, with the node's type, size and `cache.limitStrategy`, even if the PV asked for another type or StorageClass, such as memory, local NVMe or an encrypted EBS class. v3 ignores the four `cacheEmptyDir*` and `cacheEphemeral*` attributes, so `cacheEmptyDirSizeLimit` and `cacheEphemeralStorageResourceRequest` no longer cap the cache.
+v3 treats `cache: emptyDir` and `cache: ephemeral` as `cache: enabled`. The PV caches in its node's cache volume, with the node's type, size and `cache.limitStrategy`, even if the PV asked for another type or StorageClass, such as memory or local NVMe. v3 ignores the attributes `cacheEmptyDirMedium`, `cacheEmptyDirSizeLimit`, `cacheEphemeralStorageClassName` and `cacheEphemeralStorageResourceRequest`, so `cacheEmptyDirSizeLimit` and `cacheEphemeralStorageResourceRequest` no longer cap the cache.
 
-v3 also accepts the v1 `cache <dir>` mount option, and ignores its path.
+> [!WARNING]
+> A PV whose v2 cache used an encrypted StorageClass caches in its node's cache volume on v3, encrypted or not. If any PV's cached data must be encrypted at rest, give an encrypted cache volume to every node where that PV's Pods can run: for example, an `ephemeral` one as [Step 2: Give each node a cache volume](CACHING.md#step-2-give-each-node-a-cache-volume) shows, with `encrypted: "true"` in its EBS StorageClass `parameters`.
+
+v3 also accepts the v1 `cache <dir>` mount option, and ignores its path. Like v2, v3 fails to mount a PV that sets it together with any `cache` volume attribute, even `cache: disabled`.
 
 ### Before you upgrade the driver
 
@@ -179,21 +182,19 @@ A PV's v2 size is its `cacheEmptyDirSizeLimit` or `cacheEphemeralStorageResource
 
 Choose how PVs share the node's cache volume, with Step 1 of [CACHING.md](CACHING.md#step-1-choose-how-pvs-share-the-cache-volume). If PVs on the same node need different cache sizes, which their v2 sizes can show, choose `none` strategy; otherwise we recommend `equalSplit` strategy.
 
-If you choose `none` strategy, add `max-cache-size` (in MiB) to every PV that caches and does not set it yet. A PV without it has no cache upper bounds on the v3 driver, and on a node-disk cache can fill the node's disk until the kubelet evicts workload pods. Start from 95% of the PV's v2 size: for `2Gi`, `max-cache-size 1945`. While a PV uses `cache: emptyDir`, keep its `max-cache-size` at or below its `cacheEmptyDirSizeLimit`, or else v2 driver would fail every mount of the PV.
+If you choose `none` strategy, add `max-cache-size` (in MiB) to every PV that caches and does not set it yet, and add it to existing PVs before you upgrade to v3. A PV without `max-cache-size` has no cache upper bounds on the v3 driver, and on a node-disk cache can fill the node's disk until the kubelet evicts workload pods. Start from 95% of the PV's v2 size: for `2Gi`, `max-cache-size 1945`. While a PV uses `cache: emptyDir`, keep its `max-cache-size` at or below its `cacheEmptyDirSizeLimit`, or else the v2 driver, from v2.5.0, fails every mount of the PV.
 
-You can add the option to a live PV on v2, for example with `kubectl edit pv <name>`.
+On v2, add the option to live PVs, for example with `kubectl edit pv <name>`: v2 keeps running pods mounted and starts new pods with the new option. v3 also keeps running pods on the PV's old mount options, but on a node where those pods run, a new pod fails to mount until every pod using the PV there has stopped. So after you upgrade to v3, create a new PV instead, as [Using different PV configuration values](CONFIGURATION.md#using-different-pv-configuration-values) shows.
 
 ### When you upgrade the driver
 
-Upgrade the driver to v3 with a cache volume, and the `cache.limitStrategy` you chose, in your Helm values or EKS add-on configuration. On v3, a PV that caches fails to mount on a node without a cache volume. Start from the `mountpointRunner` examples in [CACHING.md](CACHING.md#step-2-give-each-node-a-cache-volume), and size the volume depending on your strategy. The largest v2 size used is a good starting point for the cache volume size. On a node-disk cache, remember to leave room for the v1 or v2 caches of pods that are still running.
+[Upgrade the driver to v3](#upgrade) with a cache volume, and the `cache.limitStrategy` you chose, in your Helm values or EKS add-on configuration. On v3, a PV that caches fails to mount on a node without a cache volume. Start from the `mountpointRunner` examples in [CACHING.md](CACHING.md#step-2-give-each-node-a-cache-volume), and size the volume depending on your strategy. The largest v2 size used is a good starting point for the cache volume size. On a node-disk cache, remember to leave room for the v1 or v2 caches of pods that are still running.
 
 Running pods keep their v1 or v2 mount and cache until they are recreated.
 
 ### After you upgrade the driver
 
-Once you no longer plan to downgrade to v2, we recommend switching each PV to `cache: enabled`, so the PV no longer shows a cache type and size that v3 ignores. Kubernetes does not allow editing a PV's `volumeAttributes`, so switching a PV means stopping every pod that uses the PV, and recreating it and its PVC with `cache: enabled` in place of its v1 or v2 cache settings.
-
-<!-- TODO: link to the guide on changing a PV's volumeAttributes, with the steps (recreate in place, or move the workload to a new PV and PVC), once it exists. -->
+Keep your existing PVs as they are: they keep working on v3. Write new PVs with `cache: enabled`. To move an existing PV to `cache: enabled`, so it no longer shows a cache type and size that v3 ignores, create a new PV and PVC, without the v1 `cache <dir>` mount option, and move the workload to them, as [Using different PV configuration values](CONFIGURATION.md#using-different-pv-configuration-values) shows. Do this only once you no longer plan to [downgrade to v2](#rolling-back-to-v2-or-v1).
 
 ## Upgrading workloads that use v2's headroom scheduling gate
 

@@ -84,7 +84,6 @@ Each pair selects a different `karpenter.sh/nodepool` value, so no node matches 
 This example assumes every node that runs S3 workloads is in the `general`, `bigmem` or `gpu` NodePool. If your cluster has other nodes, such as managed node groups or other NodePools, narrow the default pair with step 1's `node.affinity` instead, so it keeps running on them.
 
 EKS add-on users set the same keys in the add-on's configuration values.
-<!-- TODO: true once the EKS add-on's configuration schema accepts additionalDaemonSets, which is being added in parallel. -->
 
 ### Choosing each entry's values
 
