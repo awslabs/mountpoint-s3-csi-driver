@@ -10,8 +10,10 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 	mountutils "k8s.io/mount-utils"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -344,6 +346,48 @@ func TestHandleLegacyV2Refresh(t *testing.T) {
 		}
 	})
 
+	t.Run("Mountpoint Pod not found skips refresh", func(t *testing.T) {
+		rec := &recordingCredProvider{}
+		dm := &DaemonsetMounter{
+			clientset: fake.NewSimpleClientset(), nodeID: "node-1", kubeletPath: t.TempDir(),
+			credProvider: rec, mountMap: NewMountMap(),
+			s3paCache: &FakeCache{TestItems: []crdv2.MountpointS3PodAttachment{{
+				Spec: crdv2.MountpointS3PodAttachmentSpec{
+					NodeName: "node-1", PersistentVolumeName: "pv-1", VolumeID: "vol-1",
+					MountpointS3PodAttachments: map[string][]crdv2.WorkloadAttachment{"mp-xyz": {{WorkloadPodUID: "wl-1"}}},
+				},
+			}}},
+		}
+		err := dm.handleLegacyV2Refresh(context.Background(), "pv-1", newProvideCtx("vol-1", "wl-1", credentialprovider.AuthenticationSourcePod), "")
+		assert.NoError(t, err)
+		if rec.called {
+			t.Fatal("expected no credential refresh when the Mountpoint Pod is gone")
+		}
+	})
+	t.Run("Mountpoint Pod get error propagates", func(t *testing.T) {
+		clientset := fake.NewSimpleClientset()
+		clientset.PrependReactor("get", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, errors.New("apiserver unavailable")
+		})
+		rec := &recordingCredProvider{}
+		dm := &DaemonsetMounter{
+			clientset: clientset, nodeID: "node-1", kubeletPath: t.TempDir(),
+			credProvider: rec, mountMap: NewMountMap(),
+			s3paCache: &FakeCache{TestItems: []crdv2.MountpointS3PodAttachment{{
+				Spec: crdv2.MountpointS3PodAttachmentSpec{
+					NodeName: "node-1", PersistentVolumeName: "pv-1", VolumeID: "vol-1",
+					MountpointS3PodAttachments: map[string][]crdv2.WorkloadAttachment{"mp-xyz": {{WorkloadPodUID: "wl-1"}}},
+				},
+			}}},
+		}
+		err := dm.handleLegacyV2Refresh(context.Background(), "pv-1", newProvideCtx("vol-1", "wl-1", credentialprovider.AuthenticationSourcePod), "")
+		if err == nil {
+			t.Fatal("expected error when getting the Mountpoint Pod fails")
+		}
+		if rec.called {
+			t.Fatal("expected no credential refresh when getting the Mountpoint Pod fails")
+		}
+	})
 	t.Run("S3PA cache list error propagates", func(t *testing.T) {
 		dm := &DaemonsetMounter{
 			clientset: fake.NewSimpleClientset(), nodeID: "node-1", kubeletPath: t.TempDir(),

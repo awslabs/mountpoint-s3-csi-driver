@@ -44,6 +44,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
@@ -1324,9 +1325,12 @@ func (dm *DaemonsetMounter) handleLegacyV2Refresh(ctx context.Context, pvName st
 	}
 
 	mpPod, err := dm.clientset.CoreV1().Pods(mountpointPodNamespace).Get(ctx, mpPodName, metav1.GetOptions{})
-	if err != nil {
-		klog.V(2).Infof("DaemonsetMounter: V2 Mountpoint Pod %q not found, mount may be draining: %v", mpPodName, err)
+	if apierrors.IsNotFound(err) {
+		klog.V(2).Infof("DaemonsetMounter: V2 Mountpoint Pod %q not found, mount may be draining", mpPodName)
 		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to get V2 Mountpoint Pod %q for volume %s: %w", mpPodName, credentialCtx.VolumeID, err)
 	}
 
 	if mpPod.Status.Phase != corev1.PodRunning {
