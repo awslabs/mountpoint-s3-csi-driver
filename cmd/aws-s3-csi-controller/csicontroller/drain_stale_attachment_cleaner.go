@@ -273,6 +273,9 @@ func (cm *DrainStaleAttachmentCleaner) cleanupStaleHeadroomPods(ctx context.Cont
 		if !exists || shouldDeleteHeadroomPodForTheWorkloadPod(workloadPod) {
 			log.Info("Deleting stale Headroom Pod", "headroomPod", pod.Name, "workloadPodUID", workloadPodUID)
 			if err := cm.Delete(ctx, pod); err != nil {
+				if apierrors.IsNotFound(err) {
+					continue
+				}
 				log.Error(err, "Failed to delete stale Headroom Pod", "headroomPod", pod.Name, "workloadPodUID", workloadPodUID)
 				continue
 			}
