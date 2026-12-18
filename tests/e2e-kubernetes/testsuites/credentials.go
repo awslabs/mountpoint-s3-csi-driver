@@ -1231,7 +1231,7 @@ func createRole(ctx context.Context, f *framework.Framework, assumeRolePolicyDoc
 
 		for _, policyName := range policyNames {
 			if !slices.Contains(attachedPolicyNames, policyName) {
-				return false, fmt.Errorf("Policy %q not found in role %q", policyName, roleName)
+				return false, fmt.Errorf("policy %q not found in role %q", policyName, roleName)
 			}
 		}
 

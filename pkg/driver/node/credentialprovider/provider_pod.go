@@ -143,7 +143,7 @@ func (c *Provider) cleanupFromPod(cleanupCtx CleanupContext) error {
 	return errors.Join(errSTS, errEKS)
 }
 
-var errMissingServiceAccountAnnotationForIRSA = errors.New("Missing role annotation on pod's service account")
+var errMissingServiceAccountAnnotationForIRSA = errors.New("missing role annotation on pod's service account")
 
 // findPodServiceAccountRole tries to provide associated AWS IAM role for service account specified in the volume context.
 func (c *Provider) findPodServiceAccountRole(ctx context.Context, provideCtx ProvideContext) (string, error) {

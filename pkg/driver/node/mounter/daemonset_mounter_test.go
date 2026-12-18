@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -2182,4 +2183,88 @@ func TestDaemonsetMounter_RecreatedPVWithNewHandleDoesNotShare(t *testing.T) {
 		MountKind: credentialprovider.MountKindDaemonset,
 	}))
 	assert.Equals(t, false, testCtx.isMounted(targetB))
+}
+
+// A PV's mountOptions can be edited while pods use it, but its running Mountpoint keeps the options it
+// started with. Those pods keep republishing and refreshing credentials, while a new pod with the edited
+// options waits until they are gone, as for any other setting it cannot share.
+func TestDaemonsetMounter_PVMountOptionsEditedWhileMounted(t *testing.T) {
+	const editedOption = "--allow-delete"
+	setup := func(t *testing.T) (*dmTestCtx, *atomic.Int32) {
+		testCtx := setupDM(t)
+		var provides atomic.Int32
+		provider := mock_credentialprovider.NewMockProviderInterface(gomock.NewController(t))
+		provider.EXPECT().Provide(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(context.Context, credentialprovider.ProvideContext) (envprovider.Environment, credentialprovider.AuthenticationSource, error) {
+				provides.Add(1)
+				return envprovider.Environment{}, credentialprovider.AuthenticationSourceDriver, nil
+			}).AnyTimes()
+		provider.EXPECT().Cleanup(gomock.Any()).Return(nil).AnyTimes()
+		testCtx.useCredProvider(provider)
+		return testCtx, &provides
+	}
+	publish := func(testCtx *dmTestCtx, podUID string, mountOptions ...string) error {
+		return testCtx.dm.Mount(testCtx.ctx, testCtx.bucketName, testCtx.targetPath(podUID), testCtx.driverProvideCtx(podUID),
+			nil, mountpoint.ParseArgs(mountOptions), "", nil)
+	}
+
+	t.Run("A running pod's republish keeps refreshing credentials after the edit", func(t *testing.T) {
+		testCtx, provides := setup(t)
+		testCtx.mountAndServe("pod-a-uid", nil)
+
+		assert.NoError(t, publish(testCtx, "pod-a-uid"))
+		assert.Equals(t, int32(2), provides.Load())
+
+		err := publish(testCtx, "pod-a-uid", editedOption)
+		assert.Equals(t, int32(3), provides.Load())
+		assert.NoError(t, err)
+
+		// The republish did not record the edited options, so a pod with the mounted ones still shares.
+		assert.NoError(t, publish(testCtx, "pod-b-uid"))
+
+		// Besides the role, only the options are taken from the mount: any other changed setting is still
+		// refused. Kubelet can't change a pod's fsGroup, so this one is constructed.
+		err = testCtx.dm.Mount(testCtx.ctx, testCtx.bucketName, testCtx.targetPath("pod-a-uid"), testCtx.driverProvideCtx("pod-a-uid"),
+			nil, mountpoint.ParseArgs(nil), "1000", nil)
+		if err == nil {
+			t.Fatal("expected a republish with a different fsGroup to be refused")
+		}
+		assert.Contains(t, err.Error(), "fsGroup (security context) mismatch")
+		assert.Equals(t, int32(4), provides.Load())
+	})
+
+	t.Run("A new pod with the edited options waits until the old pods are gone", func(t *testing.T) {
+		testCtx, provides := setup(t)
+		testCtx.mountAndServe("pod-a-uid", nil)
+
+		err := publish(testCtx, "pod-b-uid", editedOption)
+		if err == nil {
+			t.Fatal("expected a pod with the edited mount options to be refused the mount started with the old ones")
+		}
+		assert.Contains(t, err.Error(), "mount options mismatch")
+		assert.Equals(t, int32(1), provides.Load())
+
+		assert.NoError(t, testCtx.dm.Unmount(testCtx.ctx, testCtx.targetPath("pod-a-uid"), credentialprovider.CleanupContext{
+			WritePath: testCtx.commDir,
+			PodID:     "pod-a-uid",
+			VolumeID:  testCtx.volumeID,
+			MountKind: credentialprovider.MountKindDaemonset,
+		}))
+		got := testCtx.mountAndServe("pod-b-uid", nil, editedOption)
+		assert.Equals(t, true, slices.Contains(got.Args, editedOption))
+	})
+
+	t.Run("A tracked target whose bind mount is gone is checked like a new pod", func(t *testing.T) {
+		testCtx, provides := setup(t)
+		testCtx.mountAndServe("pod-a-uid", nil)
+		// Removed outside the driver, so the entry still lists the target until periodic cleanup.
+		assert.NoError(t, testCtx.mount.Unmount(testCtx.targetPath("pod-a-uid")))
+
+		err := publish(testCtx, "pod-a-uid", editedOption)
+		if err == nil {
+			t.Fatal("expected re-binding a target with the edited mount options to be refused")
+		}
+		assert.Contains(t, err.Error(), "mount options mismatch")
+		assert.Equals(t, int32(1), provides.Load())
+	})
 }
