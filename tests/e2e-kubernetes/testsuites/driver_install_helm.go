@@ -39,7 +39,7 @@ func newHelmInstall(cfg *action.Configuration, name string, ch *chart.Chart) *he
 		Fail(fmt.Sprintf("release %q still carries a previous run's values, so its restore did not run. Recover with:"+
 			" helm rollback %s <the newest revision whose `helm get values --revision` has no %s> -n %s,"+
 			" then kubectl delete pod -n %s -l %s", h.name, h.name, e2eUpgradedKey, helmReleaseNamespace,
-			csiDriverDaemonSetNamespace, mounterPodLabel))
+			csiDriverDaemonSetNamespace, mountpointRunnerPodLabel))
 	}
 	return h
 }

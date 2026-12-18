@@ -150,7 +150,7 @@ func (t *s3CSIResourceCleanupDaemonsetTestSuite) DefineTests(driver storageframe
 
 		// mount-s3 dies with the mounter pod; the source goes dead (ENOTCONN) but stays listed.
 		ginkgo.By("Killing the mounter pod to make the source dead")
-		killMounterPodOnNode(ctx, f, targetNode)
+		killMountpointRunnerPodOnNode(ctx, f, targetNode)
 
 		// The workload is still running, so no inline unmount fires — only the periodic job
 		// can reap the dead source. Wait for it to be torn down.
@@ -188,7 +188,7 @@ func (t *s3CSIResourceCleanupDaemonsetTestSuite) DefineTests(driver storageframe
 
 		ginkgo.By(fmt.Sprintf("Killing only this mount's Mountpoint (UID %d)", uid))
 		pid := mountpointProcessRunningAs(ctx, f, targetNode, uid).pid
-		_, stderr, err := execInMounterPod(ctx, f, targetNode, "kill -9 "+pid)
+		_, stderr, err := execInMountpointRunnerPod(ctx, f, targetNode, "kill -9 "+pid)
 		framework.ExpectNoError(err, "killing Mountpoint pid %s: %s", pid, stderr)
 		assertPodIOFails(ctx, f, pod, e2epod.VolumeMountPath1)
 

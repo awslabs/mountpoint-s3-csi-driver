@@ -66,7 +66,7 @@ func newAddonInstall(ctx context.Context, f *framework.Framework) *addonInstall 
 			" aws eks update-addon --cluster-name %s --addon-name %s --configuration-values <its values before that run, '{}' for none>"+
 			" (refused while UPDATING: first kubectl delete pod -n %s -l %s), then kubectl delete pod -n %[5]s -l %[6]s,"+
 			" then once describe-addon reports ACTIVE, aws eks untag-resource --resource-arn %[7]s --tag-keys %[2]s",
-			driverAddonName, e2eUpgradedTag, ClusterName, driverAddonName, csiDriverDaemonSetNamespace, mounterPodLabel, a.arn))
+			driverAddonName, e2eUpgradedTag, ClusterName, driverAddonName, csiDriverDaemonSetNamespace, mountpointRunnerPodLabel, a.arn))
 	}
 	return a
 }
@@ -217,7 +217,7 @@ func driverDaemonSets(ctx context.Context, f *framework.Framework) ([]appsv1.Dae
 		return nil, err
 	}
 	return slices.DeleteFunc(list.Items, func(ds appsv1.DaemonSet) bool {
-		return !strings.HasPrefix(ds.Name, csiDriverDaemonSetName) && !strings.HasPrefix(ds.Name, mounterDaemonSetName)
+		return !strings.HasPrefix(ds.Name, csiDriverDaemonSetName) && !strings.HasPrefix(ds.Name, mountpointRunnerDaemonSetName)
 	}), nil
 }
 

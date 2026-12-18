@@ -560,7 +560,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 			// The Mountpoint Runner uses OnDelete, so every one still runs the previous version under the new CSI node.
 			newImage = waitForCSINodeImageChange(ctx, f, skewNode, oldImage)
 			By(fmt.Sprintf("Recycling the Mountpoint Runner on %s, so it runs the new version", skewNode))
-			killMounterPodOnNode(ctx, f, skewNode)
+			killMountpointRunnerPodOnNode(ctx, f, skewNode)
 			waitForRunnerImage(ctx, f, skewNode, newImage)
 		}
 
@@ -1139,7 +1139,7 @@ func pickSkewNode(ctx context.Context, f *framework.Framework) string {
 		}
 		for _, node := range nodes.Items {
 			_, csiErr := soleContainerImageOn(ctx, f, csiNodePodLabel, csiNodeContainerName, node.Name)
-			_, runnerErr := soleContainerImageOn(ctx, f, mounterPodLabel, mounterContainerName, node.Name)
+			_, runnerErr := soleContainerImageOn(ctx, f, mountpointRunnerPodLabel, mountpointRunnerContainerName, node.Name)
 			if csiErr == nil && runnerErr == nil {
 				candidates = append(candidates, node.Name)
 			}
@@ -1193,9 +1193,9 @@ func waitForCSINodeImage(ctx context.Context, f *framework.Framework, node, imag
 func waitForRunnerImage(ctx context.Context, f *framework.Framework, node, image string) {
 	GinkgoHelper()
 	gomega.Eventually(ctx, func(ctx context.Context) (string, error) {
-		return soleContainerImageOn(ctx, f, mounterPodLabel, mounterContainerName, node)
+		return soleContainerImageOn(ctx, f, mountpointRunnerPodLabel, mountpointRunnerContainerName, node)
 	}).WithTimeout(3*time.Minute).WithPolling(5*time.Second).Should(gomega.Equal(image), "Mountpoint Runner image on %s", node)
-	waitForMounterPodReady(ctx, f, node)
+	waitForMountpointRunnerPodReady(ctx, f, node)
 }
 
 // soleContainerImageOn returns the image of container in the one pod matching label on node, with an error for

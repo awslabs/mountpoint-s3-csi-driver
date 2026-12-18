@@ -305,7 +305,7 @@ func (t *s3CSIVolumeLimitsTestSuite) DefineTests(driver storageframework.TestDri
 		}
 
 		ginkgo.By("Reading the volume cap the mounter enforces")
-		volumeCap := mounterVolumeCap(ctx, f, nodeName)
+		volumeCap := mountpointRunnerVolumeCap(ctx, f, nodeName)
 		if volumeCap == 0 {
 			ginkgo.Skip(fmt.Sprintf("the mounter on %s runs with no volume cap", nodeName))
 		}
@@ -425,12 +425,12 @@ func getCSINodeLimits(ctx context.Context, f *framework.Framework, nodeName, dri
 
 // mounterVolumeCap returns the --max-volumes-per-node the mounter on nodeName runs with, 0 meaning no cap. It reads the
 // flag rather than the pod's label, as the flag is what the mounter enforces.
-func mounterVolumeCap(ctx context.Context, f *framework.Framework, nodeName string) int {
+func mountpointRunnerVolumeCap(ctx context.Context, f *framework.Framework, nodeName string) int {
 	ginkgo.GinkgoHelper()
-	pod, err := podOnNode(ctx, f, mounterPodLabel, nodeName)
+	pod, err := podOnNode(ctx, f, mountpointRunnerPodLabel, nodeName)
 	framework.ExpectNoError(err)
 	for _, c := range pod.Spec.Containers {
-		if c.Name != mounterContainerName {
+		if c.Name != mountpointRunnerContainerName {
 			continue
 		}
 		for _, arg := range c.Args {

@@ -170,7 +170,7 @@ func (t *s3CSIProcessIsolationDaemonsetTestSuite) DefineTests(driver storagefram
 		asMount := fmt.Sprintf("setpriv --reuid=%d --regid=%d --clear-groups", uid, uid)
 		// The inner setpriv runs only setpriv itself, which the mounter image has (the specs above use it),
 		// so a failure here is the switch being refused, not a missing binary.
-		out, stderr, err := execInMounterPod(ctx, f, targetNode, asMount+" setpriv --reuid=0 --regid=0 --clear-groups setpriv --dump")
+		out, stderr, err := execInMountpointRunnerPod(ctx, f, targetNode, asMount+" setpriv --reuid=0 --regid=0 --clear-groups setpriv --dump")
 		gomega.Expect(err).To(gomega.HaveOccurred(),
 			"UID %d must not be able to switch to root; got output %q", uid, out)
 		gomega.Expect(stderr).To(gomega.ContainSubstring("Operation not permitted"),
@@ -220,7 +220,7 @@ func (t *s3CSIProcessIsolationDaemonsetTestSuite) DefineTests(driver storagefram
 		ginkgo.By("Confirming a mount's UID can neither write to /comm nor open the mount socket")
 		asMount := fmt.Sprintf("setpriv --reuid=%d --regid=%d --clear-groups", credDir.uid, credDir.uid)
 
-		out, stderr, err := execInMounterPod(ctx, f, targetNode, asMount+" touch /comm/planted")
+		out, stderr, err := execInMountpointRunnerPod(ctx, f, targetNode, asMount+" touch /comm/planted")
 		gomega.Expect(err).To(gomega.HaveOccurred(),
 			"UID %d must not be able to create entries in /comm; got output %q", credDir.uid, out)
 		gomega.Expect(stderr).To(gomega.ContainSubstring("Permission denied"),
@@ -228,7 +228,7 @@ func (t *s3CSIProcessIsolationDaemonsetTestSuite) DefineTests(driver storagefram
 
 		// The mount's UID must get "Permission denied" on the socket.
 		sockPath := filepath.Join("/comm", mountSockName)
-		out, stderr, err = execInMounterPod(ctx, f, targetNode, asMount+" cat "+sockPath)
+		out, stderr, err = execInMountpointRunnerPod(ctx, f, targetNode, asMount+" cat "+sockPath)
 		gomega.Expect(err).To(gomega.HaveOccurred(),
 			"UID %d must not be able to open %s; got output %q", credDir.uid, sockPath, out)
 		gomega.Expect(stderr).To(gomega.ContainSubstring("Permission denied"),
@@ -294,7 +294,7 @@ func (t *s3CSIProcessIsolationDaemonsetTestSuite) DefineTests(driver storagefram
 		for _, file := range files {
 			tokenPath := fmt.Sprintf("/comm/%s/%s", mountoptions.VolumeKey(pvName), file)
 			ginkgo.By(fmt.Sprintf("Confirming UID %d cannot open %s", otherUID, tokenPath))
-			out, stderr, err := execInMounterPod(ctx, f, targetNode, asOther+" cat "+tokenPath)
+			out, stderr, err := execInMountpointRunnerPod(ctx, f, targetNode, asOther+" cat "+tokenPath)
 			gomega.Expect(err).To(gomega.HaveOccurred(),
 				"UID %d must not be able to read another mount's credential file %s; got output %q", otherUID, tokenPath, out)
 			gomega.Expect(stderr).To(gomega.ContainSubstring("Permission denied"),
@@ -313,9 +313,9 @@ func (t *s3CSIProcessIsolationDaemonsetTestSuite) DefineTests(driver storagefram
 		defer deletePodsInOrder(ctx, f, pods)
 
 		// The running pod, not the DaemonSet: it is OnDelete, so a pod can run an older template's capabilities.
-		mounter, err := podOnNode(ctx, f, mounterPodLabel, targetNode)
+		mountpointRunner, err := podOnNode(ctx, f, mountpointRunnerPodLabel, targetNode)
 		framework.ExpectNoError(err)
-		dacOverride := slices.Contains(mounter.Spec.Containers[0].SecurityContext.Capabilities.Add, v1.Capability("DAC_OVERRIDE"))
+		dacOverride := slices.Contains(mountpointRunner.Spec.Containers[0].SecurityContext.Capabilities.Add, v1.Capability("DAC_OVERRIDE"))
 
 		ginkgo.By("Waiting for the mount to be serving")
 		gomega.Eventually(ctx, func(ctx context.Context) (int, error) {
@@ -324,11 +324,11 @@ func (t *s3CSIProcessIsolationDaemonsetTestSuite) DefineTests(driver storagefram
 
 		// /comm is 0711 so root may traverse it; the directory itself is 0700 and owned by the mount.
 		ginkgo.By("Confirming the mounter can reach the credential directory")
-		mode, stderr, err := execInMounterPod(ctx, f, targetNode, fmt.Sprintf("stat -c '%%a' /comm/%s", mountoptions.VolumeKey(pvName)))
+		mode, stderr, err := execInMountpointRunnerPod(ctx, f, targetNode, fmt.Sprintf("stat -c '%%a' /comm/%s", mountoptions.VolumeKey(pvName)))
 		framework.ExpectNoError(err, "the mounter should be able to stat the credential directory via 0711 /comm: %s", stderr)
 		gomega.Expect(strings.TrimSpace(mode)).To(gomega.Equal(expectedCredDirMode))
 
-		out, stderr, err := execInMounterPod(ctx, f, targetNode, fmt.Sprintf("ls -A /comm/%s", mountoptions.VolumeKey(pvName)))
+		out, stderr, err := execInMountpointRunnerPod(ctx, f, targetNode, fmt.Sprintf("ls -A /comm/%s", mountoptions.VolumeKey(pvName)))
 		if dacOverride {
 			ginkgo.By("Confirming the mounter, which holds CAP_DAC_OVERRIDE, can list the credential directory")
 			framework.ExpectNoError(err, "the mounter holds CAP_DAC_OVERRIDE, so it should be able to list %s: %s", pvName, stderr)
@@ -406,7 +406,7 @@ func mountpointProcessCredentials(ctx context.Context, f *framework.Framework, n
 	// not treated as fatal; an empty result is, via the caller's retry.
 	const cmd = `grep -H -E '^(Name|Uid|Gid|Groups|CapPrm|CapEff|CapAmb|NoNewPrivs):' /proc/[0-9]*/status 2>/dev/null`
 
-	stdout, stderr, err := execInMounterPod(ctx, f, nodeName, cmd)
+	stdout, stderr, err := execInMountpointRunnerPod(ctx, f, nodeName, cmd)
 	if err != nil && stdout == "" {
 		return nil, fmt.Errorf("reading process credentials on node %s: %w (stderr: %s)", nodeName, err, stderr)
 	}
@@ -482,7 +482,7 @@ func statPath(ctx context.Context, f *framework.Framework, nodeName, path string
 // commDirHostPath returns the mounter pod's comm emptyDir as csi-node sees it through the kubelet pod
 // directory, which is the same directory the mounter sees at /comm.
 func commDirHostPath(ctx context.Context, f *framework.Framework, nodeName string) string {
-	pod, err := podOnNode(ctx, f, mounterPodLabel, nodeName)
+	pod, err := podOnNode(ctx, f, mountpointRunnerPodLabel, nodeName)
 	framework.ExpectNoError(err)
 	return fmt.Sprintf("/var/lib/kubelet/pods/%s/volumes/kubernetes.io~empty-dir/comm", pod.UID)
 }

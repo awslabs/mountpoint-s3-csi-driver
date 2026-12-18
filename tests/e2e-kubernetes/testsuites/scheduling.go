@@ -134,7 +134,7 @@ func (t *s3CSISchedulingTestSuite) DefineTests(driver storageframework.TestDrive
 			gomega.Expect(nodeLimit).To(gomega.Equal(limit), "node %s's volume limit", node)
 			gomega.Expect(inUse).To(gomega.BeNumerically("<=", nodeLimit),
 				"node %s mounts %d volumes, more than its limit of %d", node, inUse, nodeLimit)
-			waitForMounterPodReady(ctx, f, node)
+			waitForMountpointRunnerPodReady(ctx, f, node)
 		}
 
 		ginkgo.By("Checking that the volumes work")
@@ -187,9 +187,9 @@ func (t *s3CSISchedulingTestSuite) DefineTests(driver storageframework.TestDrive
 			memory           string
 		}{{"small", 4, 2, "256Mi"}, {"big", 1, 4, "6.5Gi"}} {
 			for _, node := range scaleOut(ctx, phase.workloads, phase.limit, phase.memory) {
-				mounters := mountersOn(ctx, f, node)
-				gomega.Expect(mounters).To(gomega.HaveLen(1), "mounters on node %s", node)
-				gomega.Expect(mounters[0].OwnerReferences[0].Name).To(gomega.Equal(mounterDaemonSetName+"-"+phase.entry), "node %s's mounter", node)
+				mountpointRunners := mountpointRunnersOn(ctx, f, node)
+				gomega.Expect(mountpointRunners).To(gomega.HaveLen(1), "mounters on node %s", node)
+				gomega.Expect(mountpointRunners[0].OwnerReferences[0].Name).To(gomega.Equal(mountpointRunnerDaemonSetName+"-"+phase.entry), "node %s's mounter", node)
 			}
 		}
 	})

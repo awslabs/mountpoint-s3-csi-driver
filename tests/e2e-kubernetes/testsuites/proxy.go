@@ -184,15 +184,15 @@ func (t *s3CSIProxyTestSuite) DefineTests(driver storageframework.TestDriver, pa
 		// mount-s3 runs in the shared mounter DaemonSet, which prefixes
 		// each log line with the mount id (the PV name). Match a line that is both for this
 		// volume ("[<pv-name>]") and shows the proxy tunnel, so we don't match other volumes.
-		mounterPods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
+		mountpointRunnerPods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
 			LabelSelector: "app=s3-csi-mountpoint-runner",
 		})
 		framework.ExpectNoError(err)
 
 		volumePrefix := fmt.Sprintf("[%s]", resource.Pv.Name)
 		foundForVolume := false
-		for i := range mounterPods.Items {
-			p := &mounterPods.Items[i]
+		for i := range mountpointRunnerPods.Items {
+			p := &mountpointRunnerPods.Items[i]
 			logs, err := e2epod.GetPodLogs(ctx, f.ClientSet, p.Namespace, p.Name, p.Spec.Containers[0].Name)
 			framework.ExpectNoError(err)
 			for _, line := range strings.Split(logs, "\n") {

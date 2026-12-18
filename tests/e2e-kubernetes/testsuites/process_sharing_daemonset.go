@@ -787,8 +787,8 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 
 			// Kill the mounter pod — all FUSE mounts die
 			ginkgo.By(fmt.Sprintf("Killing mounter pod on node %s to crash all Mountpoint processes", targetNode))
-			killMounterPodOnNode(ctx, f, targetNode)
-			waitForMounterPodReady(ctx, f, targetNode)
+			killMountpointRunnerPodOnNode(ctx, f, targetNode)
+			waitForMountpointRunnerPodReady(ctx, f, targetNode)
 
 			// Give the CSI node pod time to re-discover the comm dir after mounter pod recovery.
 			// The comm dir re-discovery and mount handshake needs a few seconds.
@@ -884,8 +884,8 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 
 			// Kill mounter pod
 			ginkgo.By(fmt.Sprintf("Killing mounter pod on node %s", targetNode))
-			killMounterPodOnNode(ctx, f, targetNode)
-			waitForMounterPodReady(ctx, f, targetNode)
+			killMountpointRunnerPodOnNode(ctx, f, targetNode)
+			waitForMountpointRunnerPodReady(ctx, f, targetNode)
 			time.Sleep(15 * time.Second)
 
 			// Verify pod 1 now has transport errors (dead FUSE mount)
@@ -926,8 +926,8 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 			checkWriteToPathSucceedEventually(ctx, f, pod1, "/mnt/volume1/from-fsgroup-1000.txt", 512, time.Now().UTC().UnixNano())
 
 			ginkgo.By(fmt.Sprintf("Killing mounter pod on node %s", targetNode))
-			killMounterPodOnNode(ctx, f, targetNode)
-			waitForMounterPodReady(ctx, f, targetNode)
+			killMountpointRunnerPodOnNode(ctx, f, targetNode)
+			waitForMountpointRunnerPodReady(ctx, f, targetNode)
 			time.Sleep(15 * time.Second)
 			assertPodIOFails(ctx, f, pod1, "/mnt/volume1/")
 
@@ -1241,9 +1241,9 @@ func checkMetaFileExists(ctx context.Context, f *framework.Framework, nodeName, 
 	return result
 }
 
-// killMounterPodOnNode kills the s3-csi-mountpoint-runner pod on the specified node.
+// killMountpointRunnerPodOnNode kills the s3-csi-mountpoint-runner pod on the specified node.
 // This kills all mount-s3 processes, making existing FUSE mounts dead.
-func killMounterPodOnNode(ctx context.Context, f *framework.Framework, nodeName string) {
+func killMountpointRunnerPodOnNode(ctx context.Context, f *framework.Framework, nodeName string) {
 	pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "app=s3-csi-mountpoint-runner",
 		FieldSelector: "spec.nodeName=" + nodeName,
@@ -1259,7 +1259,7 @@ func killMounterPodOnNode(ctx context.Context, f *framework.Framework, nodeName 
 }
 
 // waitForMounterPodReady waits for the mounter pod on the given node to be Running and Ready.
-func waitForMounterPodReady(ctx context.Context, f *framework.Framework, nodeName string) {
+func waitForMountpointRunnerPodReady(ctx context.Context, f *framework.Framework, nodeName string) {
 	gomega.Eventually(ctx, func(ctx context.Context) (bool, error) {
 		pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
 			LabelSelector: "app=s3-csi-mountpoint-runner",
@@ -1472,10 +1472,10 @@ func countMountpointProcessesForVolume(ctx context.Context, f *framework.Framewo
 		return -1
 	}
 
-	mounterPod := &pods.Items[0]
+	mountpointRunnerPod := &pods.Items[0]
 	// Count mount-s3 processes for this specific bucket using case pattern match (no grep, avoids self-match)
 	cmd := fmt.Sprintf("count=0; for p in /proc/[0-9]*/cmdline; do line=$(cat $p 2>/dev/null | tr '\\0' ' '); case \"$line\" in '/mountpoint-s3/bin/mount-s3 %s '*) count=$((count+1));; esac; done; echo $count", bucketName)
-	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mounterPod.Name, mounterContainerName, []string{"/bin/sh", "-c", cmd})
+	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mountpointRunnerPod.Name, mountpointRunnerContainerName, []string{"/bin/sh", "-c", cmd})
 	if err != nil {
 		framework.Logf("exec into mounter pod failed (retrying): %v", err)
 		return -1
@@ -1502,9 +1502,9 @@ func dumpMountpointProcesses(ctx context.Context, f *framework.Framework, nodeNa
 		return
 	}
 
-	mounterPod := &pods.Items[0]
+	mountpointRunnerPod := &pods.Items[0]
 	cmd := "for p in /proc/[0-9]*/cmdline; do printf '%s: ' $p; cat $p | tr '\\0' ' '; echo; done 2>/dev/null || true"
-	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mounterPod.Name, mounterContainerName, []string{"/bin/sh", "-c", cmd})
+	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mountpointRunnerPod.Name, mountpointRunnerContainerName, []string{"/bin/sh", "-c", cmd})
 	if err != nil {
 		framework.Logf("[%s] Failed to list mount-s3 processes (non-fatal): %v", label, err)
 		return
@@ -1527,7 +1527,7 @@ func listCommDirContents(ctx context.Context, f *framework.Framework, nodeName, 
 		return
 	}
 	cmd := fmt.Sprintf("echo '--- /comm/ top-level ---'; ls -la /comm/ 2>&1; echo '--- /comm/%s/ ---'; ls -la /comm/%s/ 2>&1 || true", volumeID, mountoptions.VolumeKey(volumeID))
-	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, pods.Items[0].Name, mounterContainerName, []string{"/bin/sh", "-c", cmd})
+	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, pods.Items[0].Name, mountpointRunnerContainerName, []string{"/bin/sh", "-c", cmd})
 	if err != nil {
 		framework.Logf("DEBUG: listing /comm/ failed: %v", err)
 		return
@@ -1546,11 +1546,11 @@ func queryCredentialDirStatus(ctx context.Context, f *framework.Framework, nodeN
 		return "", fmt.Errorf("mounter pod not found on node %s: %v", nodeName, err)
 	}
 
-	mounterPod := &pods.Items[0]
+	mountpointRunnerPod := &pods.Items[0]
 	credDir := fmt.Sprintf("/comm/%s", mountoptions.VolumeKey(volumeID))
 	cmd := fmt.Sprintf("test -d %s && echo EXISTS || echo MISSING", credDir)
 
-	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mounterPod.Name, mounterContainerName, []string{"/bin/sh", "-c", cmd})
+	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mountpointRunnerPod.Name, mountpointRunnerContainerName, []string{"/bin/sh", "-c", cmd})
 	if err != nil {
 		return "", fmt.Errorf("exec failed: %w", err)
 	}

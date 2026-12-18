@@ -25,14 +25,14 @@ import (
 //   - process_isolation_daemonset.go: statPath, commDirHostPath, mountpointProcessRunningAs
 //   - credentials.go: contextWithVolumeAttributes, ClusterName
 //   - upgrade_and_rollback.go: initHelmClient, helmChartSource, helmChartName, helmReleaseNamespace
-//   - taint_removal.go: mounterDaemonSetName
+//   - taint_removal.go: mountpointRunnerDaemonSetName
 //   - util.go: createVolumeResourceWithMountOptions, bucketNameFromVolumeResource, createPod, createPodWithoutWaiting,
 //     checkWriteToPathSucceed, checkReadFromPathSucceed, awsConfig,
-//     execInMounterPod, podOnNode
+//     execInMountpointRunnerPod, podOnNode
 
 const (
-	// mounterRestartTimeout covers provisioning, attaching and mounting an ephemeral cache; an unbound one blocks 2m3s per attempt.
-	mounterRestartTimeout = 6 * time.Minute
+	// mountpointRunnerRestartTimeout covers provisioning, attaching and mounting an ephemeral cache; an unbound one blocks 2m3s per attempt.
+	mountpointRunnerRestartTimeout = 6 * time.Minute
 	// csiNodeRestartTimeout only covers pod start: the mounter it waits for is already Ready.
 	csiNodeRestartTimeout = 2 * time.Minute
 )
@@ -125,9 +125,9 @@ func restartDriverPods(ctx context.Context, f *framework.Framework) {
 	GinkgoHelper()
 	// The mounter is OnDelete, so a change to the install alone changes none of its pods.
 	By("Restarting the mounter pods, then the s3-csi-node pods")
-	deletePods(ctx, f, mounterPodLabel)
-	for _, name := range daemonSetNames(ctx, f, mounterDaemonSetName) {
-		waitForDaemonSetReady(ctx, f, name, mounterPodLabel, mounterRestartTimeout)
+	deletePods(ctx, f, mountpointRunnerPodLabel)
+	for _, name := range daemonSetNames(ctx, f, mountpointRunnerDaemonSetName) {
+		waitForDaemonSetReady(ctx, f, name, mountpointRunnerPodLabel, mountpointRunnerRestartTimeout)
 	}
 	// After the mounters, so each s3-csi-node finds its mounter at startup and registers its limit right away.
 	deletePods(ctx, f, csiNodePodLabel)
