@@ -22,14 +22,14 @@ Caused by:
 `
 
 // launchAndExit launches mount `pv-a` on a fake runner, makes its process exit with `code` and
-// `stderr`, and returns the error file the mounter wrote ("" if none).
+// `stderr`, and returns the error file the Mountpoint Runner wrote ("" if none).
 func launchAndExit(t *testing.T, code int, stderr string) string {
 	t.Helper()
 	return launchAndEnd(t, func(h *fakeProcessHandle) { h.Exit(code, stderr) })
 }
 
 // launchAndEnd launches mount `pv-a` on a fake runner, ends its process with `end`, and returns the
-// error file the mounter wrote ("" if none).
+// error file the Mountpoint Runner wrote ("" if none).
 func launchAndEnd(t *testing.T, end func(*fakeProcessHandle)) string {
 	t.Helper()
 	return launchAndEndWith(t, memoryLimit{strategy: memoryLimitNone}, end)

@@ -9,7 +9,7 @@ import (
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/mountpoint/mountoptions"
 )
 
-// The bounds of the range this allocator hands out, defined in [mountoptions] so the mounter can
+// The bounds of the range this allocator hands out, defined in [mountoptions] so the Mountpoint Runner can
 // validate what reaches it over the socket without importing this package.
 const (
 	UIDRangeStart = mountoptions.UIDRangeStart

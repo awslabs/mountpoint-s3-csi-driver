@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	// The label the chart puts on each mounter pod and the node pod advertises; spelled out as the contract between the two.
-	mounterMaxVolumesLabel = "s3.csi.aws.com/max-volumes-per-node"
+	// The label the chart puts on each Mountpoint Runner Pod and the node pod advertises; spelled out as the contract between the two.
+	mountpointRunnerMaxVolumesLabel = "s3.csi.aws.com/max-volumes-per-node"
 )
 
 type s3CSIMixedFleetDaemonsetTestSuite struct {
@@ -50,8 +50,8 @@ func (t *s3CSIMixedFleetDaemonsetTestSuite) DefineTests(driver storageframework.
 	f := framework.NewFrameworkWithCustomTimeouts(NamespacePrefix+"daemonset-mixed-fleet", storageframework.GetDriverTimeouts(driver))
 	f.NamespacePodSecurityLevel = admissionapi.LevelBaseline
 
-	// Serial and Ordered: each Context reinstalls the mounters, which restarts every Mountpoint on every node.
-	Describe("A mounter entry per kind of node", Ordered, ContinueOnFailure, Serial, func() {
+	// Serial and Ordered: each Context reinstalls the Mountpoint Runners, which restarts every Mountpoint on every node.
+	Describe("A Mountpoint Runner entry per kind of node", Ordered, ContinueOnFailure, Serial, func() {
 		var (
 			config     *storageframework.PerTestConfig
 			release    *driverRelease
@@ -73,11 +73,11 @@ func (t *s3CSIMixedFleetDaemonsetTestSuite) DefineTests(driver storageframework.
 			config = driver.PrepareTest(ctx, f)
 		})
 
-		It("runs one mounter per node and advertises its limit, as a default install has", func(ctx context.Context) {
-			expectOneMounterPerNode(ctx, f, driverName, func(string) string { return mounterDaemonSetName })
+		It("runs one Mountpoint Runner per node and advertises its limit, as a default install has", func(ctx context.Context) {
+			expectOneMountpointRunnerPerNode(ctx, f, driverName, func(string) string { return mountpointRunnerDaemonSetName })
 		})
 
-		// Node A's entries request 2Gi, not the chart's 4Gi, so two of their mounters fit on one node during the overlap.
+		// Node A's entries request 2Gi, not the chart's 4Gi, so two of their Mountpoint Runners fit on one node during the overlap.
 		nodeAResources := map[string]any{"requests": map[string]any{"memory": "2Gi"}}
 		first := func() map[string]any {
 			return map[string]any{
@@ -91,12 +91,12 @@ func (t *s3CSIMixedFleetDaemonsetTestSuite) DefineTests(driver storageframework.
 				release.upgrade(ctx, f, withAdditionalDaemonSets(release, notOn(nodeA), map[string]any{"first": first()}))
 			})
 
-			It("runs each node's own pair's mounter and advertises its limit", func(ctx context.Context) {
-				expectOneMounterPerNode(ctx, f, driverName, func(node string) string {
+			It("runs each node's own pair's Mountpoint Runner and advertises its limit", func(ctx context.Context) {
+				expectOneMountpointRunnerPerNode(ctx, f, driverName, func(node string) string {
 					if node == nodeA {
-						return mounterDaemonSetName + "-first"
+						return mountpointRunnerDaemonSetName + "-first"
 					}
-					return mounterDaemonSetName
+					return mountpointRunnerDaemonSetName
 				})
 				Expect(getCSINodeLimits(ctx, f, nodeA, driverName)).To(Equal(3))
 				Expect(getCSINodeLimits(ctx, f, otherNode(ctx, f, nodeA), driverName)).To(Equal(5))
@@ -111,25 +111,25 @@ func (t *s3CSIMixedFleetDaemonsetTestSuite) DefineTests(driver storageframework.
 		})
 
 		Context("with a second entry that also matches node A", func() {
-			It("keeps node A's CSI node and mounter in use, logging the overlap, while the new pair's CSI node waits", func(ctx context.Context) {
+			It("keeps node A's CSI node and Mountpoint Runner in use, logging the overlap, while the new pair's CSI node waits", func(ctx context.Context) {
 				running, runningPV := writerOnNode(ctx, f, config, pattern, nodeA)
-				servedBy := servingMounter(ctx, f, nodeA, runningPV)
+				servedBy := servingMountpointRunner(ctx, f, nodeA, runningPV)
 				working := nodePodOf(ctx, f, csiDriverDaemonSetName+"-first", nodeA)
 
 				// A different rule from first's, as two identical placements are rejected at install, and first's limit, so node A
-				// advertises 3 whichever mounter it picks.
+				// advertises 3 whichever Mountpoint Runner it picks.
 				extra := map[string]any{
 					"node": map[string]any{"affinity": map[string]any{"nodeAffinity": map[string]any{"requiredDuringSchedulingIgnoredDuringExecution": map[string]any{
 						"nodeSelectorTerms": []any{map[string]any{"matchExpressions": []any{
 							map[string]any{"key": "kubernetes.io/hostname", "operator": "In", "values": []any{nodeA}}}}}}}}},
 					"mountpointRunner": map[string]any{"maxVolumesPerNode": 3, "resources": nodeAResources},
 				}
-				// The new pair's CSI node waits for node A's lock, while a mount uses first's mounter.
+				// The new pair's CSI node waits for node A's lock, while a mount uses first's Mountpoint Runner.
 				release.upgradeOnly(ctx, withAdditionalDaemonSets(release, notOn(nodeA), map[string]any{"first": first(), "extra": extra}))
-				waitForDaemonSetReady(ctx, f, mounterDaemonSetName+"-extra", mounterPodLabel, mounterRestartTimeout)
+				waitForDaemonSetReady(ctx, f, mountpointRunnerDaemonSetName+"-extra", mountpointRunnerPodLabel, mountpointRunnerRestartTimeout)
 				waitForDaemonSetReady(ctx, f, csiDriverDaemonSetName+"-extra", csiNodePodLabel, csiNodeRestartTimeout)
 
-				Expect(mountersOn(ctx, f, nodeA)).To(HaveLen(2))
+				Expect(mountpointRunnersOn(ctx, f, nodeA)).To(HaveLen(2))
 				Expect(getCSINodeLimits(ctx, f, nodeA, driverName)).To(Equal(3))
 				Eventually(ctx, func(ctx context.Context) (string, error) {
 					return e2epod.GetPodLogs(ctx, f.ClientSet, working.Namespace, working.Name, csiNodeContainerName)
@@ -146,7 +146,7 @@ func (t *s3CSIMixedFleetDaemonsetTestSuite) DefineTests(driver storageframework.
 				Expect(waiting).NotTo(ContainSubstring("nodelock: holding"))
 
 				newPod, newPV := writerOnNode(ctx, f, config, pattern, nodeA)
-				Expect(servingMounter(ctx, f, nodeA, newPV)).To(Equal(servedBy))
+				Expect(servingMountpointRunner(ctx, f, nodeA, newPV)).To(Equal(servedBy))
 				checkWriteAndRead(ctx, f, running)
 				checkWriteAndRead(ctx, f, newPod)
 				expectNotRestarted(ctx, f, working)
@@ -169,9 +169,9 @@ func (t *s3CSIMixedFleetDaemonsetTestSuite) DefineTests(driver storageframework.
 					return holders, err
 				}).WithTimeout(time.Minute).WithPolling(5 * time.Second).Should(Equal(1))
 
-				// The new holder keeps using first's mounter, which serves the node's mounts.
+				// The new holder keeps using first's Mountpoint Runner, which serves the node's mounts.
 				newPod, newPV := writerOnNode(ctx, f, config, pattern, nodeA)
-				Expect(servingMounter(ctx, f, nodeA, newPV)).To(Equal(mounterOf(ctx, f, mounterDaemonSetName+"-first", nodeA)))
+				Expect(servingMountpointRunner(ctx, f, nodeA, newPV)).To(Equal(mountpointRunnerOf(ctx, f, mountpointRunnerDaemonSetName+"-first", nodeA)))
 				checkWriteAndRead(ctx, f, running)
 				checkWriteAndRead(ctx, f, newPod)
 			})
@@ -181,7 +181,7 @@ func (t *s3CSIMixedFleetDaemonsetTestSuite) DefineTests(driver storageframework.
 				release.upgradeOnly(ctx, withAdditionalDaemonSets(release, notOn(nodeA), map[string]any{"first": first()}))
 				Eventually(ctx, func(ctx context.Context) ([]v1.Pod, error) { return podsOn(ctx, f, csiNodePodLabel, nodeA) }).
 					WithTimeout(time.Minute).WithPolling(5 * time.Second).Should(HaveLen(1))
-				Eventually(ctx, func(ctx context.Context) ([]v1.Pod, error) { return podsOn(ctx, f, mounterPodLabel, nodeA) }).
+				Eventually(ctx, func(ctx context.Context) ([]v1.Pod, error) { return podsOn(ctx, f, mountpointRunnerPodLabel, nodeA) }).
 					WithTimeout(time.Minute).WithPolling(5 * time.Second).Should(HaveLen(1))
 				Eventually(ctx, func(ctx context.Context) (*storagev1.CSINodeDriver, error) {
 					return csiNodeDriver(ctx, f, nodeA, driverName)
@@ -210,14 +210,14 @@ func withAdditionalDaemonSets(r *driverRelease, outside map[string]any, entries 
 		maps.Copy(node, installed)
 	}
 	node["affinity"] = map[string]any{"nodeAffinity": map[string]any{"requiredDuringSchedulingIgnoredDuringExecution": map[string]any{"nodeSelectorTerms": narrowed}}}
-	mounter := map[string]any{}
+	mountpointRunner := map[string]any{}
 	if installed, _ := r.installed["mountpointRunner"].(map[string]any); installed != nil {
-		maps.Copy(mounter, installed)
+		maps.Copy(mountpointRunner, installed)
 	}
-	mounter["maxVolumesPerNode"] = 5
+	mountpointRunner["maxVolumesPerNode"] = 5
 	values := maps.Clone(r.installed)
 	values["node"] = node
-	values["mountpointRunner"] = mounter
+	values["mountpointRunner"] = mountpointRunner
 	values["additionalDaemonSets"] = entries
 	return values
 }
@@ -227,18 +227,18 @@ func notOn(node string) map[string]any {
 	return map[string]any{"key": "kubernetes.io/hostname", "operator": "NotIn", "values": []any{node}}
 }
 
-// expectOneMounterPerNode checks each node runs one mounter, from daemonSetFor's DaemonSet, and advertises its limit label.
-func expectOneMounterPerNode(ctx context.Context, f *framework.Framework, driverName string, daemonSetFor func(node string) string) {
+// expectOneMountpointRunnerPerNode checks each node runs one Mountpoint Runner, from daemonSetFor's DaemonSet, and advertises its limit label.
+func expectOneMountpointRunnerPerNode(ctx context.Context, f *framework.Framework, driverName string, daemonSetFor func(node string) string) {
 	GinkgoHelper()
 	nodePods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{LabelSelector: csiNodePodLabel})
 	framework.ExpectNoError(err)
 	for _, nodePod := range nodePods.Items {
 		node := nodePod.Spec.NodeName
-		mounters := mountersOn(ctx, f, node)
-		Expect(mounters).To(HaveLen(1), "mounter pods on node %s", node)
-		Expect(mounters[0].OwnerReferences[0].Name).To(Equal(daemonSetFor(node)), "the mounter on node %s", node)
-		limit, err := strconv.Atoi(mounters[0].Labels[mounterMaxVolumesLabel])
-		framework.ExpectNoError(err, "the mounter on node %s has no %s label", node, mounterMaxVolumesLabel)
+		mountpointRunners := mountpointRunnersOn(ctx, f, node)
+		Expect(mountpointRunners).To(HaveLen(1), "Mountpoint Runner Pods on node %s", node)
+		Expect(mountpointRunners[0].OwnerReferences[0].Name).To(Equal(daemonSetFor(node)), "the Mountpoint Runner on node %s", node)
+		limit, err := strconv.Atoi(mountpointRunners[0].Labels[mountpointRunnerMaxVolumesLabel])
+		framework.ExpectNoError(err, "the Mountpoint Runner on node %s has no %s label", node, mountpointRunnerMaxVolumesLabel)
 		Expect(getCSINodeLimits(ctx, f, node, driverName)).To(Equal(limit), "the limit node %s advertises", node)
 	}
 }
@@ -275,10 +275,10 @@ func nodePodOf(ctx context.Context, f *framework.Framework, daemonSet, node stri
 	return nil
 }
 
-// mounterOf returns the name of daemonSet's mounter pod on node.
-func mounterOf(ctx context.Context, f *framework.Framework, daemonSet, node string) string {
+// mountpointRunnerOf returns the name of daemonSet's Mountpoint Runner Pod on node.
+func mountpointRunnerOf(ctx context.Context, f *framework.Framework, daemonSet, node string) string {
 	GinkgoHelper()
-	for _, pod := range mountersOn(ctx, f, node) {
+	for _, pod := range mountpointRunnersOn(ctx, f, node) {
 		if pod.OwnerReferences[0].Name == daemonSet {
 			return pod.Name
 		}
@@ -305,11 +305,11 @@ func expectNotRestarted(ctx context.Context, f *framework.Framework, pod *v1.Pod
 	}
 }
 
-// mountersOn returns the mounter pods on node.
-func mountersOn(ctx context.Context, f *framework.Framework, node string) []v1.Pod {
+// mountpointRunnersOn returns the Mountpoint Runner Pods on node.
+func mountpointRunnersOn(ctx context.Context, f *framework.Framework, node string) []v1.Pod {
 	GinkgoHelper()
 	pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
-		LabelSelector: mounterPodLabel,
+		LabelSelector: mountpointRunnerPodLabel,
 		FieldSelector: "spec.nodeName=" + node,
 	})
 	framework.ExpectNoError(err)
@@ -350,17 +350,17 @@ func checkWriteAndRead(ctx context.Context, f *framework.Framework, pod *v1.Pod)
 	checkReadFromPathSucceed(ctx, f, pod, path, 1024, seed)
 }
 
-// servingMounter returns the mounter pod on node that received the mount request for pvName.
-func servingMounter(ctx context.Context, f *framework.Framework, node, pvName string) string {
+// servingMountpointRunner returns the Mountpoint Runner Pod on node that received the mount request for pvName.
+func servingMountpointRunner(ctx context.Context, f *framework.Framework, node, pvName string) string {
 	GinkgoHelper()
 	var served []string
-	for _, mounter := range mountersOn(ctx, f, node) {
-		logs, err := e2epod.GetPodLogs(ctx, f.ClientSet, mounter.Namespace, mounter.Name, mounterContainerName)
+	for _, mountpointRunner := range mountpointRunnersOn(ctx, f, node) {
+		logs, err := e2epod.GetPodLogs(ctx, f.ClientSet, mountpointRunner.Namespace, mountpointRunner.Name, mountpointRunnerContainerName)
 		framework.ExpectNoError(err)
 		if strings.Contains(logs, "["+pvName+"] Received mount request") {
-			served = append(served, mounter.Name)
+			served = append(served, mountpointRunner.Name)
 		}
 	}
-	Expect(served).To(HaveLen(1), "mounters on node %s that received %s", node, pvName)
+	Expect(served).To(HaveLen(1), "Mountpoint Runner Pods on node %s that received %s", node, pvName)
 	return served[0]
 }

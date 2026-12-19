@@ -1,7 +1,7 @@
 // Tests that workloads using S3 volumes get scheduled and mounted on the nodes an autoscaler provisions for them.
 // The pod mounter (V2) only created a Mountpoint Pod once its workload was scheduled, so autoscalers didn't account for
 // it, and the node might have no room left for it (https://github.com/awslabs/mountpoint-s3-csi-driver/issues/543).
-// The daemonset mounter runs on every node, so autoscalers account for it. But a node can only mount as many volumes
+// The Mountpoint Runner DaemonSet runs on every node, so autoscalers account for it. But a node can only mount as many volumes
 // as the driver advertises, which autoscalers don't know for a node they haven't launched yet.
 //
 // They only run with `--run-scheduling-tests`, on a cluster whose autoscaler provisions the nodes of a pool for them
@@ -124,7 +124,7 @@ func (t *s3CSISchedulingTestSuite) DefineTests(driver storageframework.TestDrive
 
 		// Also checks the startup taint: without it, the workloads would land on the first node before the driver
 		// registered its volume limit there.
-		ginkgo.By("Checking that no node mounts more volumes than its limit, and that the mounter is ready on each")
+		ginkgo.By("Checking that no node mounts more volumes than its limit, and that the Mountpoint Runner is ready on each")
 		for _, node := range nodes {
 			nodeLimit, err := getCSINodeLimits(ctx, f, node, driverName)
 			framework.ExpectNoError(err)
@@ -134,7 +134,7 @@ func (t *s3CSISchedulingTestSuite) DefineTests(driver storageframework.TestDrive
 			gomega.Expect(nodeLimit).To(gomega.Equal(limit), "node %s's volume limit", node)
 			gomega.Expect(inUse).To(gomega.BeNumerically("<=", nodeLimit),
 				"node %s mounts %d volumes, more than its limit of %d", node, inUse, nodeLimit)
-			waitForMounterPodReady(ctx, f, node)
+			waitForMountpointRunnerPodReady(ctx, f, node)
 		}
 
 		ginkgo.By("Checking that the volumes work")
@@ -158,7 +158,7 @@ func (t *s3CSISchedulingTestSuite) DefineTests(driver storageframework.TestDrive
 		scaleOut(ctx, 2*limit, limit, "")
 	})
 
-	f.It("should size each node for its own mounter entry, and scale out workloads by that entry's volume limit", f.WithSerial(), func(ctx context.Context) {
+	f.It("should size each node for its own Mountpoint Runner entry, and scale out workloads by that entry's volume limit", f.WithSerial(), func(ctx context.Context) {
 		small, big := sizeSelectors(ctx, f)
 		release := setUpDriverRelease(ctx, f)
 		waitForEmptyNodePool(ctx, f)
@@ -179,17 +179,17 @@ func (t *s3CSISchedulingTestSuite) DefineTests(driver storageframework.TestDrive
 			map[string]any{"small": entry(small, 2, "2Gi"), "big": entry(big, 4, "10Gi")}))
 
 		// The 256Mi workloads request something so that Cluster Autoscaler, which ranks its nodegroups by what the workloads
-		// leave unused, picks the small one. A 6.5Gi workload fits neither an 8GiB node beside the 2Gi small mounter nor a
-		// 16GiB one beside the 10Gi big mounter, so only an autoscaler counting each node's own mounter launches a 32GiB one.
+		// leave unused, picks the small one. A 6.5Gi workload fits neither an 8GiB node beside the 2Gi small Mountpoint Runner nor a
+		// 16GiB one beside the 10Gi big Mountpoint Runner, so only an autoscaler counting each node's own Mountpoint Runner launches a 32GiB one.
 		for _, phase := range []struct {
 			entry            string
 			workloads, limit int
 			memory           string
 		}{{"small", 4, 2, "256Mi"}, {"big", 1, 4, "6.5Gi"}} {
 			for _, node := range scaleOut(ctx, phase.workloads, phase.limit, phase.memory) {
-				mounters := mountersOn(ctx, f, node)
-				gomega.Expect(mounters).To(gomega.HaveLen(1), "mounters on node %s", node)
-				gomega.Expect(mounters[0].OwnerReferences[0].Name).To(gomega.Equal(mounterDaemonSetName+"-"+phase.entry), "node %s's mounter", node)
+				mountpointRunners := mountpointRunnersOn(ctx, f, node)
+				gomega.Expect(mountpointRunners).To(gomega.HaveLen(1), "Mountpoint Runner Pods on node %s", node)
+				gomega.Expect(mountpointRunners[0].OwnerReferences[0].Name).To(gomega.Equal(mountpointRunnerDaemonSetName+"-"+phase.entry), "node %s's Mountpoint Runner", node)
 			}
 		}
 	})
@@ -212,7 +212,7 @@ func sizeSelectors(ctx context.Context, f *framework.Framework) (small, big []an
 	if _, err := f.ClientSet.Discovery().ServerResourcesForGroupVersion("karpenter.k8s.aws/v1"); err == nil {
 		// Once the bug is fixed, return memory("karpenter.k8s.aws/instance-memory") instead.
 		e2eskipper.Skipf("skipped on Karpenter until kubernetes-sigs/karpenter#3474 is fixed: when Karpenter plans a node, " +
-			"it counts neither entry's mounter, so it launches nodes too small for the workload beside it")
+			"it counts neither entry's Mountpoint Runner Pod, so it launches nodes too small for the workload beside it")
 	} else if !apierrors.IsNotFound(err) {
 		framework.ExpectNoError(err)
 	}

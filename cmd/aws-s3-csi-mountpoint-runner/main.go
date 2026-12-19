@@ -12,17 +12,17 @@
 //
 //  1. The driver connects and sends a JSON-encoded [mountoptions.Options] message along with
 //     the FUSE file descriptor via SCM_RIGHTS (Unix domain socket ancillary data).
-//  2. The mounter receives the options, spawns a Mountpoint child process with the FUSE fd,
+//  2. The Mountpoint Runner receives the options, spawns a Mountpoint child process with the FUSE fd,
 //     and closes the connection.
-//  3. If the mounter refuses a request with a valid mount-id, or the Mountpoint process exits with a non-zero
+//  3. If the Mountpoint Runner refuses a request with a valid mount-id, or the Mountpoint process exits with a non-zero
 //     code or is killed by a signal, the reason is written to <comm-dir>/<mount-id>.error: the exit code or
 //     signal, then the last --stderr-capacity bytes of its stderr. The full stderr is in this container's log,
-//     each line prefixed with [<mount-id>], as are the mounter's own lines about the mount. The file is written atomically (temporary file
+//     each line prefixed with [<mount-id>], as are the Mountpoint Runner's own lines about the mount. The file is written atomically (temporary file
 //     and rename). Nothing is written on clean (zero) exit. The driver returns or logs this file's content, then
 //     removes it.
 //
 // The mount-id (Options.VolumeId) must be unique per active mount (e.g. <WorkloadPodId>-<VolumeId>
-// or just <VolumeId> with pod sharing). Duplicate mount-ids are rejected, and so is a UID a running Mountpoint holds.
+// or just <VolumeId> with process sharing). Duplicate mount-ids are rejected, and so is a UID a running Mountpoint holds.
 //
 // Note: if Mountpoint crashes with non-zero exit after the driver has already completed Unmount,
 // a small .error file may be left behind. This is bounded by the number of such rare race
@@ -140,7 +140,7 @@ func serve(pm *ProcessManager, sockPath, mountpointPath string, stop <-chan stru
 		return err
 	}
 
-	// Clean up cache directories after startup, to remove any leftover cache directories from previous mounter pod crash.
+	// Clean up cache directories after startup, to remove any leftover cache directories from previous Mountpoint Runner Pod crash.
 	if err := pm.emptyCacheVolume(); err != nil {
 		// Not fatal, to limit the blast radius of a failed cleanup: each directory left is marked for the cache cleaner, which
 		// keeps its UID and volume slot taken while it retries the removal in the background.
@@ -188,7 +188,7 @@ func serve(pm *ProcessManager, sockPath, mountpointPath string, stop <-chan stru
 
 	// Cleanup cache directories again before exit.
 	// TODO: a large cache may take longer to remove than the default termination grace period, to evaluate and add eviction test with cache.
-	// Exit non-zero, so a cache volume the mounter cannot clean shows in the pod's status, not only in a log.
+	// Exit non-zero, so a cache volume the Mountpoint Runner cannot clean shows in the pod's status, not only in a log.
 	if err := pm.emptyCacheVolume(); err != nil {
 		return fmt.Errorf("some cache directories could not be removed: %w", err)
 	}

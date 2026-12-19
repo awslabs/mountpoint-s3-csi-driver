@@ -409,10 +409,10 @@ func checkWriteToPathSucceedEventually(ctx context.Context, f *framework.Framewo
 
 // Labels and container names of the two driver daemonsets.
 const (
-	mounterPodLabel      = "app=s3-csi-mountpoint-runner"
-	mounterContainerName = "mountpoint-runner"
-	csiNodePodLabel      = "app=s3-csi-node"
-	csiNodeContainerName = "s3-plugin"
+	mountpointRunnerPodLabel      = "app=s3-csi-mountpoint-runner"
+	mountpointRunnerContainerName = "mountpoint-runner"
+	csiNodePodLabel               = "app=s3-csi-node"
+	csiNodeContainerName          = "s3-plugin"
 )
 
 // podOnNode returns the driver pod matching `label` on `nodeName`.
@@ -446,16 +446,16 @@ func execInPodOnNode(ctx context.Context, f *framework.Framework, label, contain
 
 // execInCSINodePod runs `cmd` in the csi-node pod on `nodeName`.
 //
-// csi-node is the right observer for the per-mount paths: it is privileged, so unlike the mounter (without a cache) it
+// csi-node is the right observer for the per-mount paths: it is privileged, so unlike the Mountpoint Runner (without a cache) it
 // can read a directory owned by a mount's UID, and it is the component that applied that ownership.
 func execInCSINodePod(ctx context.Context, f *framework.Framework, nodeName, cmd string) (string, error) {
 	stdout, _, err := execInPodOnNode(ctx, f, csiNodePodLabel, csiNodeContainerName, nodeName, cmd)
 	return stdout, err
 }
 
-// execInMounterPod runs `cmd` in the mounter pod on `nodeName`, returning its stdout and stderr.
-func execInMounterPod(ctx context.Context, f *framework.Framework, nodeName, cmd string) (string, string, error) {
-	return execInPodOnNode(ctx, f, mounterPodLabel, mounterContainerName, nodeName, cmd)
+// execInMountpointRunnerPod runs `cmd` in the Mountpoint Runner Pod on `nodeName`, returning its stdout and stderr.
+func execInMountpointRunnerPod(ctx context.Context, f *framework.Framework, nodeName, cmd string) (string, string, error) {
+	return execInPodOnNode(ctx, f, mountpointRunnerPodLabel, mountpointRunnerContainerName, nodeName, cmd)
 }
 
 // createServiceAccountWithAssumableRole creates a service account annotated with a fresh IAM role

@@ -13,7 +13,7 @@ CLUSTER_AUTOSCALER_VERSION=v1.36.1
 function profile_setup() {
   # `startup-taint`: the driver removes the taint once it's ready on the node, so it doesn't keep workloads off the
   #   nodes Cluster Autoscaler would provision.
-  # `ignore-daemonsets-utilization`: otherwise the mounter's memory request alone keeps a node above the
+  # `ignore-daemonsets-utilization`: otherwise the Mountpoint Runner Pod's memory request alone keeps a node above the
   #   utilization threshold for scaling it down.
   # The scale-down delays are shortened so that empty nodes don't linger after the tests, including those that never
   # got ready (with the startup taint, Cluster Autoscaler considers them unready).

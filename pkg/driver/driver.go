@@ -68,11 +68,11 @@ const (
 
 	unixSocketPerm = os.FileMode(0700) // only owner can write and read.
 
-	// mounterWaitBeforeServing is how long startup looks for this node's mounter before serving, so the first
+	// mountpointRunnerWaitBeforeServing is how long startup looks for this node's Mountpoint Runner Pod before serving, so the first
 	// mount requests after a restart find it. Keep it well under the liveness probe's budget (about 18s).
-	mounterWaitBeforeServing = 5 * time.Second
+	mountpointRunnerWaitBeforeServing = 5 * time.Second
 
-	// fallbackMaxVolumesPerNodeEnv is the volume limit to advertise while no mounter runs on this node, which the
+	// fallbackMaxVolumesPerNodeEnv is the volume limit to advertise while no Mountpoint Runner runs on this node, which the
 	// chart sets to this pair's mountpointRunner.maxVolumesPerNode. Unset means none.
 	fallbackMaxVolumesPerNodeEnv = "FALLBACK_MAX_VOLUMES_PER_NODE"
 )
@@ -98,8 +98,8 @@ type Driver struct {
 
 	Clientset kubernetes.Interface
 
-	// mounterFound is closed once this node can mount S3 volumes, which the agent-not-ready taint removal waits for.
-	mounterFound <-chan struct{}
+	// mountpointRunnerFound is closed once this node can mount S3 volumes, which the agent-not-ready taint removal waits for.
+	mountpointRunnerFound <-chan struct{}
 
 	// nodeLock is held for the process's lifetime, so no other CSI node works on this node meanwhile. Kept here so it
 	// stays reachable: a collected lock would release itself.
@@ -187,8 +187,8 @@ func NewDriver(endpoint string, mpVersion string, nodeID string) (*Driver, error
 	// when the controller annotates them with needs-unmount. Also set up the S3PA informer
 	// cache used to resolve the committed IAM role ARN during V2 credential refresh.
 	//
-	// It starts before, and whether or not, this node's mounter is found: the V2 volumes on this node
-	// still need unmounting and credential refresh when no mounter runs here, for example because the
+	// It starts before, and whether or not, this node's Mountpoint Runner Pod is found: the V2 volumes on this node
+	// still need unmounting and credential refresh when no Mountpoint Runner runs here, for example because the
 	// node can't fit it.
 	if util.SupportLegacyPodMounts() {
 		klog.Info("V2 legacy pod mount support enabled — starting PodUnmounter and S3PA cache")
@@ -205,9 +205,9 @@ func NewDriver(endpoint string, mpVersion string, nodeID string) (*Driver, error
 		dm.SetS3PACache(s3paCache)
 	}
 
-	// Without a mounter this node pod still serves the volumes already on its node, so it keeps looking in the background.
-	ctx, cancel := context.WithTimeout(context.Background(), mounterWaitBeforeServing)
-	if err := dm.DiscoverMounter(ctx); err != nil {
+	// Without a Mountpoint Runner this node pod still serves the volumes already on its node, so it keeps looking in the background.
+	ctx, cancel := context.WithTimeout(context.Background(), mountpointRunnerWaitBeforeServing)
+	if err := dm.DiscoverMountpointRunner(ctx); err != nil {
 		klog.Warningf("No Mountpoint Runner Pod this node can use yet (%v). Serving the volumes already on this node "+
 			"and failing new S3 mounts until there is one. V3 requires the %s startup taint on nodes, which keeps workloads off "+
 			"a new node until its Mountpoint Runner Pod runs", err, node.AgentNotReadyNodeTaintKey)
@@ -217,13 +217,13 @@ func NewDriver(endpoint string, mpVersion string, nodeID string) (*Driver, error
 	go dm.StartPeriodicCleanup(stopCh)
 
 	return &Driver{
-		Endpoint:     endpoint,
-		NodeID:       nodeID,
-		NodeServer:   node.NewS3NodeServer(nodeID, dm),
-		Clientset:    clientset,
-		mounterFound: dm.MounterFound(),
-		nodeLock:     lock,
-		stopCh:       stopCh,
+		Endpoint:              endpoint,
+		NodeID:                nodeID,
+		NodeServer:            node.NewS3NodeServer(nodeID, dm),
+		Clientset:             clientset,
+		mountpointRunnerFound: dm.MountpointRunnerFound(),
+		nodeLock:              lock,
+		stopCh:                stopCh,
 	}, nil
 }
 
@@ -273,11 +273,11 @@ func (d *Driver) Run() error {
 	return d.Srv.Serve(listener)
 }
 
-// startTaintWatcherOnceMounting starts the watcher that removes the agent-not-ready taint once this node's mounter
-// is first found, so a node that the taint keeps workloads off stays that way while its mounter isn't running.
+// startTaintWatcherOnceMounting starts the watcher that removes the agent-not-ready taint once this node's Mountpoint Runner Pod
+// is first found, so a node that the taint keeps workloads off stays that way while its Mountpoint Runner isn't running.
 func (d *Driver) startTaintWatcherOnceMounting(stopCh <-chan struct{}) {
 	select {
-	case <-d.mounterFound:
+	case <-d.mountpointRunnerFound:
 	case <-stopCh:
 		return
 	}

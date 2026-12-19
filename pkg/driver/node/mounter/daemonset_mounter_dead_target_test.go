@@ -37,7 +37,7 @@ func (testCtx *dmTestCtx) isMounted(path string) bool {
 	return false
 }
 
-// TestMount_DeadTargetLifecycle walks the "mounter pod restarted under a live workload" case as it
+// TestMount_DeadTargetLifecycle walks the "Mountpoint Runner Pod restarted under a live workload" case as it
 // happens in production: the restart kills the shared source and the pod's bind mount alike, the
 // periodic cleanup tears the dead source down and drops the mount map entry, kubelet's first republish
 // of the dead target fails with Aborted naming the pod and later ones succeed, each logging a warning,
@@ -63,7 +63,7 @@ func TestMount_DeadTargetLifecycle(t *testing.T) {
 	err := testCtx.dm.Mount(testCtx.ctx, testCtx.bucketName, target, provideCtx, volumeCtx, mountpoint.ParseArgs(nil), "", nil)
 	assert.NoError(t, err)
 
-	// The mounter pod restarts: every Mountpoint on the node exits, so the source and the target both
+	// The Mountpoint Runner Pod restarts: every Mountpoint on the node exits, so the source and the target both
 	// report ENOTCONN while staying in the mount table.
 	testCtx.mount.MountCheckErrors = map[string]error{
 		source: healthPathErr(syscall.ENOTCONN),
@@ -173,7 +173,7 @@ func assertDeadTargetMessage(t *testing.T, msg, pvName, pod string) {
 		t.Errorf("error message %q guesses the cause; the Event should carry only the action and identity", msg)
 	}
 	if strings.Contains(msg, "s3-csi-mountpoint-runner") {
-		t.Errorf("error message %q names the V3 mounter pod, which is wrong for legacy V1/V2 targets", msg)
+		t.Errorf("error message %q names the Mountpoint Runner Pod, which is wrong for legacy V1/V2 targets", msg)
 	}
 	for _, r := range msg {
 		if r > 0x7e || (r < 0x20 && r != '\t') {
@@ -275,7 +275,7 @@ func TestMount_DeadTargetForgotten(t *testing.T) {
 	dm.CleanupOrphans()
 	assert.Equals(t, 1, dm.DeadTargetsForTesting())
 
-	// Mount forgets a target that is no longer dead (here not a mount any more; without a mounter, the
+	// Mount forgets a target that is no longer dead (here not a mount any more; without a Mountpoint Runner, the
 	// mount itself then fails, which doesn't matter here).
 	mount.isMountPointErr = nil
 	if err := mountTarget(recovered, "pod-a"); status.Code(err) == codes.Aborted {
@@ -286,7 +286,7 @@ func TestMount_DeadTargetForgotten(t *testing.T) {
 
 // TestMount_DeadTargetUnmountFails checks a dead target stays recorded as reported while NodeUnpublishVolume
 // fails to unmount it, so a republish in between doesn't report it a second time. "untracked" is the usual
-// case after a mounter restart: the periodic cleanup has already dropped the volume's mount map entry.
+// case after a Mountpoint Runner restart: the periodic cleanup has already dropped the volume's mount map entry.
 func TestMount_DeadTargetUnmountFails(t *testing.T) {
 	for _, untracked := range []bool{false, true} {
 		name := "tracked"

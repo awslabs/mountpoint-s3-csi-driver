@@ -38,11 +38,11 @@ type Options struct {
 	BucketName string   `json:"bucketName"`
 	Args       []string `json:"args"`
 	Env        []string `json:"env"`
-	// VolumeId is a unique mount identifier used by the daemonset mounter for child process
+	// VolumeId is a unique mount identifier used by the Mountpoint Runner for child process
 	// tracking and error file naming. In daemonset mode this is "<podUID>-<volumeId>".
-	// With pod sharing it'll be "volumeID" (PersistentVolume: metadata.name).
+	// With process sharing it'll be "volumeID" (PersistentVolume: metadata.name).
 	VolumeId string `json:"volumeId,omitempty"`
-	// Uid and Gid are the process credentials the mounter must give the Mountpoint process it
+	// Uid and Gid are the process credentials the Mountpoint Runner must give the Mountpoint process it
 	// spawns, so the kernel isolates it from every other Mountpoint on the node.
 	Uid uint32 `json:"uid"`
 	Gid uint32 `json:"gid"`

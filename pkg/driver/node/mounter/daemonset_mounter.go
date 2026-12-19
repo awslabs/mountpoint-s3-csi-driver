@@ -1,31 +1,31 @@
-// DaemonsetMounter is the primary side of the two-daemonset architecture: where the primary daemonset
-// (s3-csi-node, privileged) performs FUSE mounts and passes file descriptors (fds) to the secondary
-// daemonset (s3-csi-mountpoint-runner, unprivileged) which runs mount-s3 to serve S3 I/O.
+// DaemonsetMounter is the s3-csi-node side of the two-daemonset architecture: where s3-csi-node
+// (privileged) performs FUSE mounts and passes file descriptors (fds) to the Mountpoint Runner
+// DaemonSet (s3-csi-mountpoint-runner, unprivileged) which runs mount-s3 to serve S3 I/O.
 //
-// The two daemonsets communicate through the secondary daemonset's emptyDir volume (commDir). The
-// primary daemonset discovers the secondary pod, its comm dir and whether it has a cache volume,
-// re-discovering them when the secondary daemonset restarts.
+// The two daemonsets communicate through the Mountpoint Runner Pod's emptyDir volume (commDir).
+// s3-csi-node discovers the Mountpoint Runner Pod, its comm dir and whether it has a cache volume,
+// re-discovering them when the Mountpoint Runner Pod restarts.
 //
-// The primary daemonset runs whether or not a secondary pod runs on its node, since the volumes already
+// s3-csi-node runs whether or not a Mountpoint Runner Pod runs on its node, since the volumes already
 // on the node still need unmounting, and those V1 and V2 mounted, credential refresh. Without one, for
 // example when the node can't fit it or pull its image, new mounts fail and the node advertises the
 // fallback volume limit (volume_limit.go).
 //
 // Startup (driver.go):
 //
-//	DiscoverMounter -> retries tryDiscoverMounter for a few seconds; no secondary pod is not fatal
-//	StartCommDirWatch -> background goroutine calling checkCommDir every 5s, or sooner while there is no secondary pod
+//	DiscoverMountpointRunner -> retries tryDiscoverMountpointRunner for a few seconds; no Mountpoint Runner Pod is not fatal
+//	StartCommDirWatch -> background goroutine calling checkCommDir every 5s, or sooner while there is no Mountpoint Runner Pod
 //
 // Mount:
 //
-//	CheckTargetState -> load mounterPod -> validateCacheRequest -> ProvideCredentials -> Mount (FUSE) -> Send -> waitForMount
-//	No secondary pod? -> signal rediscoverCh, return error
-//	Send finds the mounter stale? -> clear it unless the watcher already replaced it, signal rediscoverCh, return error
+//	CheckTargetState -> load mountpointRunnerPod -> validateCacheRequest -> ProvideCredentials -> Mount (FUSE) -> Send -> waitForMount
+//	No Mountpoint Runner Pod? -> signal rediscoverCh, return error
+//	Send finds the Mountpoint Runner stale? -> clear it unless the watcher already replaced it, signal rediscoverCh, return error
 //
 // Background (StartCommDirWatch -> checkCommDir):
 //
-//	stat(socket) -> healthy? return : tryDiscoverMounter, every 1s, or every 30s once none was found for 2 minutes
-//	every 30s: tryDiscoverMounter -> more than one mounter pod? log an error, keep using the first
+//	stat(socket) -> healthy? return : tryDiscoverMountpointRunner, every 1s, or every 30s once none was found for 2 minutes
+//	every 30s: tryDiscoverMountpointRunner -> more than one Mountpoint Runner Pod? log an error, keep using the first
 package mounter
 
 import (
@@ -66,11 +66,11 @@ import (
 )
 
 const (
-	mounterPodLabel = "app=s3-csi-mountpoint-runner"
-	CommVolumeName  = "comm"
-	MountSockName   = "mount.sock"
+	mountpointRunnerPodLabel = "app=s3-csi-mountpoint-runner"
+	CommVolumeName           = "comm"
+	MountSockName            = "mount.sock"
 
-	// TODO: lower sendOptionsTimeout once secondary has concurrent accept to reduce blocks on Mount -> Send -> dialWithRetry
+	// TODO: lower sendOptionsTimeout once the Mountpoint Runner has concurrent accept to reduce blocks on Mount -> Send -> dialWithRetry
 	sendOptionsTimeout = 15 * time.Second
 
 	mountReadyTimeout      = 2 * time.Minute
@@ -78,15 +78,15 @@ const (
 
 	commDirCheckInterval      = 5 * time.Second
 	commDirStaleCheckInterval = 1 * time.Second
-	// A mounter missing for longer than commDirFastStaleCheckWindow, which a restart takes, is looked for
+	// A Mountpoint Runner missing for longer than commDirFastStaleCheckWindow, which a restart takes, is looked for
 	// every commDirSlowStaleCheckInterval instead, so a node that has none, possibly for good, doesn't list
 	// pods every second. A mount request still looks right away.
 	commDirFastStaleCheckWindow   = 2 * time.Minute
 	commDirSlowStaleCheckInterval = 30 * time.Second
 	commDirDiscoveryTimeout       = 60 * time.Second
 	commDirRediscoveryTimeout     = 15 * time.Second
-	// mounterPodCheckInterval is how often a running node pod lists mounter pods to catch more than one on its node.
-	mounterPodCheckInterval = 30 * time.Second
+	// mountpointRunnerPodCheckInterval is how often a running node pod lists Mountpoint Runner Pods to catch more than one on its node.
+	mountpointRunnerPodCheckInterval = 30 * time.Second
 
 	// cleanupInterval is how often the periodic cleanup job runs.
 	cleanupInterval = 2 * time.Minute
@@ -95,7 +95,7 @@ const (
 	cleanupHealthCheckTimeout = 10 * time.Second
 )
 
-var mounterNamespace = os.Getenv("MOUNTPOINT_RUNNER_NAMESPACE")
+var mountpointRunnerNamespace = os.Getenv("MOUNTPOINT_RUNNER_NAMESPACE")
 
 var mountpointPodNamespace = os.Getenv("MOUNTPOINT_NAMESPACE")
 
@@ -104,38 +104,38 @@ const targetDirPerm = fs.FileMode(0755)
 
 const (
 	// csiNodeImageEnv carries this CSI node's own image reference. The chart renders it with the same
-	// helper as the s3-plugin and mounter container images, so it equals the CSI node's `image:`.
+	// helper as the s3-plugin and mountpoint-runner container images, so it equals the CSI node's `image:`.
 	csiNodeImageEnv = "CSI_NODE_IMAGE"
-	// mounterContainerName is the container in the s3-csi-mountpoint-runner pod that runs Mountpoint.
-	mounterContainerName = "mountpoint-runner"
+	// mountpointRunnerContainerName is the container in the s3-csi-mountpoint-runner pod that runs Mountpoint.
+	mountpointRunnerContainerName = "mountpoint-runner"
 )
 
 // Exported for error matching in tests.
 var (
-	ErrCommDirDiscoveryFailed = errors.New("comm dir discovery failed")
-	ErrMultipleMounterPods    = errors.New("multiple running Mountpoint Runner Pods found")
-	ErrNoRunningMounterPod    = errors.New("no running Mountpoint Runner Pod found")
+	ErrCommDirDiscoveryFailed       = errors.New("comm dir discovery failed")
+	ErrMultipleMountpointRunnerPods = errors.New("multiple running Mountpoint Runner Pods found")
+	ErrNoRunningMountpointRunnerPod = errors.New("no running Mountpoint Runner Pod found")
 )
 
-// mounterPod is what this node's driver needs from the mounter pod, resolved when it is discovered.
-type mounterPod struct {
-	// name is the mounter pod's name, for log hints.
+// mountpointRunnerPod is what this node's driver needs from the Mountpoint Runner Pod, resolved when it is discovered.
+type mountpointRunnerPod struct {
+	// name is the Mountpoint Runner Pod's name, for log hints.
 	name string
-	// daemonSetName is the DaemonSet running the mounter pod: s3-csi-mountpoint-runner, or s3-csi-mountpoint-runner-<name> for an additionalDaemonSets entry.
+	// daemonSetName is the DaemonSet running the Mountpoint Runner Pod: s3-csi-mountpoint-runner, or s3-csi-mountpoint-runner-<name> for an additionalDaemonSets entry.
 	daemonSetName string
-	// comm directory for communicating with mounter pod.
+	// comm directory for communicating with Mountpoint Runner Pod.
 	commDir string
 	// cacheVolume is the volume named `cache` the Mountpoint Runner Pod mounts for its Mountpoints, or nil if it has none.
 	cacheVolume *corev1.Volume
-	// image is the mounter container's `image:` ("" if the container is missing). It is fixed for the
-	// pod's lifetime; a new mounter pod gets a new comm dir, which triggers re-discovery.
+	// image is the mountpoint-runner container's `image:` ("" if the container is missing). It is fixed for the
+	// pod's lifetime; a new Mountpoint Runner Pod gets a new comm dir, which triggers re-discovery.
 	image string
-	// maxVolumes is the mounter pod's MounterMaxVolumesLabel, or -1 if it has none.
+	// maxVolumes is the Mountpoint Runner Pod's MountpointRunnerMaxVolumesLabel, or -1 if it has none.
 	maxVolumes int64
 }
 
-// MounterMaxVolumesLabel is the mounter pod label the chart sets to its entry's maxVolumesPerNode.
-const MounterMaxVolumesLabel = "s3.csi.aws.com/max-volumes-per-node"
+// MountpointRunnerMaxVolumesLabel is the Mountpoint Runner Pod label the chart sets to its entry's maxVolumesPerNode.
+const MountpointRunnerMaxVolumesLabel = "s3.csi.aws.com/max-volumes-per-node"
 
 // mountSyscallFunc performs the FUSE mount and returns the fd. Injectable for testing.
 type mountSyscallFunc func(target string, opts mpmounter.MountOptions) (int, error)
@@ -147,8 +147,8 @@ type bindMountSyscallFunc func(source, target string) error
 type mountInfoProviderFunc func() ([]mountutils.MountInfo, error)
 
 // DaemonsetMounter is a [Mounter] that delegates Mountpoint process management
-// to a secondary daemonset running on the same node. It communicates via the
-// secondary pod's emptyDir volume, accessed through the kubelet pod directory.
+// to the Mountpoint Runner DaemonSet running on the same node. It communicates via the
+// Mountpoint Runner Pod's emptyDir volume, accessed through the kubelet pod directory.
 type DaemonsetMounter struct {
 	clientset    kubernetes.Interface
 	nodeID       string
@@ -159,11 +159,11 @@ type DaemonsetMounter struct {
 	kubernetesVersion string
 	variant           cluster.Variant
 
-	// mounter caches what was discovered about the mounter pod (nil = stale or none). Store a found one with setMounter.
+	// mountpointRunner caches what was discovered about the Mountpoint Runner Pod (nil = stale or none). Store a found one with setMountpointRunner.
 	// rediscoverCh wakes the background watcher to re-discover immediately.
-	mounter      atomic.Pointer[mounterPod]
-	rediscoverCh chan struct{}
-	// lastCommDir is the last discovered mounter's comm dir, kept while mounter is stale so rediscovery
+	mountpointRunner atomic.Pointer[mountpointRunnerPod]
+	rediscoverCh     chan struct{}
+	// lastCommDir is the last discovered Mountpoint Runner Pod's comm dir, kept while it is stale so rediscovery
 	// can find the same pod. Only discovery uses it, which runs at startup and then on the watch goroutine.
 	lastCommDir string
 
@@ -179,7 +179,7 @@ type DaemonsetMounter struct {
 	chown             chownFunc
 	chmod             chmodFunc
 
-	// mountMap tracks shared source mounts for pod-sharing.
+	// mountMap tracks shared source mounts for process sharing.
 	// Mount/Unmount use reference-counted sharing via this map.
 	mountMap *MountMap
 
@@ -248,7 +248,7 @@ func (dm *DaemonsetMounter) SetS3PACache(cache client.Reader) {
 	dm.s3paCache = cache
 }
 
-// Mount mounts the given S3 bucket at the target path with pod-sharing support.
+// Mount mounts the given S3 bucket at the target path with process sharing support.
 //
 // Two mounts are involved: the source is the volume's single FUSE mount (one Mountpoint process,
 // shared by every pod on this node using the PV), and the target is this pod's bind mount of the
@@ -278,7 +278,7 @@ func (dm *DaemonsetMounter) SetS3PACache(cache client.Reader) {
 //     cleanup on failure)
 //  6. If target is already mounted (republish/retry): creds refreshed above, return early
 //  7. If source is mounted (healthy) → bind mount to new target, bump refcount
-//  8. If source not mounted → FUSE mount at source, send the UID to the mounter so it runs
+//  8. If source not mounted → FUSE mount at source, send the UID to the Mountpoint Runner so it runs
 //     Mountpoint under it, bind mount source → target, set sourceMounted=true and refcount=1
 //
 // Error handling:
@@ -289,7 +289,7 @@ func (dm *DaemonsetMounter) SetS3PACache(cache client.Reader) {
 //   - If credential provisioning fails and the source is not yet mounted, the meta file is removed,
 //     the UID released and the map entry deleted. If the source is already mounted all three are
 //     preserved.
-//   - If the mounter is stale when sending the mount request, it is cleared (unless the watcher
+//   - If the Mountpoint Runner is stale when sending the mount request, it is cleared (unless the watcher
 //     already replaced it) and the watcher is signaled to rediscover.
 func (dm *DaemonsetMounter) Mount(ctx context.Context, bucketName string, target string,
 	credentialCtx credentialprovider.ProvideContext, volumeCtx map[string]string, args mountpoint.Args, fsGroup string, userEnv envprovider.Environment) error {
@@ -353,21 +353,21 @@ func (dm *DaemonsetMounter) Mount(ctx context.Context, bucketName string, target
 		}
 	}
 
-	// Load the discovered mounter pod once per NodePublishVolume to ensure credentials, cache and
-	// mount options are sent to the same mounter instance. Prevents the race where mounter pod
+	// Load the discovered Mountpoint Runner Pod once per NodePublishVolume to ensure credentials, cache and
+	// mount options are sent to the same Mountpoint Runner instance. Prevents the race where Mountpoint Runner Pod
 	// restarts between provideCredentials and fuseMount, causing mount-s3 to start without creds.
-	mounter := dm.mounter.Load()
-	if mounter == nil {
+	mountpointRunner := dm.mountpointRunner.Load()
+	if mountpointRunner == nil {
 		// Look again now rather than on the backed-off schedule, since a workload is waiting for it.
 		dm.requestRediscovery()
 		return fmt.Errorf("no usable Mountpoint Runner Pod on node %s yet, so it can't mount new S3 volumes. "+
-			"Kubelet retries the mount until it can. %s", dm.nodeID, dm.helpMessageForCheckingMounterPodStatus())
+			"Kubelet retries the mount until it can. %s", dm.nodeID, dm.helpMessageForCheckingMountpointRunnerPodStatus())
 	}
 
 	newTarget := targetState == TargetAbsent
 
 	// Decide whether this mount caches, rejecting a cache request this node cannot serve.
-	caches, err := validateCacheRequest(args, volumeCtx, volumeID, mounter, newTarget)
+	caches, err := validateCacheRequest(args, volumeCtx, volumeID, mountpointRunner, newTarget)
 	if err != nil {
 		return err
 	}
@@ -375,23 +375,23 @@ func (dm *DaemonsetMounter) Mount(ctx context.Context, bucketName string, target
 	for args.Has(mountpoint.ArgCache) {
 		args.Remove(mountpoint.ArgCache)
 	}
-	// The mounter picks the PV's directory
+	// The Mountpoint Runner picks the PV's directory
 	if caches {
 		args.Set(mountpoint.ArgCache, mountpoint.ArgNoValue)
 	}
 	// The kubelet republishes a mounted target periodically, so a PV's deprecated settings are warned about on a new target only.
 	if newTarget {
-		warnDeprecatedCacheSettings(volumeCtx, volumeID, mounter)
+		warnDeprecatedCacheSettings(volumeCtx, volumeID, mountpointRunner)
 	}
 
 	// All paths (republish, share, new mount) go through mountOrShareSource
 	// which holds the per-volume lock and validates compatibility before any
 	// credential writes.
-	return dm.mountOrShareSource(ctx, bucketName, target, volumeID, mounter, credentialCtx, args, fsGroup, userEnv, targetState == TargetHealthy)
+	return dm.mountOrShareSource(ctx, bucketName, target, volumeID, mountpointRunner, credentialCtx, args, fsGroup, userEnv, targetState == TargetHealthy)
 }
 
 // deadTargetMessage describes a target whose bind mount still exists but whose Mountpoint has exited,
-// for example because the mounter pod serving it on this node restarted (the mounter pod, or a legacy
+// for example because the Mountpoint Runner Pod serving it on this node restarted (the Mountpoint Runner Pod, or a legacy
 // V2 Mountpoint Pod). "Dead" is any errno mount-utils IsCorruptedMnt treats as a corrupted mount
 // (ENOTCONN, ESTALE, EIO, EACCES, EHOSTDOWN, EWOULDBLOCK); IsHealthyMountpoint logs which one at V(2).
 // A running container keeps the dead mount: a new mount at the target is not visible to it, so the
@@ -425,9 +425,9 @@ func deadTargetMessage(pvName, podUID string, volumeCtx map[string]string) strin
 		"Volume %s, pod %s", pvName, pod)
 }
 
-// mountOrShareSource implements the pod-sharing Mount flow using MountMap.
+// mountOrShareSource implements the process sharing Mount flow using MountMap.
 func (dm *DaemonsetMounter) mountOrShareSource(ctx context.Context, bucketName string, target string,
-	volumeID string, mounter *mounterPod, credentialCtx credentialprovider.ProvideContext,
+	volumeID string, mountpointRunner *mountpointRunnerPod, credentialCtx credentialprovider.ProvideContext,
 	args mountpoint.Args, fsGroup string, userEnv envprovider.Environment, targetIsMounted bool) error {
 
 	entry := dm.lockCanonicalEntry(volumeID)
@@ -469,7 +469,7 @@ func (dm *DaemonsetMounter) mountOrShareSource(ctx context.Context, bucketName s
 	}
 
 	if !entry.sourceMounted {
-		if err := dm.prepareFreshMount(entry, volumeID, mounter.commDir, incomingParams, credentialCtx); err != nil {
+		if err := dm.prepareFreshMount(entry, volumeID, mountpointRunner.commDir, incomingParams, credentialCtx); err != nil {
 			return err
 		}
 	}
@@ -487,7 +487,7 @@ func (dm *DaemonsetMounter) mountOrShareSource(ctx context.Context, bucketName s
 	}
 
 	// Provision credentials under the lock. We always use entry.CommDir which is set above
-	// (either from an existing healthy entry, or freshly assigned from the mounter's comm dir on new mount).
+	// (either from an existing healthy entry, or freshly assigned from the Mountpoint Runner's comm dir on new mount).
 	// This ensures credentials are written to the same location that cleanup will look at.
 	credsEnv, authSource, err := dm.provideCredentials(ctx, entry.CommDir, volumeID, entry.Uid, &credentialCtx)
 	if err != nil {
@@ -520,7 +520,7 @@ func (dm *DaemonsetMounter) mountOrShareSource(ctx context.Context, bucketName s
 
 	// New mount: FUSE mount at source, then bind to target.
 
-	if err := dm.fuseMount(ctx, bucketName, entry.SourcePath, volumeID, mounter, entry.Uid, args, userEnv, credsEnv, authSource); err != nil {
+	if err := dm.fuseMount(ctx, bucketName, entry.SourcePath, volumeID, mountpointRunner, entry.Uid, args, userEnv, credsEnv, authSource); err != nil {
 		if tearErr := dm.teardownEntry(volumeID, entry, credentialCtx.ToCleanupCtx()); tearErr != nil {
 			klog.Errorf("DaemonsetMounter: cleanup after fuseMount failed for volume %s: %v (will retry)", volumeID, tearErr)
 		}
@@ -650,9 +650,9 @@ func (dm *DaemonsetMounter) prepareFreshMount(entry *MountEntry, volumeID, commD
 
 // fuseMount performs the FUSE mount + FD send + wait cycle at the given path.
 // Credentials are already provisioned by the caller (Mount).
-// mounter is the caller's single mounterPod load per NodePublishVolume.
+// mountpointRunner is the caller's single mountpointRunnerPod load per NodePublishVolume.
 func (dm *DaemonsetMounter) fuseMount(ctx context.Context, bucketName string, mountPath string,
-	volumeID string, mounter *mounterPod, uid uint32, args mountpoint.Args, userEnv envprovider.Environment, credsEnv envprovider.Environment, authSource credentialprovider.AuthenticationSource) error {
+	volumeID string, mountpointRunner *mountpointRunnerPod, uid uint32, args mountpoint.Args, userEnv envprovider.Environment, credsEnv envprovider.Environment, authSource credentialprovider.AuthenticationSource) error {
 
 	if err := os.MkdirAll(mountPath, targetDirPerm); err != nil {
 		return fmt.Errorf("failed to create mount directory %q: %w", mountPath, err)
@@ -676,7 +676,7 @@ func (dm *DaemonsetMounter) fuseMount(ctx context.Context, bucketName string, mo
 
 	args.Remove(mountpoint.ArgReadOnly)
 
-	// Set after the pod-sharing key is taken from args above, so it stays out of that key and the saved meta.
+	// Set after the process sharing key is taken from args above, so it stays out of that key and the saved meta.
 	args.Set(mountpoint.ArgUserAgentPrefix, UserAgent(authSource, dm.kubernetesVersion, dm.variant))
 
 	// If not specified, pass default --uid and --gid so the files Mountpoint serves do not appear owned
@@ -694,8 +694,8 @@ func (dm *DaemonsetMounter) fuseMount(ctx context.Context, bucketName string, mo
 		env.Set(envprovider.EnvMaxAttempts, maxAttempts)
 	}
 
-	sockPath := filepath.Join(mounter.commDir, MountSockName)
-	errFilePath := filepath.Join(mounter.commDir, GetErrorFileName(volumeID))
+	sockPath := filepath.Join(mountpointRunner.commDir, MountSockName)
+	errFilePath := filepath.Join(mountpointRunner.commDir, GetErrorFileName(volumeID))
 	// cleanupMount consumed any earlier file just before this, so one found here was written since, e.g. by a
 	// Mountpoint of a timed-out attempt exiting late. Removed so it is not taken as this mount's result.
 	if reason, found, err := consumeErrorFile(errFilePath); found {
@@ -719,12 +719,12 @@ func (dm *DaemonsetMounter) fuseMount(ctx context.Context, bucketName string, mo
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) || os.IsPermission(err) || errors.Is(err, context.DeadlineExceeded) {
 			klog.V(4).Infof("DaemonsetMounter: comm dir may be stale, signaling re-discovery")
-			// Clear only the mounter this mount used, not one the watcher has rediscovered since.
-			dm.mounter.CompareAndSwap(mounter, nil)
+			// Clear only the Mountpoint Runner this mount used, not one the watcher has rediscovered since.
+			dm.mountpointRunner.CompareAndSwap(mountpointRunner, nil)
 			dm.requestRediscovery()
 		}
-		// The mounter this mount used, which may have just been cleared from dm.mounter above.
-		return fmt.Errorf("failed to send mount options (mount %s): %w. %s", volumeID, err, dm.helpMessageForGettingLogsOf(mounter, volumeID))
+		// The Mountpoint Runner this mount used, which may have just been cleared from dm.mountpointRunner above.
+		return fmt.Errorf("failed to send mount options (mount %s): %w. %s", volumeID, err, dm.helpMessageForGettingLogsOf(mountpointRunner, volumeID))
 	}
 
 	dm.closeFUSEDevFD(fd)
@@ -738,7 +738,7 @@ func (dm *DaemonsetMounter) fuseMount(ctx context.Context, bucketName string, mo
 	return nil
 }
 
-// Unmount unmounts the target path with pod-sharing awareness.
+// Unmount unmounts the target path with process sharing awareness.
 //
 // Flow:
 //  1. Unmounts the bind mount at target
@@ -860,7 +860,7 @@ func (dm *DaemonsetMounter) releaseTarget(target string, volumeID string, creden
 // StartPeriodicCleanup runs CleanupOrphans on a ticker until stopCh is closed.
 //
 // It's a safety net for when inline cleanup and startup cleanup miss resources orphaned while the driver keeps running with no operation touching a volume
-// e.g. a cleanup that failed at refcount 0, or a source mount left dead after a mounter-pod crash.
+// e.g. a cleanup that failed at refcount 0, or a source mount left dead after a Mountpoint Runner Pod crash.
 func (dm *DaemonsetMounter) StartPeriodicCleanup(stopCh <-chan struct{}) {
 	ticker := time.NewTicker(cleanupInterval)
 	defer ticker.Stop()
@@ -920,7 +920,7 @@ func (dm *DaemonsetMounter) cleanupEntry(volumeID string, entry *MountEntry) {
 		return
 	}
 
-	// Being in the mount table doesn't mean the source still works — a crashed mounter leaves
+	// Being in the mount table doesn't mean the source still works — a crashed Mountpoint Runner leaves
 	// a dead FUSE mount that lingers but errors on every I/O. So we probe it (with a timeout so
 	// a frozen daemon can't stall the pass). If it's dead, tear it down and reclaim its resources;
 	// if we can't tell, leave it alone rather than risk destroying a source still serving a workload.
@@ -1008,7 +1008,7 @@ func (dm *DaemonsetMounter) cleanupMount(entry *MountEntry, credentialCtx creden
 		errFile := filepath.Join(entry.CommDir, GetErrorFileName(entry.VolumeID))
 		reason, found, err := consumeErrorFile(errFile)
 		if found {
-			klog.Errorf("DaemonsetMounter: volume %s: %s. %s", entry.VolumeID, reason, dm.helpMessageForGettingMounterLogs(entry.CommDir, entry.VolumeID))
+			klog.Errorf("DaemonsetMounter: volume %s: %s. %s", entry.VolumeID, reason, dm.helpMessageForGettingMountpointRunnerLogs(entry.CommDir, entry.VolumeID))
 		}
 		if err != nil {
 			klog.Errorf("DaemonsetMounter: cleanup error file %s: %v", errFile, err)
@@ -1036,38 +1036,38 @@ func (dm *DaemonsetMounter) cleanupMount(entry *MountEntry, credentialCtx creden
 	return nil
 }
 
-// mountFailedError is the NodePublishVolume error for a mount the mounter reported failed with reason,
-// followed by the command that shows this mount's mounter log lines.
+// mountFailedError is the NodePublishVolume error for a mount the Mountpoint Runner reported failed with reason,
+// followed by the command that shows this mount's Mountpoint Runner log lines.
 func (dm *DaemonsetMounter) mountFailedError(commDir, volumeID, reason string) error {
 	reason = strings.TrimRight(reason, ". ")
 	if reason == "" {
 		reason = "the Mountpoint Runner reported no reason"
 	}
-	return fmt.Errorf("%s. %s", reason, dm.helpMessageForGettingMounterLogs(commDir, volumeID))
+	return fmt.Errorf("%s. %s", reason, dm.helpMessageForGettingMountpointRunnerLogs(commDir, volumeID))
 }
 
-// helpMessageForGettingMounterLogs returns a command that shows this node's Mountpoint log lines for
-// volumeID: the mounter prefixes each with `[<volumeID>]`. It names the Mountpoint Runner Pod that owns commDir
-// when that is the one discovered, as a label selector would span every node's mounter and show only
+// helpMessageForGettingMountpointRunnerLogs returns a command that shows this node's Mountpoint log lines for
+// volumeID: the Mountpoint Runner prefixes each with `[<volumeID>]`. It names the Mountpoint Runner Pod that owns commDir
+// when that is the one discovered, as a label selector would span every node's Mountpoint Runner Pod and show only
 // 10 lines of each.
-func (dm *DaemonsetMounter) helpMessageForGettingMounterLogs(commDir, volumeID string) string {
-	if mp := dm.mounter.Load(); mp != nil && mp.commDir == commDir {
+func (dm *DaemonsetMounter) helpMessageForGettingMountpointRunnerLogs(commDir, volumeID string) string {
+	if mp := dm.mountpointRunner.Load(); mp != nil && mp.commDir == commDir {
 		return dm.helpMessageForGettingLogsOf(mp, volumeID)
 	}
 	return dm.helpMessageForGettingLogsOf(nil, volumeID)
 }
 
-// helpMessageForGettingLogsOf is helpMessageForGettingMounterLogs for a known mounter pod, e.g. the one a
-// failed mount used after it was cleared from dm.mounter. With nil or an unnamed pod it explains how to find it.
-func (dm *DaemonsetMounter) helpMessageForGettingLogsOf(mp *mounterPod, volumeID string) string {
+// helpMessageForGettingLogsOf is helpMessageForGettingMountpointRunnerLogs for a known Mountpoint Runner Pod, e.g. the one a
+// failed mount used after it was cleared from dm.mountpointRunner. With nil or an unnamed pod it explains how to find it.
+func (dm *DaemonsetMounter) helpMessageForGettingLogsOf(mp *mountpointRunnerPod, volumeID string) string {
 	logsOf := func(pod string) string {
-		return fmt.Sprintf("`kubectl logs %s%s -c %s | grep -F '[%s]'`", namespaceFlag(), pod, mounterContainerName, volumeID)
+		return fmt.Sprintf("`kubectl logs %s%s -c %s | grep -F '[%s]'`", namespaceFlag(), pod, mountpointRunnerContainerName, volumeID)
 	}
 	const previous = " (--previous after a Mountpoint Runner restart)"
 	if mp != nil && mp.name != "" {
 		return "Logs: " + logsOf(mp.name) + previous
 	}
-	return dm.helpMessageForCheckingMounterPodStatus() + ", then: " + logsOf("<mountpoint-runner-pod>") + previous
+	return dm.helpMessageForCheckingMountpointRunnerPodStatus() + ", then: " + logsOf("<mountpoint-runner-pod>") + previous
 }
 
 // helpMessageForGettingNodeLogs returns a command that finds this node's s3-csi-node pod, whose
@@ -1077,23 +1077,23 @@ func (dm *DaemonsetMounter) helpMessageForGettingNodeLogs() string {
 		namespaceFlag(), dm.nodeID, namespaceFlag())
 }
 
-// helpMessageForCheckingMounterPodStatus returns a command that shows this node's mounter pod, and what to look for.
-func (dm *DaemonsetMounter) helpMessageForCheckingMounterPodStatus() string {
+// helpMessageForCheckingMountpointRunnerPodStatus returns a command that shows this node's Mountpoint Runner Pod, and what to look for.
+func (dm *DaemonsetMounter) helpMessageForCheckingMountpointRunnerPodStatus() string {
 	return fmt.Sprintf("You can check this node's Mountpoint Runner Pod by running: `kubectl get pods %s-l %s --field-selector spec.nodeName=%s`. "+
 		"A Pending one shows why in `kubectl describe pod`, for example not enough free memory or CPU on the node for its resources.requests. "+
 		"More than one on a node means it matches both the top-level node values and an additionalDaemonSets entry, or two entries",
-		namespaceFlag(), mounterPodLabel, dm.nodeID)
+		namespaceFlag(), mountpointRunnerPodLabel, dm.nodeID)
 }
 
 // namespaceFlag is the `-n <namespace> ` of the Mountpoint Runner Pods, or "" if unknown.
 func namespaceFlag() string {
-	if mounterNamespace == "" {
+	if mountpointRunnerNamespace == "" {
 		return ""
 	}
-	return "-n " + mounterNamespace + " "
+	return "-n " + mountpointRunnerNamespace + " "
 }
 
-// requestRediscovery wakes StartCommDirWatch to look for the mounter now, unless a wake-up is already pending.
+// requestRediscovery wakes StartCommDirWatch to look for the Mountpoint Runner now, unless a wake-up is already pending.
 func (dm *DaemonsetMounter) requestRediscovery() {
 	select {
 	case dm.rediscoverCh <- struct{}{}:
@@ -1454,9 +1454,9 @@ func (dm *DaemonsetMounter) cleanupCredentials(commDir, volumeID string, cleanup
 	return nil
 }
 
-// DiscoverMounter discovers the mounter pod on this node synchronously with retries.
-// It blocks until the secondary mounter pod is found, ctx is done or the timeout expires.
-func (dm *DaemonsetMounter) DiscoverMounter(ctx context.Context) error {
+// DiscoverMountpointRunner discovers the Mountpoint Runner Pod on this node synchronously with retries.
+// It blocks until the Mountpoint Runner Pod is found, ctx is done or the timeout expires.
+func (dm *DaemonsetMounter) DiscoverMountpointRunner(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, commDirDiscoveryTimeout)
 	defer cancel()
 
@@ -1470,10 +1470,10 @@ func (dm *DaemonsetMounter) DiscoverMounter(ctx context.Context) error {
 
 	var lastErr error
 	err := wait.ExponentialBackoffWithContext(ctx, backoff, func(ctx context.Context) (bool, error) {
-		mounter, err := dm.tryDiscoverMounter(ctx)
+		mountpointRunner, err := dm.tryDiscoverMountpointRunner(ctx)
 		if err == nil {
-			dm.setMounter(mounter)
-			dm.lastCommDir = mounter.commDir
+			dm.setMountpointRunner(mountpointRunner)
+			dm.lastCommDir = mountpointRunner.commDir
 			return true, nil
 		}
 		lastErr = err
@@ -1487,18 +1487,18 @@ func (dm *DaemonsetMounter) DiscoverMounter(ctx context.Context) error {
 }
 
 // StartCommDirWatch runs a background health-check loop that periodically verifies
-// the comm dir socket is healthy and re-discovers it on staleness (e.g. secondary pod
+// the comm dir socket is healthy and re-discovers it on staleness (e.g. Mountpoint Runner Pod
 // restart), or discovers it if there was none at startup. Also wakes immediately when
-// Mount signals staleness, or needs a mounter that isn't there, via rediscoverCh.
+// Mount signals staleness, or needs a Mountpoint Runner that isn't there, via rediscoverCh.
 func (dm *DaemonsetMounter) StartCommDirWatch(stopCh <-chan struct{}) {
 	ticker := time.NewTicker(commDirCheckInterval)
 	defer ticker.Stop()
-	podCheck := time.NewTicker(mounterPodCheckInterval)
+	podCheck := time.NewTicker(mountpointRunnerPodCheckInterval)
 	defer podCheck.Stop()
 
-	// missingSince is when the mounter was last found missing, zero while it is healthy.
+	// missingSince is when the Mountpoint Runner was last found missing, zero while it is healthy.
 	var missingSince time.Time
-	if dm.mounter.Load() == nil {
+	if dm.mountpointRunner.Load() == nil {
 		missingSince = time.Now()
 		ticker.Reset(commDirStaleCheckInterval)
 	}
@@ -1507,7 +1507,7 @@ func (dm *DaemonsetMounter) StartCommDirWatch(stopCh <-chan struct{}) {
 		case <-stopCh:
 			return
 		case <-podCheck.C:
-			dm.checkForMultipleMounterPods()
+			dm.checkForMultipleMountpointRunnerPods()
 			continue
 		case <-ticker.C:
 		case <-dm.rediscoverCh:
@@ -1526,7 +1526,7 @@ func (dm *DaemonsetMounter) StartCommDirWatch(stopCh <-chan struct{}) {
 	}
 }
 
-// staleCheckInterval is how soon to look again for a mounter that has been missing for `missing`.
+// staleCheckInterval is how soon to look again for a Mountpoint Runner that has been missing for `missing`.
 func staleCheckInterval(missing time.Duration) time.Duration {
 	if missing < commDirFastStaleCheckWindow {
 		return commDirStaleCheckInterval
@@ -1537,30 +1537,30 @@ func staleCheckInterval(missing time.Duration) time.Duration {
 // checkCommDir verifies the socket exists and re-discovers if stale.
 // Returns true if comm dir is healthy after the check.
 func (dm *DaemonsetMounter) checkCommDir() bool {
-	if mounter := dm.mounter.Load(); mounter != nil {
-		sockPath := filepath.Join(mounter.commDir, MountSockName)
+	if mountpointRunner := dm.mountpointRunner.Load(); mountpointRunner != nil {
+		sockPath := filepath.Join(mountpointRunner.commDir, MountSockName)
 		if _, err := os.Stat(sockPath); err == nil {
 			return true
 		}
 		klog.V(2).Infof("DaemonsetMounter: socket gone, re-discovering")
-		dm.setMounter(nil)
+		dm.setMountpointRunner(nil)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), commDirRediscoveryTimeout)
 	defer cancel()
-	mounter, err := dm.tryDiscoverMounter(ctx)
+	mountpointRunner, err := dm.tryDiscoverMountpointRunner(ctx)
 	if err != nil {
 		klog.V(4).Infof("DaemonsetMounter: rediscovery failed: %v", err)
 		return false
 	}
-	dm.setMounter(mounter)
-	dm.lastCommDir = mounter.commDir
-	klog.V(2).Infof("DaemonsetMounter: re-discovered Mountpoint Runner Pod: %s", mounter.commDir)
+	dm.setMountpointRunner(mountpointRunner)
+	dm.lastCommDir = mountpointRunner.commDir
+	klog.V(2).Infof("DaemonsetMounter: re-discovered Mountpoint Runner Pod: %s", mountpointRunner.commDir)
 	return true
 }
 
-// How to fix a node that more than one pair matches. Keep the pair whose mounter serves the node's mounts: removing
-// the others needs no drain, since their mounters serve nothing.
+// How to fix a node that more than one pair matches. Keep the pair whose Mountpoint Runner serves the node's mounts: removing
+// the others needs no drain, since their Mountpoint Runners serve nothing.
 const (
 	keepPairAdvice = "keep the values that place it on this node and change the others' node.nodeSelector or node.affinity " +
 		"(top-level, or additionalDaemonSets.<name>.node), so only those match this node"
@@ -1568,16 +1568,16 @@ const (
 		"so only the top-level values or one entry match it"
 )
 
-// checkForMultipleMounterPods logs an error if more than one mounter pod is running on this node, and keeps the mounter it has.
-func (dm *DaemonsetMounter) checkForMultipleMounterPods() {
+// checkForMultipleMountpointRunnerPods logs an error if more than one Mountpoint Runner Pod is running on this node, and keeps the Mountpoint Runner it has.
+func (dm *DaemonsetMounter) checkForMultipleMountpointRunnerPods() {
 	ctx, cancel := context.WithTimeout(context.Background(), commDirRediscoveryTimeout)
 	defer cancel()
-	running, err := dm.runningMounterPods(ctx)
-	if !errors.Is(err, ErrMultipleMounterPods) {
+	running, err := dm.runningMountpointRunnerPods(ctx)
+	if !errors.Is(err, ErrMultipleMountpointRunnerPods) {
 		return
 	}
 	var inUse *corev1.Pod
-	if m := dm.mounter.Load(); m != nil {
+	if m := dm.mountpointRunner.Load(); m != nil {
 		inUse = dm.podWithCommDir(running, m.commDir)
 	}
 	if inUse == nil {
@@ -1587,13 +1587,13 @@ func (dm *DaemonsetMounter) checkForMultipleMounterPods() {
 	klog.Errorf("DaemonsetMounter: %v. Mounts on this node keep using %s; %s", err, inUse.Name, keepPairAdvice)
 }
 
-// GetCommDir returns the discovered mounter pod's comm dir, or "" if there is none. Exported for testing.
+// GetCommDir returns the discovered Mountpoint Runner Pod's comm dir, or "" if there is none. Exported for testing.
 func (dm *DaemonsetMounter) GetCommDir() string {
-	mounter := dm.mounter.Load()
-	if mounter == nil {
+	mountpointRunner := dm.mountpointRunner.Load()
+	if mountpointRunner == nil {
 		return ""
 	}
-	return mounter.commDir
+	return mountpointRunner.commDir
 }
 
 // mountInfoProviderWithDefault delegates to mountInfoProvider if set, or falls back to parseMountInfoFromProc.
@@ -1743,16 +1743,16 @@ func (dm *DaemonsetMounter) RebuildMountMap() error {
 	return nil
 }
 
-// tryDiscoverMounter performs a single attempt to find the secondary mounter pod on this node and
-// resolve its comm dir, as seen from the primary daemonset, and its cache volume.
-// With more than one running mounter pod, it returns the one in use, or an error if none is.
-func (dm *DaemonsetMounter) tryDiscoverMounter(ctx context.Context) (*mounterPod, error) {
-	running, err := dm.runningMounterPods(ctx)
-	if errors.Is(err, ErrMultipleMounterPods) {
+// tryDiscoverMountpointRunner performs a single attempt to find the Mountpoint Runner Pod on this node and
+// resolve its comm dir, as seen from s3-csi-node, and its cache volume.
+// With more than one running Mountpoint Runner Pod, it returns the one in use, or an error if none is.
+func (dm *DaemonsetMounter) tryDiscoverMountpointRunner(ctx context.Context) (*mountpointRunnerPod, error) {
+	running, err := dm.runningMountpointRunnerPods(ctx)
+	if errors.Is(err, ErrMultipleMountpointRunnerPods) {
 		var inUse *corev1.Pod
 		if dm.lastCommDir == "" {
-			// At startup, this node's mounts are the only record of its mounter, and none holds its lock yet.
-			inUse = dm.mounterInUse(running)
+			// At startup, this node's mounts are the only record of its Mountpoint Runner, and none holds its lock yet.
+			inUse = dm.mountpointRunnerInUse(running)
 		} else {
 			inUse = dm.podWithCommDir(running, dm.lastCommDir)
 		}
@@ -1765,40 +1765,40 @@ func (dm *DaemonsetMounter) tryDiscoverMounter(ctx context.Context) (*mounterPod
 		return nil, err
 	}
 	if len(running) == 0 {
-		return nil, fmt.Errorf("%w on node %s", ErrNoRunningMounterPod, dm.nodeID)
+		return nil, fmt.Errorf("%w on node %s", ErrNoRunningMountpointRunnerPod, dm.nodeID)
 	}
 
-	mounter := &mounterPod{
+	mountpointRunner := &mountpointRunnerPod{
 		name:        running[0].Name,
 		commDir:     dm.commDirOf(running[0]),
-		cacheVolume: mounterPodCacheVolume(running[0]),
-		image:       mounterPodImage(running[0]),
-		maxVolumes:  mounterPodMaxVolumes(running[0]),
+		cacheVolume: mountpointRunnerPodCacheVolume(running[0]),
+		image:       mountpointRunnerPodImage(running[0]),
+		maxVolumes:  mountpointRunnerPodMaxVolumes(running[0]),
 	}
 	if owner := metav1.GetControllerOf(&running[0]); owner != nil {
-		mounter.daemonSetName = owner.Name
+		mountpointRunner.daemonSetName = owner.Name
 	}
 
 	klog.V(4).Infof("DaemonsetMounter: discovered Mountpoint Runner Pod %s (uid=%s), comm dir: %s, %s, image: %s",
-		running[0].Name, running[0].UID, mounter.commDir, cacheVolumeSummary(mounter.cacheVolume), mounter.image)
-	if msg := dm.imageMismatchWarning(mounter); msg != "" {
+		running[0].Name, running[0].UID, mountpointRunner.commDir, cacheVolumeSummary(mountpointRunner.cacheVolume), mountpointRunner.image)
+	if msg := dm.imageMismatchWarning(mountpointRunner); msg != "" {
 		klog.Warning(msg)
 	}
-	return mounter, nil
+	return mountpointRunner, nil
 }
 
-// mounterPodMaxVolumes returns pod's MounterMaxVolumesLabel, or -1 if it has no valid one.
-func mounterPodMaxVolumes(pod corev1.Pod) int64 {
-	if n, err := strconv.ParseInt(pod.Labels[MounterMaxVolumesLabel], 10, 64); err == nil && n >= 0 {
+// mountpointRunnerPodMaxVolumes returns pod's MountpointRunnerMaxVolumesLabel, or -1 if it has no valid one.
+func mountpointRunnerPodMaxVolumes(pod corev1.Pod) int64 {
+	if n, err := strconv.ParseInt(pod.Labels[MountpointRunnerMaxVolumesLabel], 10, 64); err == nil && n >= 0 {
 		return n
 	}
 	return -1
 }
 
-// runningMounterPods lists this node's running mounter pods, with an ErrMultipleMounterPods error if there is more than one.
-func (dm *DaemonsetMounter) runningMounterPods(ctx context.Context) ([]corev1.Pod, error) {
-	pods, err := dm.clientset.CoreV1().Pods(mounterNamespace).List(ctx, metav1.ListOptions{
-		LabelSelector: mounterPodLabel,
+// runningMountpointRunnerPods lists this node's running Mountpoint Runner Pods, with an ErrMultipleMountpointRunnerPods error if there is more than one.
+func (dm *DaemonsetMounter) runningMountpointRunnerPods(ctx context.Context) ([]corev1.Pod, error) {
+	pods, err := dm.clientset.CoreV1().Pods(mountpointRunnerNamespace).List(ctx, metav1.ListOptions{
+		LabelSelector: mountpointRunnerPodLabel,
 		FieldSelector: "spec.nodeName=" + dm.nodeID,
 	})
 	if err != nil {
@@ -1808,14 +1808,14 @@ func (dm *DaemonsetMounter) runningMounterPods(ctx context.Context) ([]corev1.Po
 	var running []corev1.Pod
 	var names []string
 	for _, pod := range pods.Items {
-		// A deleting mounter stays Running while its Mountpoints exit, so it would count as another one.
+		// A deleting Mountpoint Runner Pod stays Running while its Mountpoints exit, so it would count as another one.
 		if pod.Status.Phase == corev1.PodRunning && pod.DeletionTimestamp == nil {
 			running = append(running, pod)
 			names = append(names, pod.Name)
 		}
 	}
 	if len(running) > 1 {
-		return running, fmt.Errorf("%w on node %s (expected exactly 1, got %d: %s)", ErrMultipleMounterPods, dm.nodeID, len(running), strings.Join(names, ", "))
+		return running, fmt.Errorf("%w on node %s (expected exactly 1, got %d: %s)", ErrMultipleMountpointRunnerPods, dm.nodeID, len(running), strings.Join(names, ", "))
 	}
 	return running, nil
 }
@@ -1830,8 +1830,8 @@ func (dm *DaemonsetMounter) podWithCommDir(pods []corev1.Pod, commDir string) *c
 	return nil
 }
 
-// mounterInUse returns the pod whose comm dir this node's mounts use, or nil if none.
-func (dm *DaemonsetMounter) mounterInUse(pods []corev1.Pod) *corev1.Pod {
+// mountpointRunnerInUse returns the pod whose comm dir this node's mounts use, or nil if none.
+func (dm *DaemonsetMounter) mountpointRunnerInUse(pods []corev1.Pod) *corev1.Pod {
 	inUse := map[string]bool{}
 	dm.mountMap.Range(func(_ string, entry *MountEntry) bool {
 		entry.mu.Lock()
@@ -1847,25 +1847,25 @@ func (dm *DaemonsetMounter) mounterInUse(pods []corev1.Pod) *corev1.Pod {
 	return nil
 }
 
-// commDirOf returns the mounter pod's comm dir as seen from this node pod.
+// commDirOf returns the Mountpoint Runner Pod's comm dir as seen from this node pod.
 func (dm *DaemonsetMounter) commDirOf(pod corev1.Pod) string {
 	return filepath.Join(dm.kubeletPath, "pods", string(pod.UID), "volumes", "kubernetes.io~empty-dir", CommVolumeName)
 }
 
-// mounterPodImage returns the mounter container's `image:`, or "" if the pod has no such container.
-func mounterPodImage(pod corev1.Pod) string {
+// mountpointRunnerPodImage returns the mountpoint-runner container's `image:`, or "" if the pod has no such container.
+func mountpointRunnerPodImage(pod corev1.Pod) string {
 	for _, c := range pod.Spec.Containers {
-		if c.Name == mounterContainerName {
+		if c.Name == mountpointRunnerContainerName {
 			return c.Image
 		}
 	}
 	return ""
 }
 
-// imageMismatchWarning returns a warning naming both images and how to update the mounter if this CSI node and the
-// mounter run different images, or "" if they match.
-func (dm *DaemonsetMounter) imageMismatchWarning(mounter *mounterPod) string {
-	if dm.ownImage == "" || dm.ownImage == mounter.image {
+// imageMismatchWarning returns a warning naming both images and how to update the Mountpoint Runner if this CSI node and the
+// Mountpoint Runner Pod run different images, or "" if they match.
+func (dm *DaemonsetMounter) imageMismatchWarning(mountpointRunner *mountpointRunnerPod) string {
+	if dm.ownImage == "" || dm.ownImage == mountpointRunner.image {
 		return ""
 	}
 	return fmt.Sprintf("image mismatch on node %[1]s: s3-csi-node runs %[2]q, %[5]s runs %[3]q. "+
@@ -1874,7 +1874,7 @@ func (dm *DaemonsetMounter) imageMismatchWarning(mounter *mounterPod) string {
 		"`kubectl drain %[1]s --ignore-daemonsets`, "+
 		"`kubectl delete pod -n %[4]s -l app=s3-csi-mountpoint-runner --field-selector spec.nodeName=%[1]s`, "+
 		"then `kubectl uncordon %[1]s`. Deleting the Mountpoint Runner Pod without draining the node first breaks all active mounts on it.",
-		dm.nodeID, dm.ownImage, mounter.image, mounterNamespace, mounter.daemonSetName)
+		dm.nodeID, dm.ownImage, mountpointRunner.image, mountpointRunnerNamespace, mountpointRunner.daemonSetName)
 }
 
 // waitForMount waits until Mountpoint is serving at target or an error occurs.
@@ -1887,8 +1887,8 @@ func (dm *DaemonsetMounter) waitForMount(parentCtx context.Context, target, volu
 	// Poll for error file
 	go func() {
 		wait.PollUntilContextCancel(ctx, mountReadyPollInterval, true, func(ctx context.Context) (bool, error) {
-			// The mounter writes the file atomically (temporary file and rename), so one that exists is complete;
-			// an older mounter that writes it in place can still be read part-written.
+			// The Mountpoint Runner writes the file atomically (temporary file and rename), so one that exists is complete;
+			// an older Mountpoint Runner that writes it in place can still be read part-written.
 			reason, found, err := consumeErrorFile(errFilePath)
 			if !found {
 				return false, nil
@@ -1908,7 +1908,7 @@ func (dm *DaemonsetMounter) waitForMount(parentCtx context.Context, target, volu
 			return isMounted, nil
 		})
 		if err != nil {
-			mountResultCh <- fmt.Errorf("timed out waiting for Mountpoint to serve mount %s at %s. %s", volumeID, target, dm.helpMessageForGettingMounterLogs(filepath.Dir(errFilePath), volumeID))
+			mountResultCh <- fmt.Errorf("timed out waiting for Mountpoint to serve mount %s at %s. %s", volumeID, target, dm.helpMessageForGettingMountpointRunnerLogs(filepath.Dir(errFilePath), volumeID))
 		} else {
 			mountResultCh <- nil
 		}

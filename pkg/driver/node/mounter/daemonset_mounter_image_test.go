@@ -17,8 +17,8 @@ const (
 	imageB = "registry.example/aws-mountpoint-s3-csi-driver:v3.1.0"
 )
 
-// setMounterPodImage sets the mounter pod's image, then re-runs discovery, which reads it.
-func (testCtx *dmTestCtx) setMounterPodImage(image string) {
+// setMountpointRunnerPodImage sets the Mountpoint Runner Pod's image, then re-runs discovery, which reads it.
+func (testCtx *dmTestCtx) setMountpointRunnerPodImage(image string) {
 	testCtx.t.Helper()
 	pods := testCtx.client.CoreV1().Pods("kube-system")
 	list, err := pods.List(testCtx.ctx, metav1.ListOptions{})
@@ -27,7 +27,7 @@ func (testCtx *dmTestCtx) setMounterPodImage(image string) {
 	pod.Spec.Containers = []corev1.Container{{Name: "mountpoint-runner", Image: image}}
 	_, err = pods.Update(testCtx.ctx, pod, metav1.UpdateOptions{})
 	assert.NoError(testCtx.t, err)
-	assert.NoError(testCtx.t, testCtx.dm.DiscoverMounter(testCtx.ctx))
+	assert.NoError(testCtx.t, testCtx.dm.DiscoverMountpointRunner(testCtx.ctx))
 }
 
 func TestDaemonsetMounterImageMismatch(t *testing.T) {
@@ -35,7 +35,7 @@ func TestDaemonsetMounterImageMismatch(t *testing.T) {
 		t.Setenv("CSI_NODE_IMAGE", imageB)
 		testCtx := setupDM(t)
 		logs := testutil.CaptureKlog(t)
-		testCtx.setMounterPodImage(imageA) // runs discovery
+		testCtx.setMountpointRunnerPodImage(imageA) // runs discovery
 
 		assert.Contains(t, logs.String(), "image mismatch on node "+testCtx.nodeName)
 		for _, step := range []string{
@@ -61,7 +61,7 @@ func TestDaemonsetMounterImageMismatch(t *testing.T) {
 		t.Setenv("CSI_NODE_IMAGE", imageA)
 		testCtx := setupDM(t)
 		logs := testutil.CaptureKlog(t)
-		testCtx.setMounterPodImage(imageA)
+		testCtx.setMountpointRunnerPodImage(imageA)
 
 		testCtx.mountAndServe(testCtx.podUID, nil)
 

@@ -77,10 +77,10 @@ func TestErrorFile_OtherSignal_ReportsSignalWithoutOOMHint(t *testing.T) {
 	assertNotContains(t, msg, "out of memory")
 }
 
-// The CSI node's hint greps the mounter log for `[<mount-id>]`, so every line the mounter logs about a
+// The CSI node's hint greps the Mountpoint Runner log for `[<mount-id>]`, so every line the Mountpoint Runner logs about a
 // mount carries that token too, not only its Mountpoint's output: with a cache (V4), a refused UID, and
 // an exit whose cache directory cannot be removed.
-func TestMounterLogLinesCarryTheMountIdToken(t *testing.T) {
+func TestMountpointRunnerLogLinesCarryTheMountIdToken(t *testing.T) {
 	var buf bytes.Buffer
 	var flags flag.FlagSet
 	klog.InitFlags(&flags)
@@ -112,7 +112,7 @@ func TestMounterLogLinesCarryTheMountIdToken(t *testing.T) {
 		}
 		// The cache cleaner's lines are about a UID whose mount ID is already freed.
 		if token == "" && !strings.Contains(line, "cache directory uid-") {
-			t.Errorf("mounter log line without a [<mount-id>] token: %q", line)
+			t.Errorf("Mountpoint Runner log line without a [<mount-id>] token: %q", line)
 		}
 		if token != "" {
 			seen[token] = true

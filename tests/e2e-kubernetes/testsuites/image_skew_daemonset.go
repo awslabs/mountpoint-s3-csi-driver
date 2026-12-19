@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	// csiNodeImageEnv is the s3-plugin env var the CSI node compares with the mounter's image.
+	// csiNodeImageEnv is the s3-plugin env var the CSI node compares with the Mountpoint Runner's image.
 	csiNodeImageEnv = "CSI_NODE_IMAGE"
 	// imageMismatchMessage is the start of the warning the CSI node logs on a mismatch.
 	imageMismatchMessage = "image mismatch on node"
@@ -35,7 +35,7 @@ type s3CSIImageSkewDaemonsetTestSuite struct {
 	tsInfo storageframework.TestSuiteInfo
 }
 
-// InitS3CSIImageSkewDaemonsetTestSuite checks that a workload still mounts while s3-csi-node and the mounter on its
+// InitS3CSIImageSkewDaemonsetTestSuite checks that a workload still mounts while s3-csi-node and the Mountpoint Runner on its
 // node run different images, the state a node is in after an upgrade until it is recycled, and that the CSI node
 // warns about it.
 func InitS3CSIImageSkewDaemonsetTestSuite() storageframework.TestSuite {
@@ -60,7 +60,7 @@ func (t *s3CSIImageSkewDaemonsetTestSuite) DefineTests(driver storageframework.T
 	f := framework.NewFrameworkWithCustomTimeouts(NamespacePrefix+"image-skew-ds", storageframework.GetDriverTimeouts(driver))
 	f.NamespacePodSecurityLevel = admissionapi.LevelBaseline
 
-	ginkgo.Describe("Image mismatch between s3-csi-node and the mounter (Daemonset Architecture)", func() {
+	ginkgo.Describe("Image mismatch between s3-csi-node and the Mountpoint Runner (Daemonset Architecture)", func() {
 		var config *storageframework.PerTestConfig
 
 		ginkgo.BeforeEach(func(ctx context.Context) {
@@ -128,7 +128,7 @@ nextLine:
 }
 
 // skewCSINodeImage recreates only the s3-csi-node pod on nodeName with a CSI_NODE_IMAGE that differs
-// from the mounter's image, as a CSI node recreated after an upgrade would see. The DaemonSet is
+// from the Mountpoint Runner's image, as a CSI node recreated after an upgrade would see. The DaemonSet is
 // switched to OnDelete first, so no other node's pod moves. The returned cleanup puts the template
 // back, recreates that pod, then restores the update strategy.
 func skewCSINodeImage(ctx context.Context, f *framework.Framework, nodeName string) func(context.Context) {

@@ -591,7 +591,7 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 			checkWriteToPathSucceedEventually(ctx, f, pods[0], sharedFile, toWrite, seed)
 			checkReadFromPathSucceedEventually(ctx, f, pods[1], sharedFile, toWrite, seed)
 
-			// Kill the CSI node pod on this node (only the node pod, not the mounter)
+			// Kill the CSI node pod on this node (only the node pod, not the Mountpoint Runner)
 			ginkgo.By(fmt.Sprintf("Killing CSI node pod on node %s to lose in-memory mount map", targetNode))
 			killCSINodePodOnNode(ctx, f, targetNode)
 
@@ -600,7 +600,7 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 			waitForCSINodePodReady(ctx, f, targetNode)
 			waitForCSINodePodStable(ctx, f, targetNode)
 
-			// Existing pods should still work — FUSE mounts never died (mounter pod stayed up)
+			// Existing pods should still work — FUSE mounts never died (Mountpoint Runner Pod stayed up)
 			// Use Eventually variant because reads can transiently fail with "Transport endpoint
 			// is not connected" for a few seconds after CSI node pod restart.
 			ginkgo.By("Verifying existing pods still have working mounts after CSI node restart")
@@ -713,7 +713,7 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 			gomega.Expect(metaExists).To(gomega.BeTrue())
 
 			// Credential directory should exist while pod is mounted
-			ginkgo.By("Verifying credential directory exists in mounter pod while pod is mounted")
+			ginkgo.By("Verifying credential directory exists in Mountpoint Runner Pod while pod is mounted")
 			listCommDirContents(ctx, f, targetNode, pvName)
 			credDirExists := checkCredentialDirExists(ctx, f, targetNode, pvName)
 			gomega.Expect(credDirExists).To(gomega.BeTrue(),
@@ -751,7 +751,7 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 			gomega.Expect(fuseCountAfter).To(gomega.Equal(0),
 				"expected 0 FUSE source mounts after last consumer unmounts, got %d", fuseCountAfter)
 
-			// Verify mount-s3 process for this volume has terminated in the mounter pod
+			// Verify mount-s3 process for this volume has terminated in the Mountpoint Runner Pod
 			ginkgo.By("Verifying mount-s3 process terminated after last consumer unmounts")
 			dumpMountpointProcesses(ctx, f, targetNode, "after last consumer unmounts")
 			gomega.Eventually(ctx, func(ctx context.Context) (int, error) {
@@ -759,12 +759,12 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 				return count, nil
 			}).WithTimeout(60 * time.Second).WithPolling(5 * time.Second).Should(gomega.Equal(0))
 
-			// Verify credential directory is cleaned up from mounter pod's comm volume
-			ginkgo.By("Verifying credential directory is removed from mounter pod after last consumer unmounts")
+			// Verify credential directory is cleaned up from Mountpoint Runner Pod's comm volume
+			ginkgo.By("Verifying credential directory is removed from Mountpoint Runner Pod after last consumer unmounts")
 			checkCredentialDirRemoved(ctx, f, targetNode, pvName)
 		})
 
-		ginkgo.It("should recover from mounter pod crash with fresh source mount for new pods", ginkgo.Serial, func(ctx context.Context) {
+		ginkgo.It("should recover from Mountpoint Runner Pod crash with fresh source mount for new pods", ginkgo.Serial, func(ctx context.Context) {
 			resource := createVolumeResourceWithMountOptions(ctx, l.config, pattern, nil)
 			l.resources = append(l.resources, resource)
 
@@ -782,25 +782,25 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 
 			// Capture device ID and meta mtime BEFORE crash for comparison after recovery
 			ginkgo.By("Capturing FUSE source device ID and meta mtime before crash")
-			dumpMountTable(ctx, f, targetNode, "BEFORE MOUNTER CRASH")
+			dumpMountTable(ctx, f, targetNode, "BEFORE MOUNTPOINT RUNNER CRASH")
 			fuseDeviceBefore := getFuseSourceDeviceID(ctx, f, targetNode, pvName)
 			framework.Logf("FUSE device ID before crash: %s", fuseDeviceBefore)
 			gomega.Expect(fuseDeviceBefore).ToNot(gomega.BeEmpty(), "FUSE source should exist before crash")
 			metaMtimeBefore := getMetaFileMtime(ctx, f, targetNode, pvName)
 			framework.Logf("Meta mtime before crash: %s", metaMtimeBefore)
 
-			// Kill the mounter pod — all FUSE mounts die
-			ginkgo.By(fmt.Sprintf("Killing mounter pod on node %s to crash all Mountpoint processes", targetNode))
-			killMounterPodOnNode(ctx, f, targetNode)
-			waitForMounterPodReady(ctx, f, targetNode)
+			// Kill the Mountpoint Runner Pod — all FUSE mounts die
+			ginkgo.By(fmt.Sprintf("Killing Mountpoint Runner Pod on node %s to crash all Mountpoint processes", targetNode))
+			killMountpointRunnerPodOnNode(ctx, f, targetNode)
+			waitForMountpointRunnerPodReady(ctx, f, targetNode)
 
-			// Give the CSI node pod time to re-discover the comm dir after mounter pod recovery.
+			// Give the CSI node pod time to re-discover the comm dir after Mountpoint Runner Pod recovery.
 			// The comm dir re-discovery and mount handshake needs a few seconds.
 			time.Sleep(15 * time.Second)
 
 			// Existing pods have dead mounts
-			ginkgo.By("Verifying existing pods have dead mounts after mounter crash")
-			dumpMountTable(ctx, f, targetNode, "AFTER MOUNTER CRASH")
+			ginkgo.By("Verifying existing pods have dead mounts after Mountpoint Runner crash")
+			dumpMountTable(ctx, f, targetNode, "AFTER MOUNTPOINT RUNNER CRASH")
 			assertPodIOFails(ctx, f, pods[0], "/mnt/volume1/")
 			assertPodIOFails(ctx, f, pods[1], "/mnt/volume1/")
 
@@ -810,12 +810,12 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 			// bind-mount to each new pod's target.
 			// Also covers dead-source re-mount: re-claiming the same PV's handle is idempotent,
 			// so these pods must mount, not be rejected as a duplicate.
-			ginkgo.By("Creating 3 new pods after mounter crash (old pods still running with dead mounts)")
+			ginkgo.By("Creating 3 new pods after Mountpoint Runner crash (old pods still running with dead mounts)")
 			var newPods []*v1.Pod
 			for i := range 3 {
 				pod := e2epod.MakePod(f.Namespace.Name, map[string]string{"kubernetes.io/hostname": targetNode}, []*v1.PersistentVolumeClaim{resource.Pvc}, admissionapi.LevelBaseline, "")
 				pod, err := createPod(ctx, f.ClientSet, f.Namespace.Name, pod)
-				framework.ExpectNoError(err, "failed to create new pod %d after mounter crash", i)
+				framework.ExpectNoError(err, "failed to create new pod %d after Mountpoint Runner crash", i)
 				newPods = append(newPods, pod)
 			}
 			defer deletePodsInOrder(ctx, f, newPods)
@@ -838,7 +838,7 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 			checkReadFromPathSucceedEventually(ctx, f, newPods[2], crossFile, toWrite, crossSeed)
 
 			// Old data written before crash (persisted in S3) should be readable
-			ginkgo.By("Verifying new pods can read data written before mounter crash")
+			ginkgo.By("Verifying new pods can read data written before Mountpoint Runner crash")
 			checkReadFromPathSucceedEventually(ctx, f, newPods[0], sharedFile, toWrite, seed)
 
 			// Verify only 1 FUSE source mount exists (all 3 pods share the same source)
@@ -869,7 +869,7 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 			gomega.Expect(metaMtimeAfter).ToNot(gomega.Equal(metaMtimeBefore),
 				"meta file mtime should change after fresh mount overwrites it")
 		})
-		ginkgo.It("should recover from mounter pod crash with fresh source mount for new pods with different params", ginkgo.Serial, func(ctx context.Context) {
+		ginkgo.It("should recover from Mountpoint Runner Pod crash with fresh source mount for new pods with different params", ginkgo.Serial, func(ctx context.Context) {
 			// Create PV with --read-only mount option
 			readOnlyResource := createVolumeResourceWithMountOptions(ctx, l.config, pattern, []string{"--read-only"})
 			l.resources = append(l.resources, readOnlyResource)
@@ -886,14 +886,14 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 			checkListingPathSucceed(ctx, f, pods[0], "/mnt/volume1/")
 			checkWriteToPathFails(ctx, f, pods[0], "/mnt/volume1/should-fail.txt", toWrite, seed)
 
-			// Kill mounter pod
-			ginkgo.By(fmt.Sprintf("Killing mounter pod on node %s", targetNode))
-			killMounterPodOnNode(ctx, f, targetNode)
-			waitForMounterPodReady(ctx, f, targetNode)
+			// Kill Mountpoint Runner Pod
+			ginkgo.By(fmt.Sprintf("Killing Mountpoint Runner Pod on node %s", targetNode))
+			killMountpointRunnerPodOnNode(ctx, f, targetNode)
+			waitForMountpointRunnerPodReady(ctx, f, targetNode)
 			time.Sleep(15 * time.Second)
 
 			// Verify pod 1 now has transport errors (dead FUSE mount)
-			ginkgo.By("Verifying pod 1 has transport errors after mounter crash")
+			ginkgo.By("Verifying pod 1 has transport errors after Mountpoint Runner crash")
 			assertPodIOFails(ctx, f, pods[0], "/mnt/volume1/")
 
 			// Create a new PV/PVC without --read-only for the new pod (same bucket, different params)
@@ -902,7 +902,7 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 			l.resources = append(l.resources, writableResource)
 
 			// Create pod 2 on the same node with writable PV
-			ginkgo.By("Creating pod 2 with writable mount on same node after mounter crash")
+			ginkgo.By("Creating pod 2 with writable mount on same node after Mountpoint Runner crash")
 			pod2 := e2epod.MakePod(f.Namespace.Name, map[string]string{"kubernetes.io/hostname": targetNode}, []*v1.PersistentVolumeClaim{writableResource.Pvc}, admissionapi.LevelBaseline, "")
 			pod2, err := createPod(ctx, f.ClientSet, f.Namespace.Name, pod2)
 			framework.ExpectNoError(err, "failed to create pod 2 with writable mount")
@@ -916,7 +916,7 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 			checkReadFromPathSucceedEventually(ctx, f, pod2, writeFile, toWrite, writeSeed)
 		})
 
-		ginkgo.It("should mount a new pod with a different fsGroup on the same PV after mounter pod crash", ginkgo.Serial, func(ctx context.Context) {
+		ginkgo.It("should mount a new pod with a different fsGroup on the same PV after Mountpoint Runner Pod crash", ginkgo.Serial, func(ctx context.Context) {
 			resource := createVolumeResourceWithMountOptions(ctx, l.config, pattern, nil)
 			l.resources = append(l.resources, resource)
 
@@ -929,9 +929,9 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 			defer func() { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod1)) }()
 			checkWriteToPathSucceedEventually(ctx, f, pod1, "/mnt/volume1/from-fsgroup-1000.txt", 512, time.Now().UTC().UnixNano())
 
-			ginkgo.By(fmt.Sprintf("Killing mounter pod on node %s", targetNode))
-			killMounterPodOnNode(ctx, f, targetNode)
-			waitForMounterPodReady(ctx, f, targetNode)
+			ginkgo.By(fmt.Sprintf("Killing Mountpoint Runner Pod on node %s", targetNode))
+			killMountpointRunnerPodOnNode(ctx, f, targetNode)
+			waitForMountpointRunnerPodReady(ctx, f, targetNode)
 			time.Sleep(15 * time.Second)
 			assertPodIOFails(ctx, f, pod1, "/mnt/volume1/")
 
@@ -1165,7 +1165,7 @@ func execInPodWithNamespace(ctx context.Context, f *framework.Framework, namespa
 
 // killCSINodePodOnNode kills only the CSI node pod (s3-csi-node) on the specified node.
 // This simulates a CSI node pod restart which loses the in-memory mount map.
-// The mounter pod (s3-csi-mountpoint-runner) is NOT killed — FUSE mounts stay alive.
+// The Mountpoint Runner Pod (s3-csi-mountpoint-runner) is NOT killed — FUSE mounts stay alive.
 func killCSINodePodOnNode(ctx context.Context, f *framework.Framework, nodeName string) {
 	pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "app=s3-csi-node",
@@ -1245,25 +1245,25 @@ func checkMetaFileExists(ctx context.Context, f *framework.Framework, nodeName, 
 	return result
 }
 
-// killMounterPodOnNode kills the s3-csi-mountpoint-runner pod on the specified node.
+// killMountpointRunnerPodOnNode kills the s3-csi-mountpoint-runner pod on the specified node.
 // This kills all mount-s3 processes, making existing FUSE mounts dead.
-func killMounterPodOnNode(ctx context.Context, f *framework.Framework, nodeName string) {
+func killMountpointRunnerPodOnNode(ctx context.Context, f *framework.Framework, nodeName string) {
 	pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "app=s3-csi-mountpoint-runner",
 		FieldSelector: "spec.nodeName=" + nodeName,
 	})
 	framework.ExpectNoError(err)
 	gomega.Expect(len(pods.Items)).To(gomega.BeNumerically(">", 0),
-		"expected at least one mounter pod on node %s", nodeName)
+		"expected at least one Mountpoint Runner Pod on node %s", nodeName)
 
 	for i := range pods.Items {
-		framework.Logf("Killing mounter pod %s on node %s", pods.Items[i].Name, nodeName)
+		framework.Logf("Killing Mountpoint Runner Pod %s on node %s", pods.Items[i].Name, nodeName)
 		framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, &pods.Items[i]))
 	}
 }
 
-// waitForMounterPodReady waits for the mounter pod on the given node to be Running and Ready.
-func waitForMounterPodReady(ctx context.Context, f *framework.Framework, nodeName string) {
+// waitForMountpointRunnerPodReady waits for the Mountpoint Runner Pod on the given node to be Running and Ready.
+func waitForMountpointRunnerPodReady(ctx context.Context, f *framework.Framework, nodeName string) {
 	gomega.Eventually(ctx, func(ctx context.Context) (bool, error) {
 		pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
 			LabelSelector: "app=s3-csi-mountpoint-runner",
@@ -1274,7 +1274,7 @@ func waitForMounterPodReady(ctx context.Context, f *framework.Framework, nodeNam
 		}
 		for _, pod := range pods.Items {
 			if pod.Status.Phase == v1.PodRunning && isPodReady(&pod) {
-				framework.Logf("Mounter pod %s is ready on node %s", pod.Name, nodeName)
+				framework.Logf("Mountpoint Runner Pod %s is ready on node %s", pod.Name, nodeName)
 				return true, nil
 			}
 		}
@@ -1283,7 +1283,7 @@ func waitForMounterPodReady(ctx context.Context, f *framework.Framework, nodeNam
 }
 
 // assertPodIOFails verifies that I/O to the given path inside the pod fails.
-// After a mounter crash, FUSE mounts become dead and any I/O returns an error.
+// After a Mountpoint Runner crash, FUSE mounts become dead and any I/O returns an error.
 func assertPodIOFails(ctx context.Context, f *framework.Framework, pod *v1.Pod, path string) {
 	// Try to list files — should fail with "Transport endpoint is not connected" or similar
 	cmd := fmt.Sprintf("ls %s 2>&1 || true", path)
@@ -1296,7 +1296,7 @@ func assertPodIOFails(ctx context.Context, f *framework.Framework, pod *v1.Pod, 
 		strings.Contains(combinedOutput, "No such device") ||
 		strings.Contains(combinedOutput, "Input/output error")
 	gomega.Expect(mountFailed).To(gomega.BeTrue(),
-		"expected I/O failure after mounter crash, got: %s", combinedOutput)
+		"expected I/O failure after Mountpoint Runner crash, got: %s", combinedOutput)
 }
 
 // checkDeviceIDAtSourcePath checks if the given device ID is the active (topmost) FUSE mount
@@ -1430,7 +1430,7 @@ func dumpMountTable(ctx context.Context, f *framework.Framework, nodeName, label
 
 // waitForCSINodePodStable waits for the CSI node pod to have been Running continuously
 // for at least 5 seconds. This prevents race conditions where we exec into a pod that
-// just started but hasn't fully initialized (e.g., RebuildMountMap + DiscoverMounter).
+// just started but hasn't fully initialized (e.g., RebuildMountMap + DiscoverMountpointRunner).
 func waitForCSINodePodStable(ctx context.Context, f *framework.Framework, nodeName string) {
 	gomega.Eventually(ctx, func(ctx context.Context) (bool, error) {
 		pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
@@ -1463,7 +1463,7 @@ func waitForCSINodePodStable(ctx context.Context, f *framework.Framework, nodeNa
 	framework.Logf("CSI node pod on node %s is stable (running for >5s)", nodeName)
 }
 
-// countMountpointProcessesForVolume execs into the mounter pod on the given node and counts
+// countMountpointProcessesForVolume execs into the Mountpoint Runner Pod on the given node and counts
 // mount-s3 processes for the specific bucket. Uses /proc/*/cmdline.
 // Returns the count or -1 on error. Callers should use Eventually for retry logic.
 func countMountpointProcessesForVolume(ctx context.Context, f *framework.Framework, nodeName, bucketName string) int {
@@ -1472,16 +1472,16 @@ func countMountpointProcessesForVolume(ctx context.Context, f *framework.Framewo
 		FieldSelector: "spec.nodeName=" + nodeName,
 	})
 	if err != nil || len(pods.Items) == 0 {
-		framework.Logf("mounter pod not found on node %s (retrying): %v", nodeName, err)
+		framework.Logf("Mountpoint Runner Pod not found on node %s (retrying): %v", nodeName, err)
 		return -1
 	}
 
-	mounterPod := &pods.Items[0]
+	mountpointRunnerPod := &pods.Items[0]
 	// Count mount-s3 processes for this specific bucket using case pattern match (no grep, avoids self-match)
 	cmd := fmt.Sprintf("count=0; for p in /proc/[0-9]*/cmdline; do line=$(cat $p 2>/dev/null | tr '\\0' ' '); case \"$line\" in '/mountpoint-s3/bin/mount-s3 %s '*) count=$((count+1));; esac; done; echo $count", bucketName)
-	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mounterPod.Name, mounterContainerName, []string{"/bin/sh", "-c", cmd})
+	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mountpointRunnerPod.Name, mountpointRunnerContainerName, []string{"/bin/sh", "-c", cmd})
 	if err != nil {
-		framework.Logf("exec into mounter pod failed (retrying): %v", err)
+		framework.Logf("exec into Mountpoint Runner Pod failed (retrying): %v", err)
 		return -1
 	}
 
@@ -1494,7 +1494,7 @@ func countMountpointProcessesForVolume(ctx context.Context, f *framework.Framewo
 	return count
 }
 
-// dumpMountpointProcesses logs all mount-s3 processes running in the mounter pod on the given node.
+// dumpMountpointProcesses logs all mount-s3 processes running in the Mountpoint Runner Pod on the given node.
 // This is a debugging helper — non-fatal on failure.
 func dumpMountpointProcesses(ctx context.Context, f *framework.Framework, nodeName, label string) {
 	pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
@@ -1502,13 +1502,13 @@ func dumpMountpointProcesses(ctx context.Context, f *framework.Framework, nodeNa
 		FieldSelector: "spec.nodeName=" + nodeName,
 	})
 	if err != nil || len(pods.Items) == 0 {
-		framework.Logf("[%s] Failed to find mounter pod on node %s: %v", label, nodeName, err)
+		framework.Logf("[%s] Failed to find Mountpoint Runner Pod on node %s: %v", label, nodeName, err)
 		return
 	}
 
-	mounterPod := &pods.Items[0]
+	mountpointRunnerPod := &pods.Items[0]
 	cmd := "for p in /proc/[0-9]*/cmdline; do printf '%s: ' $p; cat $p | tr '\\0' ' '; echo; done 2>/dev/null || true"
-	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mounterPod.Name, mounterContainerName, []string{"/bin/sh", "-c", cmd})
+	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mountpointRunnerPod.Name, mountpointRunnerContainerName, []string{"/bin/sh", "-c", cmd})
 	if err != nil {
 		framework.Logf("[%s] Failed to list mount-s3 processes (non-fatal): %v", label, err)
 		return
@@ -1520,18 +1520,18 @@ func dumpMountpointProcesses(ctx context.Context, f *framework.Framework, nodeNa
 	}
 }
 
-// listCommDirContents dumps the contents of /comm/ inside the mounter pod for debugging.
+// listCommDirContents dumps the contents of /comm/ inside the Mountpoint Runner Pod for debugging.
 func listCommDirContents(ctx context.Context, f *framework.Framework, nodeName, volumeID string) {
 	pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "app=s3-csi-mountpoint-runner",
 		FieldSelector: "spec.nodeName=" + nodeName,
 	})
 	if err != nil || len(pods.Items) == 0 {
-		framework.Logf("DEBUG: Could not find mounter pod for listing: %v", err)
+		framework.Logf("DEBUG: Could not find Mountpoint Runner Pod for listing: %v", err)
 		return
 	}
 	cmd := fmt.Sprintf("echo '--- /comm/ top-level ---'; ls -la /comm/ 2>&1; echo '--- /comm/%s/ ---'; ls -la /comm/%s/ 2>&1 || true", volumeID, mountoptions.VolumeKey(volumeID))
-	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, pods.Items[0].Name, mounterContainerName, []string{"/bin/sh", "-c", cmd})
+	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, pods.Items[0].Name, mountpointRunnerContainerName, []string{"/bin/sh", "-c", cmd})
 	if err != nil {
 		framework.Logf("DEBUG: listing /comm/ failed: %v", err)
 		return
@@ -1539,22 +1539,22 @@ func listCommDirContents(ctx context.Context, f *framework.Framework, nodeName, 
 	framework.Logf("DEBUG /comm/ contents on node %s (looking for %s):\n%s", nodeName, volumeID, stdout)
 }
 
-// queryCredentialDirStatus execs into the mounter pod and returns "EXISTS" or "MISSING" for the credential directory.
-// Returns an error if the exec fails or the mounter pod is not found.
+// queryCredentialDirStatus execs into the Mountpoint Runner Pod and returns "EXISTS" or "MISSING" for the credential directory.
+// Returns an error if the exec fails or the Mountpoint Runner Pod is not found.
 func queryCredentialDirStatus(ctx context.Context, f *framework.Framework, nodeName, volumeID string) (string, error) {
 	pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "app=s3-csi-mountpoint-runner",
 		FieldSelector: "spec.nodeName=" + nodeName,
 	})
 	if err != nil || len(pods.Items) == 0 {
-		return "", fmt.Errorf("mounter pod not found on node %s: %v", nodeName, err)
+		return "", fmt.Errorf("cannot find Mountpoint Runner Pod on node %s: %v", nodeName, err)
 	}
 
-	mounterPod := &pods.Items[0]
+	mountpointRunnerPod := &pods.Items[0]
 	credDir := fmt.Sprintf("/comm/%s", mountoptions.VolumeKey(volumeID))
 	cmd := fmt.Sprintf("test -d %s && echo EXISTS || echo MISSING", credDir)
 
-	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mounterPod.Name, mounterContainerName, []string{"/bin/sh", "-c", cmd})
+	stdout, _, err := execInPodWithNamespace(ctx, f, csiDriverDaemonSetNamespace, mountpointRunnerPod.Name, mountpointRunnerContainerName, []string{"/bin/sh", "-c", cmd})
 	if err != nil {
 		return "", fmt.Errorf("exec failed: %w", err)
 	}
@@ -1564,7 +1564,7 @@ func queryCredentialDirStatus(ctx context.Context, f *framework.Framework, nodeN
 	return output, nil
 }
 
-// checkCredentialDirExists polls until the credential directory EXISTS in the mounter pod (up to 1 minute).
+// checkCredentialDirExists polls until the credential directory EXISTS in the Mountpoint Runner Pod (up to 1 minute).
 func checkCredentialDirExists(ctx context.Context, f *framework.Framework, nodeName, volumeID string) bool {
 	var result bool
 	gomega.Eventually(ctx, func(ctx context.Context) (string, error) {
@@ -1582,7 +1582,7 @@ func checkCredentialDirExists(ctx context.Context, f *framework.Framework, nodeN
 	return result
 }
 
-// checkCredentialDirRemoved polls until the credential directory is MISSING from the mounter pod (up to 1 minute).
+// checkCredentialDirRemoved polls until the credential directory is MISSING from the Mountpoint Runner Pod (up to 1 minute).
 func checkCredentialDirRemoved(ctx context.Context, f *framework.Framework, nodeName, volumeID string) bool {
 	var result bool
 	gomega.Eventually(ctx, func(ctx context.Context) (string, error) {
