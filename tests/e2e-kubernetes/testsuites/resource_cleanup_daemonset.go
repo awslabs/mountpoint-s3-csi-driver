@@ -134,9 +134,9 @@ func (t *s3CSIResourceCleanupDaemonsetTestSuite) DefineTests(driver storageframe
 		checkReadFromPathSucceedEventually(ctx, f, pods2[0], "/mnt/volume1/remount.txt", toWrite, seed)
 	})
 
-	// Kill the mounter so the source goes dead, but keep the workload running so no inline
+	// Kill the Mountpoint Runner so the source goes dead, but keep the workload running so no inline
 	// unmount fires — that way only the periodic cleanup job can reclaim the source.
-	ginkgo.It("should reclaim a dead source after the mounter pod is killed", ginkgo.Serial, func(ctx context.Context) {
+	ginkgo.It("should reclaim a dead source after the Mountpoint Runner Pod is killed", ginkgo.Serial, func(ctx context.Context) {
 		resource := createVolumeResourceWithMountOptions(ctx, l.config, pattern, nil)
 		l.resources = append(l.resources, resource)
 		pvName := resource.Pv.Name
@@ -148,9 +148,9 @@ func (t *s3CSIResourceCleanupDaemonsetTestSuite) DefineTests(driver storageframe
 		checkWriteToPathSucceedEventually(ctx, f, pods[0], "/mnt/volume1/dead.txt", toWrite, seed)
 		gomega.Expect(countFuseMountsForVolume(ctx, f, targetNode, pvName)).To(gomega.Equal(1))
 
-		// mount-s3 dies with the mounter pod; the source goes dead (ENOTCONN) but stays listed.
-		ginkgo.By("Killing the mounter pod to make the source dead")
-		killMounterPodOnNode(ctx, f, targetNode)
+		// mount-s3 dies with the Mountpoint Runner Pod; the source goes dead (ENOTCONN) but stays listed.
+		ginkgo.By("Killing the Mountpoint Runner Pod to make the source dead")
+		killMountpointRunnerPodOnNode(ctx, f, targetNode)
 
 		// The workload is still running, so no inline unmount fires — only the periodic job
 		// can reap the dead source. Wait for it to be torn down.
@@ -162,7 +162,7 @@ func (t *s3CSIResourceCleanupDaemonsetTestSuite) DefineTests(driver storageframe
 
 	// With requiresRepublish, a container restart in a pod whose Mountpoint died must still see an I/O
 	// error, never an empty directory that would silently hide the lost mount (writes would land in the
-	// node's disk). Only this mount's Mountpoint is killed, so the mounter pod and its /comm survive, and
+	// node's disk). Only this mount's Mountpoint is killed, so the Mountpoint Runner Pod and its /comm survive, and
 	// the cleanup job's reclaim of the dead source is observable there.
 	// Not Serial: it kills only its own mount's Mountpoint, which no parallel spec shares.
 	ginkgo.It("should keep failing I/O, not show an empty directory, when a workload container restarts after its Mountpoint dies", func(ctx context.Context) {
@@ -188,7 +188,7 @@ func (t *s3CSIResourceCleanupDaemonsetTestSuite) DefineTests(driver storageframe
 
 		ginkgo.By(fmt.Sprintf("Killing only this mount's Mountpoint (UID %d)", uid))
 		pid := mountpointProcessRunningAs(ctx, f, targetNode, uid).pid
-		_, stderr, err := execInMounterPod(ctx, f, targetNode, "kill -9 "+pid)
+		_, stderr, err := execInMountpointRunnerPod(ctx, f, targetNode, "kill -9 "+pid)
 		framework.ExpectNoError(err, "killing Mountpoint pid %s: %s", pid, stderr)
 		assertPodIOFails(ctx, f, pod, e2epod.VolumeMountPath1)
 
@@ -203,7 +203,7 @@ func (t *s3CSIResourceCleanupDaemonsetTestSuite) DefineTests(driver storageframe
 		refused, startedWithFailingIO := 0, 0
 		reclaimed := false
 		deadline := restartedAt.Add(cleanupObserveTimeout)
-		for !(reclaimed && time.Since(restartedAt) >= minRestartObservation) {
+		for !reclaimed || time.Since(restartedAt) < minRestartObservation {
 			if time.Now().After(deadline) {
 				ginkgo.Fail(fmt.Sprintf("within %v, reclaimed=%v and restarts observed for %v (refused %d, started %d)",
 					cleanupObserveTimeout, reclaimed, time.Since(restartedAt).Round(time.Second), refused, startedWithFailingIO))
@@ -376,7 +376,8 @@ func triggerContainerExit(ctx context.Context, f *framework.Framework, pod *v1.P
 	before, err := lastTerminatedID(ctx)
 	framework.ExpectNoError(err)
 	// The container exits right after, so the exec may report an error; the recorded exit is the check.
-	_, _, _ = e2epod.ExecCommandInContainerWithFullOutput(f, pod.Name, pod.Spec.Containers[0].Name, "/bin/sh", "-c", "touch "+marker)
+	stdout, stderr, err := e2epod.ExecCommandInContainerWithFullOutput(f, pod.Name, pod.Spec.Containers[0].Name, "/bin/sh", "-c", "touch "+marker)
+	framework.Logf("exec touch %s: stdout=%q, stderr=%q, err=%v", marker, stdout, stderr, err)
 
 	gomega.Eventually(ctx, func(ctx context.Context) error {
 		id, err := lastTerminatedID(ctx)

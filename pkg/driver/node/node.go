@@ -103,8 +103,8 @@ func (ns *S3NodeServer) NodePublishVolume(ctx context.Context, req *csi.NodePubl
 		return nil, status.Error(codes.InvalidArgument, "Bucket name not provided")
 	}
 	// Mountpoint can write a value we pass it (an argument, or an environment variable such as AWS_REGION) as is to
-	// its stderr, which the mounter DaemonSet relays one record per line, so reject a line break in it here. Mount
-	// options are checked below. The mounter DaemonSet escapes other control characters, such as a tab, in each line.
+	// its stderr, which the Mountpoint Runner DaemonSet relays one record per line, so reject a line break in it here. Mount
+	// options are checked below. The Mountpoint Runner DaemonSet escapes other control characters, such as a tab, in each line.
 	if key, value, found := volumeAttributeWithLineBreak(volumeCtx); found {
 		if envprovider.IsUserEnvKey(key) {
 			// An environment variable can hold a secret, such as a proxy password, and this error reaches the Pod's
@@ -187,7 +187,7 @@ func (ns *S3NodeServer) NodePublishVolume(ctx context.Context, req *csi.NodePubl
 	}
 
 	if !args.Has(mountpoint.ArgAllowOther) {
-		// If customer container is running as root we need to add --allow-root as Mountpoint Pod is not run as root
+		// If customer container is running as root we need to add --allow-root as Mountpoint does not run as root
 		args.SetIfAbsent(mountpoint.ArgAllowRoot, mountpoint.ArgNoValue)
 	}
 

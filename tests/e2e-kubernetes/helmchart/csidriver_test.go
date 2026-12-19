@@ -13,7 +13,7 @@ import (
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/util/testutil/assert"
 )
 
-// Kubelet re-reads each node's volume limit, which follows the node's mounter, on Kubernetes versions with the field.
+// Kubelet re-reads each node's volume limit, which follows the node's Mountpoint Runner Pod, on Kubernetes versions with the field.
 func TestCSIDriverNodeAllocatableUpdatePeriod(t *testing.T) {
 	for _, testCase := range []struct {
 		name        string

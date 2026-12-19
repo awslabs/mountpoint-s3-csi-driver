@@ -19,15 +19,15 @@ import (
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/envprovider"
 )
 
-// Permissions for the credentials of a Mountpoint Pod, the per-mount pod [PodMounter] creates. Used
-// only by that mounter and by the daemonset mounter's refresh of pods it inherited from it.
+// Permissions for the credentials of a V2 Mountpoint Pod, the per-mount pod V2 created. Used only by
+// the CSI node's credential refresh of the V2 Mountpoint Pods left from before an upgrade.
 //
 // csi-node writes these as root and never chowns them, and the pod runs as a non-root user with
 // primary GID 0 — an arbitrary UID on OpenShift — so the group bits are its only way in.
 const CredentialFilePerm = fs.FileMode(0640)
 const CredentialDirPerm = fs.FileMode(0750)
 
-// Permissions for the credentials of one mount served by the daemonset mounter, which csi-node chowns
+// Permissions for the credentials of one mount served by the Mountpoint Runner, which csi-node chowns
 // to that mount's allocated UID. Owner-only: group access would expose them to every other Mountpoint
 // on the node.
 const IsolatedCredentialFilePerm = fs.FileMode(0400)
@@ -54,7 +54,7 @@ type MountKind string
 
 const (
 	MountKindUnspecified MountKind = ""
-	// MountKindPod indicates the mount is managed by PodMounter
+	// MountKindPod indicates the mount is managed by a V2 Mountpoint Pod
 	MountKindPod MountKind = "pod"
 	// MountKindSystemd indicates the mount is managed by systemd
 	MountKindSystemd MountKind = "systemd"
@@ -220,7 +220,7 @@ func New(client k8sv1.CoreV1Interface, regionFromIMDS func() (string, error)) *P
 // Depending on the configuration, it either returns driver-level or pod-level credentials.
 func (c *Provider) Provide(ctx context.Context, provideCtx ProvideContext) (envprovider.Environment, AuthenticationSource, error) {
 	if provideCtx.MountKind == MountKindUnspecified {
-		return nil, "", fmt.Errorf("MountKind must be specified on credential ProvideContext struct.")
+		return nil, "", fmt.Errorf("MountKind must be specified on credential ProvideContext struct")
 	}
 
 	authenticationSource := provideCtx.AuthenticationSource
@@ -239,7 +239,7 @@ func (c *Provider) Provide(ctx context.Context, provideCtx ProvideContext) (envp
 // Cleanup cleans any previously created credential files for given context.
 func (c *Provider) Cleanup(cleanupCtx CleanupContext) error {
 	if cleanupCtx.MountKind == MountKindUnspecified {
-		return fmt.Errorf("MountKind must be specified on credential CleanupContext struct.")
+		return fmt.Errorf("MountKind must be specified on credential CleanupContext struct")
 	}
 
 	errPod := c.cleanupFromPod(cleanupCtx)

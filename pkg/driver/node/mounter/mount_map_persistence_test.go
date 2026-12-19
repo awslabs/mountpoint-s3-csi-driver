@@ -514,7 +514,7 @@ func TestRebuildMountMap_RestoresUIDs(t *testing.T) {
 func TestRebuildMountMap_RecoversLiveSourceWithBindMounts(t *testing.T) {
 	kubeletPath := t.TempDir()
 	sourcePath := SourceMountPath(kubeletPath, "vol-live")
-	commDir := "/var/lib/kubelet/pods/mounter-uid-abc/volumes/kubernetes.io~empty-dir/comm"
+	commDir := "/var/lib/kubelet/pods/mountpoint-runner-uid-abc/volumes/kubernetes.io~empty-dir/comm"
 
 	entry := &MountEntry{
 		VolumeID:   "vol-live",
@@ -592,6 +592,42 @@ func TestRebuildMountMap_ReclaimsVolumeHandle(t *testing.T) {
 	err := dm.mountMap.ClaimHandle("handle-1", "pv-other")
 	if err == nil {
 		t.Fatal("expected duplicate handle to be rejected after rebuild")
+	}
+	assert.Contains(t, err.Error(), "already used on this node")
+}
+
+// A dead volume whose meta file can't be removed is kept for the next cleanup, and keeps its handle
+// reserved, so a different PV can't take it before the kept entry is torn down.
+func TestRebuildMountMap_DeadSourceKeptWhenMetaRemovalFailsReclaimsHandle(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove files from a read-only directory")
+	}
+	kubeletPath := t.TempDir()
+	sourcePath := SourceMountPath(kubeletPath, "pv-dead")
+	entry := &MountEntry{
+		VolumeID:   "pv-dead",
+		SourcePath: sourcePath,
+		Params:     MountParams{AuthenticationSource: "driver", ServiceAccountName: "default", VolumeHandle: "handle-1"},
+	}
+	assert.NoError(t, WriteMeta(kubeletPath, entry))
+	metaDir := filepath.Dir(MetaFileName(kubeletPath, "pv-dead"))
+	assert.NoError(t, os.Chmod(metaDir, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(metaDir, 0o755) })
+
+	// Mount table has no entry for sourcePath, so the source is dead.
+	dm := newTestDMWithMountInfoAndCredProvider(kubeletPath, fakeMountInfoProvider([]mountutils.MountInfo{
+		{MountPoint: "/some/other/mount", Major: 0, Minor: 99},
+	}))
+	assert.NoError(t, dm.RebuildMountMap())
+
+	kept := dm.mountMap.Get("pv-dead")
+	if kept == nil {
+		t.Fatal("expected the dead volume to be kept when its meta file can't be removed")
+	}
+	assert.Equals(t, "handle-1", kept.Params.VolumeHandle)
+	err := dm.mountMap.ClaimHandle("handle-1", "pv-other")
+	if err == nil {
+		t.Fatal("expected the kept entry's handle to stay reserved")
 	}
 	assert.Contains(t, err.Error(), "already used on this node")
 }
@@ -805,7 +841,7 @@ func TestRebuildMountMap_DeadSourceCleansCredentials(t *testing.T) {
 	kubeletPath := t.TempDir()
 
 	// Create a comm dir with credential files that should be cleaned up
-	commDir := filepath.Join(kubeletPath, "pods", "mounter-uid", "volumes", "kubernetes.io~empty-dir", "comm")
+	commDir := filepath.Join(kubeletPath, "pods", "mountpoint-runner-uid", "volumes", "kubernetes.io~empty-dir", "comm")
 	credDir := filepath.Join(commDir, mountoptions.VolumeKey("vol-dead-creds"))
 	err := os.MkdirAll(credDir, 0750)
 	assert.NoError(t, err)
@@ -975,7 +1011,7 @@ func TestCleanupOrphans(t *testing.T) {
 			expectMetaPresent: true,
 		},
 		{
-			// A dead source still in the mount table with a live tracked target (mounter
+			// A dead source still in the mount table with a live tracked target (Mountpoint Runner Pod
 			// crashed, workload pod still running) is torn down: teardown is gated on
 			// source health, not on live targets. The stale target's mount is broken
 			// anyway (recreate the pod to recover); the meta/cred churn a republishing

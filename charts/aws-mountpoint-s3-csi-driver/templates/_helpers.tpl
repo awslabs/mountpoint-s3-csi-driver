@@ -155,13 +155,13 @@ nodeAffinity:
 {{- end }}
 
 {{/*
-Returns, as JSON {"pairs": [...]}, every CSI node and mounter pair to render: the default pair from node and mounter,
-then one pair per additionalDaemonSets entry. An entry copies node and mounter, except node's placement.
+Returns, as JSON {"pairs": [...]}, every CSI node and Mountpoint Runner pair to render: the default pair from node and mountpointRunner,
+then one pair per additionalDaemonSets entry. An entry copies node and mountpointRunner, except node's placement.
 */}}
 {{- define "aws-mountpoint-s3-csi-driver.daemonsetPairs" -}}
 {{- $base := omit .Values.node "nodeSelector" "affinity" }}
-{{- $mounter := .Values.mounter | default dict }}
-{{- $pairs := list (dict "name" "" "where" "mounter" "node" .Values.node "mounter" $mounter) }}
+{{- $runner := .Values.mountpointRunner | default dict }}
+{{- $pairs := list (dict "name" "" "where" "mountpointRunner" "node" .Values.node "mountpointRunner" $runner) }}
 {{- $placements := list (include "aws-mountpoint-s3-csi-driver.placement" .Values.node) }}
 {{- /* Skip entries set to null, which is how Helm removes a value set in another values file. */}}
 {{- $entries := dict }}
@@ -174,8 +174,8 @@ then one pair per additionalDaemonSets entry. An entry copies node and mounter, 
 {{- fail (printf "additionalDaemonSets: name %q must be lowercase letters, numbers and '-', and start and end with a letter or number, since it names the entry's DaemonSets" $name) }}
 {{- end }}
 {{- range $key, $_ := $entry }}
-{{- if not (has $key (list "node" "mounter")) }}
-{{- fail (printf "additionalDaemonSets.%s.%s: an entry only takes node and mounter, which override the top-level node and mounter values" $name $key) }}
+{{- if not (has $key (list "node" "mountpointRunner")) }}
+{{- fail (printf "additionalDaemonSets.%s.%s: an entry only takes node and mountpointRunner, which override the top-level node and mountpointRunner values" $name $key) }}
 {{- end }}
 {{- end }}
 {{- $entryNode := $entry.node | default dict }}
@@ -192,25 +192,25 @@ then one pair per additionalDaemonSets entry. An entry copies node and mounter, 
 {{- fail (printf "additionalDaemonSets.%s.node selects the same nodes as the top-level node or another entry, so every node it matches would run two CSI nodes" $name) }}
 {{- end }}
 {{- $placements = append $placements $placement }}
-{{- $entryMounter := $entry.mounter | default dict }}
-{{- $pairMounter := mustMergeOverwrite (deepCopy $mounter) (deepCopy $entryMounter) }}
+{{- $entryRunner := $entry.mountpointRunner | default dict }}
+{{- $pairRunner := mustMergeOverwrite (deepCopy $runner) (deepCopy $entryRunner) }}
 {{- /* An entry's cache replaces the default cache instead of merging with it. cache: null means no cache. */}}
-{{- if hasKey $entryMounter "cache" }}
-{{- $_ := unset $pairMounter "cache" }}
-{{- if not (kindIs "invalid" $entryMounter.cache) }}{{- $_ := set $pairMounter "cache" (deepCopy $entryMounter.cache) }}{{- end }}
+{{- if hasKey $entryRunner "cache" }}
+{{- $_ := unset $pairRunner "cache" }}
+{{- if not (kindIs "invalid" $entryRunner.cache) }}{{- $_ := set $pairRunner "cache" (deepCopy $entryRunner.cache) }}{{- end }}
 {{- end }}
-{{- $pairs = append $pairs (dict "name" $name "where" (printf "additionalDaemonSets.%s.mounter" $name)
-    "node" (mustMergeOverwrite (deepCopy $base) (deepCopy $entryNode)) "mounter" $pairMounter) }}
+{{- $pairs = append $pairs (dict "name" $name "where" (printf "additionalDaemonSets.%s.mountpointRunner" $name)
+    "node" (mustMergeOverwrite (deepCopy $base) (deepCopy $entryNode)) "mountpointRunner" $pairRunner) }}
 {{- end }}
 {{- $defaultAffinity := include "aws-mountpoint-s3-csi-driver.defaultNodeAffinity" . | fromYaml }}
 {{- $unchanged := or (not .Values.node.affinity) (eq (toJson .Values.node.affinity) (toJson $defaultAffinity)) }}
 {{- if and $entries (not .Values.node.nodeSelector) $unchanged }}
-{{- fail "additionalDaemonSets needs the default s3-csi-node and s3-csi-mounter kept off the entries' nodes: set node.nodeSelector or change node.affinity. Without that they run on every node, so every node an entry matches would run two CSI nodes" }}
+{{- fail "additionalDaemonSets needs the default s3-csi-node and s3-csi-mountpoint-runner kept off the entries' nodes: set node.nodeSelector or change node.affinity. Without that they run on every node, so every node an entry matches would run two CSI nodes" }}
 {{- end }}
 {{- range $pair := $pairs }}
 {{- /* Check the raw value: int turns anything that isn't a whole number into 0, which means no limit. */}}
-{{- if not (regexMatch "^[0-9]+$" (toString $pair.mounter.maxVolumesPerNode)) }}
-{{- fail (printf "%s.maxVolumesPerNode must be a whole number >= 0, got %v" $pair.where $pair.mounter.maxVolumesPerNode) }}
+{{- if not (regexMatch "^[0-9]+$" (toString $pair.mountpointRunner.maxVolumesPerNode)) }}
+{{- fail (printf "%s.maxVolumesPerNode must be a whole number >= 0, got %v" $pair.where $pair.mountpointRunner.maxVolumesPerNode) }}
 {{- end }}
 {{- end }}
 {{- toJson (dict "pairs" $pairs) }}

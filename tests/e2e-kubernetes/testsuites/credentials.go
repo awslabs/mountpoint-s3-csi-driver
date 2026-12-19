@@ -1000,7 +1000,7 @@ func (t *s3CSICredentialsTestSuite) DefineTests(driver storageframework.TestDriv
 					expectFullAccess(ctx, pod)
 
 					// Delete association
-					deletePodIdentityAssociation(ctx, sa, association.AssociationId)
+					framework.ExpectNoError(deletePodIdentityAssociation(ctx, sa, association.AssociationId))
 
 					// Associate SA with read-only access role
 					sa, _ = assignPolicyToServiceAccountEKS(ctx, sa, iamPolicyS3ReadOnlyAccess)
@@ -1216,7 +1216,7 @@ func createRole(ctx context.Context, f *framework.Framework, assumeRolePolicyDoc
 	}
 
 	framework.Logf("Waiting until all policies are attached to IAM role")
-	framework.Gomega().Eventually(ctx, framework.HandleRetry(func(ctx context.Context) (bool, error) {
+	gomega.Eventually(ctx, func(ctx context.Context) (bool, error) {
 		policies, err := client.ListAttachedRolePolicies(ctx, &iam.ListAttachedRolePoliciesInput{
 			RoleName: new(roleName),
 		})
@@ -1231,12 +1231,12 @@ func createRole(ctx context.Context, f *framework.Framework, assumeRolePolicyDoc
 
 		for _, policyName := range policyNames {
 			if !slices.Contains(attachedPolicyNames, policyName) {
-				return false, fmt.Errorf("Policy %q not found in role %q", policyName, roleName)
+				return false, fmt.Errorf("policy %q not found in role %q", policyName, roleName)
 			}
 		}
 
 		return true, nil
-	})).WithTimeout(iamListAttachedRolePoliciesTimeout).WithPolling(iamListAttachedRolePoliciesPolling).Should(gomega.BeTrue())
+	}).WithTimeout(iamListAttachedRolePoliciesTimeout).WithPolling(iamListAttachedRolePoliciesPolling).Should(gomega.BeTrue())
 
 	return role.Role, func(ctx context.Context) error {
 		var errs []error

@@ -291,9 +291,9 @@ func (t *s3CSIVolumeLimitsTestSuite) DefineTests(driver storageframework.TestDri
 	})
 
 	// The scheduler enforces CSINode's allocatable, but a pod with spec.nodeName set skips the scheduler, and the kubelet
-	// doesn't check volume limits. So the mounter's own --max-volumes-per-node cap is the only guard left for such a pod;
+	// doesn't check volume limits. So the Mountpoint Runner's own --max-volumes-per-node cap is the only guard left for such a pod;
 	// it also covers slots the scheduler can't see, such as a cache directory still being removed.
-	f.It("should refuse a mount beyond the mounter's volume cap when the scheduler is bypassed", f.WithSerial(), func(ctx context.Context) {
+	f.It("should refuse a mount beyond the Mountpoint Runner's volume cap when the scheduler is bypassed", f.WithSerial(), func(ctx context.Context) {
 		driverInfo := driver.GetDriverInfo()
 
 		ginkgo.By("Picking a node")
@@ -304,18 +304,18 @@ func (t *s3CSIVolumeLimitsTestSuite) DefineTests(driver storageframework.TestDri
 			nodeName = node.Name
 		}
 
-		ginkgo.By("Reading the volume cap the mounter enforces")
-		volumeCap := mounterVolumeCap(ctx, f, nodeName)
+		ginkgo.By("Reading the volume cap the Mountpoint Runner enforces")
+		volumeCap := mountpointRunnerVolumeCap(ctx, f, nodeName)
 		if volumeCap == 0 {
-			ginkgo.Skip(fmt.Sprintf("the mounter on %s runs with no volume cap", nodeName))
+			ginkgo.Skip(fmt.Sprintf("the Mountpoint Runner on %s runs with no volume cap", nodeName))
 		}
-		framework.Logf("The mounter on %s hosts at most %d volumes", nodeName, volumeCap)
+		framework.Logf("The Mountpoint Runner on %s hosts at most %d volumes", nodeName, volumeCap)
 
 		ginkgo.By("Waiting for node to have no pre-existing S3 volumes")
 		waitForNoS3VolumesOnNode(ctx, f, nodeName, driverInfo.Name)
 
 		// One pod per volume, so deleting one frees exactly one slot.
-		ginkgo.By(fmt.Sprintf("Filling the mounter's %d volume slots, scheduling one pod per volume", volumeCap))
+		ginkgo.By(fmt.Sprintf("Filling the Mountpoint Runner's %d volume slots, scheduling one pod per volume", volumeCap))
 		selection := e2epod.NodeSelection{Name: nodeName}
 		var pods []*v1.Pod
 		for range volumeCap {
@@ -342,7 +342,7 @@ func (t *s3CSIVolumeLimitsTestSuite) DefineTests(driver storageframework.TestDri
 		framework.ExpectNoError(err)
 		ginkgo.DeferCleanup(e2epod.DeletePodWithWait, f.ClientSet, extraPod)
 
-		ginkgo.By("Waiting for the mounter to refuse it, as a FailedMount event naming the cap")
+		ginkgo.By("Waiting for the Mountpoint Runner to refuse it, as a FailedMount event naming the cap")
 		refusal := fmt.Sprintf("already uses all maxVolumesPerNode=%d volume slots", volumeCap)
 		gomega.Eventually(ctx, func(ctx context.Context) (bool, error) {
 			return podHasFailedMountContaining(ctx, f, extraPod, refusal)
@@ -423,20 +423,20 @@ func getCSINodeLimits(ctx context.Context, f *framework.Framework, nodeName, dri
 	return limit, nil
 }
 
-// mounterVolumeCap returns the --max-volumes-per-node the mounter on nodeName runs with, 0 meaning no cap. It reads the
-// flag rather than the pod's label, as the flag is what the mounter enforces.
-func mounterVolumeCap(ctx context.Context, f *framework.Framework, nodeName string) int {
+// mountpointRunnerVolumeCap returns the --max-volumes-per-node the Mountpoint Runner on nodeName runs with, 0 meaning no cap. It reads the
+// flag rather than the pod's label, as the flag is what the Mountpoint Runner enforces.
+func mountpointRunnerVolumeCap(ctx context.Context, f *framework.Framework, nodeName string) int {
 	ginkgo.GinkgoHelper()
-	pod, err := podOnNode(ctx, f, mounterPodLabel, nodeName)
+	pod, err := podOnNode(ctx, f, mountpointRunnerPodLabel, nodeName)
 	framework.ExpectNoError(err)
 	for _, c := range pod.Spec.Containers {
-		if c.Name != mounterContainerName {
+		if c.Name != mountpointRunnerContainerName {
 			continue
 		}
 		for _, arg := range c.Args {
 			if value, ok := strings.CutPrefix(arg, "--max-volumes-per-node="); ok {
 				n, err := strconv.Atoi(value)
-				framework.ExpectNoError(err, "parsing %q on mounter pod %s", arg, pod.Name)
+				framework.ExpectNoError(err, "parsing %q on Mountpoint Runner Pod %s", arg, pod.Name)
 				return n
 			}
 		}

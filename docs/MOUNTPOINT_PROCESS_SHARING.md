@@ -4,11 +4,11 @@ When several Pods on the same node use the same S3 PersistentVolume, the CSI Dri
 
 ## How it works
 
-One `s3-csi-mounter` Pod runs on each node and hosts every Mountpoint process on that node, one `mount-s3` process per PersistentVolume mounted there.
+One `s3-csi-mountpoint-runner` Pod runs on each node and hosts every Mountpoint process on that node, one `mount-s3` process per PersistentVolume mounted there.
 
 ```mermaid
 graph LR;
-    MP["mount-s3 for PV s3-pv<br/>(in s3-csi-mounter)"]
+    MP["mount-s3 for PV s3-pv<br/>(in s3-csi-mountpoint-runner)"]
     P1[Workload Pod 1]
     P2[Workload Pod 2]
     P3[Workload Pod 3]
@@ -33,6 +33,8 @@ Pods on the same node share a Mountpoint process only if they use the same Persi
 * **Mount options.** These come from the PersistentVolume, so they are the same for every Pod using it, except for two settings that come from the Pod:
   * **Read-only access.** A Pod that mounts the volume read-only, with `readOnly: true` under `persistentVolumeClaim` in its `volumes`, can't share a process with a Pod that mounts it read-write. `readOnly` in a container's `volumeMounts` doesn't affect sharing, because kubelet applies it to that container's mount only.
   * **`fsGroup`.** The `fsGroup` in each Pod's security context must be the same, or unset in all of them.
+
+  The PersistentVolume's mount options are fixed on a node when the volume is first mounted there. After you edit them, Pods already running keep the old options, and a new Pod on that node mounts only once every Pod using the volume there is gone. On other nodes, new Pods mount with the new options. To change a PersistentVolume's mount options, create a new PersistentVolume, as [Using different PV configuration values](CONFIGURATION.md#using-different-pv-configuration-values) shows.
 * **Authentication source** (`authenticationSource` in the volume attributes, `driver` or `pod`). Since this is set on the PersistentVolume, it is always the same.
 * **For pod-level credentials** (`authenticationSource: pod`), each Pod must also have the same:
   * namespace,
@@ -57,4 +59,4 @@ To run workloads with different settings on the same node at the same time, give
 
 * **Each PersistentVolume needs a unique `volumeHandle`.** Kubernetes identifies a volume on a node by its `volumeHandle`. If two PersistentVolumes with the same `volumeHandle` are used on the same node, the second fails to mount with an error saying the `volumeHandle` is already used on the node by another PersistentVolume.
 * **A shared volume counts once against the node's volume limit.** `maxVolumesPerNode` limits distinct PersistentVolumes per node, so a second Pod using a volume that's already mounted on the node doesn't use another slot.
-* **Pods sharing a process share its resources.** The memory target is per volume, not per Pod, and every Mountpoint process on the node shares the mounter's CPU. See [Memory Configuration](MEMORY.md).
+* **Pods sharing a process share its resources.** The memory target is per volume, not per Pod, and every Mountpoint process on the node shares the Mountpoint Runner's CPU. See [Memory Configuration](MEMORY.md).

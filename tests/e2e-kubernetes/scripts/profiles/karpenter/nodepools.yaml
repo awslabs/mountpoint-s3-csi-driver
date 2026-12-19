@@ -50,8 +50,8 @@ spec:
         - key: karpenter.sh/capacity-type
           operator: In
           values: ["on-demand"]
-        # Keep the 4 GiB c*.large types, the cheapest: the mounter's default 4Gi memory request doesn't fit on them,
-        # so they check that Karpenter accounts for the mounter.
+        # Keep the 4 GiB c*.large types, the cheapest: the Mountpoint Runner Pod's default 4Gi memory request doesn't fit on them,
+        # so they check that Karpenter accounts for the Mountpoint Runner Pod.
         - key: karpenter.k8s.aws/instance-category
           operator: In
           values: ["c", "m", "r"]

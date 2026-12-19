@@ -11,8 +11,8 @@ import (
 	"k8s.io/klog/v2"
 )
 
-// consumeErrorFile reads and removes the error file the mounter wrote for a mount. It returns the reason
-// and whether a file was read. The mounter bounds the file with its --stderr-capacity. A file with no content still
+// consumeErrorFile reads and removes the error file the Mountpoint Runner wrote for a mount. It returns the reason
+// and whether a file was read. The Mountpoint Runner bounds the file with its --stderr-capacity. A file with no content still
 // counts; one that cannot be opened does not, so a poller tries again. A removal error is
 // returned with the reason.
 func consumeErrorFile(errFilePath string) (string, bool, error) {

@@ -66,7 +66,7 @@ func newAddonInstall(ctx context.Context, f *framework.Framework) *addonInstall 
 			" aws eks update-addon --cluster-name %s --addon-name %s --configuration-values <its values before that run, '{}' for none>"+
 			" (refused while UPDATING: first kubectl delete pod -n %s -l %s), then kubectl delete pod -n %[5]s -l %[6]s,"+
 			" then once describe-addon reports ACTIVE, aws eks untag-resource --resource-arn %[7]s --tag-keys %[2]s",
-			driverAddonName, e2eUpgradedTag, ClusterName, driverAddonName, csiDriverDaemonSetNamespace, mounterPodLabel, a.arn))
+			driverAddonName, e2eUpgradedTag, ClusterName, driverAddonName, csiDriverDaemonSetNamespace, mountpointRunnerPodLabel, a.arn))
 	}
 	return a
 }
@@ -87,7 +87,7 @@ func (a *addonInstall) apply(ctx context.Context, values map[string]any) {
 }
 
 // updateTo updates the add-on's configuration values and waits until EKS has applied them, seconds after accepting them:
-// a mounter pod replaced before then restarts from its old template, which its OnDelete DaemonSet then never rolls out.
+// a Mountpoint Runner Pod replaced before then restarts from its old template, which its OnDelete DaemonSet then never rolls out.
 func (a *addonInstall) updateTo(ctx context.Context, configuration string) {
 	GinkgoHelper()
 	By("Updating the driver's add-on to configuration values " + configuration)
@@ -209,7 +209,7 @@ func (a *addonInstall) restore(ctx context.Context, f *framework.Framework) {
 	framework.ExpectNoError(err, "untagging add-on %q %s", driverAddonName, e2eUpgradedTag)
 }
 
-// driverDaemonSets returns the driver's s3-csi-node and mounter DaemonSets: the default pair's, and one of each per
+// driverDaemonSets returns the driver's s3-csi-node and Mountpoint Runner DaemonSets: the default pair's, and one of each per
 // additionalDaemonSets entry.
 func driverDaemonSets(ctx context.Context, f *framework.Framework) ([]appsv1.DaemonSet, error) {
 	list, err := f.ClientSet.AppsV1().DaemonSets(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{})
@@ -217,7 +217,7 @@ func driverDaemonSets(ctx context.Context, f *framework.Framework) ([]appsv1.Dae
 		return nil, err
 	}
 	return slices.DeleteFunc(list.Items, func(ds appsv1.DaemonSet) bool {
-		return !strings.HasPrefix(ds.Name, csiDriverDaemonSetName) && !strings.HasPrefix(ds.Name, mounterDaemonSetName)
+		return !strings.HasPrefix(ds.Name, csiDriverDaemonSetName) && !strings.HasPrefix(ds.Name, mountpointRunnerDaemonSetName)
 	}), nil
 }
 

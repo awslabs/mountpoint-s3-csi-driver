@@ -113,7 +113,7 @@ func createUnremovableCacheEntry(t *testing.T, cacheDir, entryName string) {
 	t.Helper()
 	// Assert, not skip: CI is unprivileged, so a root run must fail loudly rather than lose this case.
 	assert.Equals(t, false, os.Geteuid() == 0)
-	// Without CAP_DAC_OVERRIDE, which the test user lacks and the mounter holds, nothing can be unlinked from a read-only directory.
+	// Without CAP_DAC_OVERRIDE, which the test user lacks and the Mountpoint Runner holds, nothing can be unlinked from a read-only directory.
 	lockedDir := filepath.Join(cacheDir, entryName, "mountpoint-cache")
 	assert.NoError(t, os.MkdirAll(lockedDir, 0700))
 	assert.NoError(t, os.WriteFile(filepath.Join(lockedDir, "block"), []byte("x"), 0600))
@@ -175,7 +175,7 @@ func TestHandleConnection_PropagatesOptionsToRunner(t *testing.T) {
 	assert.Equals(t, []string{"AWS_REGION=us-west-2"}, cmd.Env)
 	assert.Equals(t, 1, len(fr.handles[0].extraFds)) // FD was passed
 
-	// The credentials must reach the child, or it would run as the mounter's root with no isolation.
+	// The credentials must reach the child, or it would run as the Mountpoint Runner's root with no isolation.
 	cred := cmd.SysProcAttr.Credential
 	assert.Equals(t, uint32(65536), cred.Uid)
 	assert.Equals(t, uint32(65536), cred.Gid)
@@ -401,7 +401,7 @@ func TestProcessManager_Launch_TracksNothingWhenStartFails(t *testing.T) {
 }
 
 func TestProcessManager_Launch_MaxCacheSize(t *testing.T) {
-	// What the driver sends; the mounter replaces it with its own directory for the mount.
+	// What the driver sends; the Mountpoint Runner replaces it with its own directory for the mount.
 	const cacheArg = "--cache"
 
 	testCases := []struct {
@@ -502,7 +502,7 @@ func TestProcessManager_Launch_CacheDir(t *testing.T) {
 			t.Run(fmt.Sprintf("cached=%t", cached), func(t *testing.T) {
 				fr := &fakeProcessRunner{}
 				pm, cacheDir := newProcessManagerWithCache(t, fr, cacheLimit{strategy: cacheLimitNone})
-				// What a killed Mountpoint of an earlier mounter pod left as this UID, and as another, marked as at startup.
+				// What a killed Mountpoint of an earlier Mountpoint Runner Pod left as this UID, and as another, marked as at startup.
 				leftoverBlock := filepath.Join(cacheDir, dirName, "mountpoint-cache", "block")
 				assert.NoError(t, os.MkdirAll(filepath.Dir(leftoverBlock), 0700))
 				assert.NoError(t, os.WriteFile(leftoverBlock, []byte("x"), 0600))
@@ -1027,7 +1027,7 @@ func TestProcessManager_Launch_MultipleProcesses(t *testing.T) {
 
 	for i, id := range []string{"mount-a", "mount-b", "mount-c"} {
 		dev := mountertest.OpenDevNull(t)
-		// Distinct UIDs, as the mounter refuses a UID a running mount holds.
+		// Distinct UIDs, as the Mountpoint Runner refuses a UID a running mount holds.
 		uid := uint32(65536 + i)
 		err := pm.Launch(id, "/usr/bin/mount-s3", mountoptions.Options{
 			Uid:        uid,
@@ -1169,7 +1169,7 @@ func TestProcessManager_Launch_DuplicateUID_Rejected(t *testing.T) {
 }
 
 func TestProcessManager_RemoveCacheVolumeEntry(t *testing.T) {
-	t.Run("fails when the mounter has no cache volume", func(t *testing.T) {
+	t.Run("fails when the Mountpoint Runner has no cache volume", func(t *testing.T) {
 		pm := NewProcessManager(t.TempDir(), "", &fakeProcessRunner{}, memoryLimit{strategy: memoryLimitNone}, cacheLimit{strategy: cacheLimitNone})
 		if err := pm.removeCacheVolumeEntry("uid-65536"); err == nil {
 			t.Fatal("expected removeCacheVolumeEntry to refuse an empty cache volume")
@@ -1508,7 +1508,7 @@ func TestProcessManager_Launch_RejectsCredentialsOutsideTheAllocatorRange(t *tes
 	}
 }
 
-// The mounter receives a mount's credentials in the options csi-node sends, and passes them to Mountpoint
+// The Mountpoint Runner receives a mount's credentials in the options csi-node sends, and passes them to Mountpoint
 // in its environment. Across the whole lifecycle (receive, launch, Mountpoint failing, shutdown) it logs
 // the mount ID and bucket, never the environment.
 func TestHandleConnection_LogsNoCredentials(t *testing.T) {

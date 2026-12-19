@@ -38,11 +38,11 @@ type Options struct {
 	BucketName string   `json:"bucketName"`
 	Args       []string `json:"args"`
 	Env        []string `json:"env"`
-	// VolumeId is a unique mount identifier used by the daemonset mounter for child process
+	// VolumeId is a unique mount identifier used by the Mountpoint Runner for child process
 	// tracking and error file naming. In daemonset mode this is "<podUID>-<volumeId>".
-	// With pod sharing it'll be "volumeID" (PersistentVolume: metadata.name).
+	// With process sharing it'll be "volumeID" (PersistentVolume: metadata.name).
 	VolumeId string `json:"volumeId,omitempty"`
-	// Uid and Gid are the process credentials the mounter must give the Mountpoint process it
+	// Uid and Gid are the process credentials the Mountpoint Runner must give the Mountpoint process it
 	// spawns, so the kernel isolates it from every other Mountpoint on the node.
 	Uid uint32 `json:"uid"`
 	Gid uint32 `json:"gid"`
@@ -90,7 +90,7 @@ const unixSocketDialRetryInterval = 5 * time.Millisecond
 // dialWithRetry tries to connect to Unix socket `sockPath` with retries until `ctx` is cancelled or hits the deadline.
 // It retries on two errors:
 //   - [syscall.ENOENT] returned when the Unix socket does not exists,
-//     which might be the case until Mountpoint Pod calls [Recv].
+//     which might be the case until the Mountpoint Runner calls [Recv].
 //   - [syscall.ECONNREFUSED] returned when the Unix socket exists, but no one accepts the connection yet,
 //     which might be the case between the calls [net.Listen] and [net.Listener.Accept] in [Recv].
 func dialWithRetry(ctx context.Context, sockPath string) (*net.UnixConn, error) {

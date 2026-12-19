@@ -1,23 +1,23 @@
 {{- range $pair := (include "aws-mountpoint-s3-csi-driver.daemonsetPairs" . | fromJson).pairs }}
-{{- $mounter := $pair.mounter }}
+{{- $runner := $pair.mountpointRunner }}
 {{- $node := $pair.node }}
 {{- $where := $pair.where }}
 {{- with $ }}
 
 {{- /* ================================ Inputs ================================ */}}
-{{- $resources := $mounter.resources | default dict }}
+{{- $resources := $runner.resources | default dict }}
 {{- $requests := $resources.requests | default dict }}
-{{- $maxVolumes := int $mounter.maxVolumesPerNode }}
-{{- /* Falls back to 4 when logLevel is unset or null, since an empty --v= fails the mounter's flag parsing at
+{{- $maxVolumes := int $runner.maxVolumesPerNode }}
+{{- /* Falls back to 4 when logLevel is unset or null, since an empty --v= fails the Mountpoint Runner's flag parsing at
        startup. Not `default`, which would also override an explicit 0. */}}
-{{- $logLevel := $mounter.logLevel }}
+{{- $logLevel := $runner.logLevel }}
 {{- if kindIs "invalid" $logLevel }}
 {{- $logLevel = 4 }}
 {{- end }}
 {{- $strategies := list "equalSplit" "none" }}
-{{- $memoryStrategy := $mounter.memoryLimitStrategy | default "" }}
-{{- $cacheEnabled := and (hasKey $mounter "cache") (not (kindIs "invalid" $mounter.cache)) }}
-{{- $cache := $mounter.cache | default dict }}
+{{- $memoryStrategy := $runner.memoryLimitStrategy | default "" }}
+{{- $cacheEnabled := and (hasKey $runner "cache") (not (kindIs "invalid" $runner.cache)) }}
+{{- $cache := $runner.cache | default dict }}
 {{- $cacheEmptyDir := $cache.emptyDir | default dict }}
 {{- $cacheEphemeral := $cache.ephemeral | default dict }}
 {{- $cacheMedium := $cacheEmptyDir.medium | default "" }}
@@ -81,25 +81,25 @@
 {{- fail (printf "%s: memoryLimitStrategy must be one of %v, got %q. \"equalSplit\" gives every Mountpoint process on the node an equal share of resources.requests.memory as its --memory-target; \"none\" leaves --memory-target to each PV's mountOptions." $where $strategies $memoryStrategy) }}
 {{- end }}
 {{- if eq $memoryStrategy "equalSplit" }}
-{{- /* equalSplit reserves 64 MiB of the container's memory request for the mounter's own process, then
+{{- /* equalSplit reserves 64 MiB of the container's memory request for the Mountpoint Runner's own process, then
        divides the rest by maxVolumesPerNode, so both inputs are required. */}}
 {{- if not $requests.memory }}
-{{- fail (printf "%s: resources.requests.memory is required when memoryLimitStrategy=equalSplit, which divides it between the maxVolumesPerNode Mountpoint processes the mounter hosts to give each a --memory-target. Set memoryLimitStrategy=none to leave --memory-target to each PV's mountOptions." $where) }}
+{{- fail (printf "%s: resources.requests.memory is required when memoryLimitStrategy=equalSplit, which divides it between the maxVolumesPerNode Mountpoint processes the Mountpoint Runner hosts to give each a --memory-target. Set memoryLimitStrategy=none to leave --memory-target to each PV's mountOptions." $where) }}
 {{- end }}
 {{- if le $maxVolumes 0 }}
 {{- fail (printf "%s: maxVolumesPerNode is required and must be greater than 0 when memoryLimitStrategy=equalSplit, got %d: it is the divisor for resources.requests.memory. Set memoryLimitStrategy=none to leave --memory-target to each PV's mountOptions." $where $maxVolumes) }}
 {{- end }}
 {{- /* Fail early on a request that cannot work. Best-effort only: a quantity this chart cannot parse
-       skips these checks, and the mounter re-checks at runtime regardless. */}}
+       skips these checks, and the Mountpoint Runner re-checks at runtime regardless. */}}
 {{- $budgetBytes := include "aws-mountpoint-s3-csi-driver.quantityBytes" $requests.memory }}
 {{- if $budgetBytes }}
 {{- $budgetMiB := sub (sub (divf (float64 $budgetBytes) 1048576.0 | floor | int64) 64) (int64 $tmpfsMiB) }}
 {{- if le (int64 $budgetMiB) 0 }}
-{{- fail (printf "%s: resources.requests.memory (%v) is at or below the 64 MiB the mounter reserves for its own process%s, leaving nothing for Mountpoint. Raise resources.requests.memory%s." $where $requests.memory $tmpfsReserved $tmpfsRemedy) }}
+{{- fail (printf "%s: resources.requests.memory (%v) is at or below the 64 MiB the Mountpoint Runner reserves for its own process%s, leaving nothing for Mountpoint. Raise resources.requests.memory%s." $where $requests.memory $tmpfsReserved $tmpfsRemedy) }}
 {{- end }}
 {{- $shareMiB := div (int64 $budgetMiB) $maxVolumes }}
 {{- if lt (int64 $shareMiB) 512 }}
-{{- fail (printf "%s: resources.requests.memory (%v) leaves %d MiB after the 64 MiB reserved for the mounter process%s, which split across maxVolumesPerNode=%d gives %d MiB per Mountpoint process, below Mountpoint's minimum --memory-target of 512 MiB. Raise resources.requests.memory or lower maxVolumesPerNode%s." $where $requests.memory $budgetMiB $tmpfsReserved $maxVolumes $shareMiB $tmpfsRemedy) }}
+{{- fail (printf "%s: resources.requests.memory (%v) leaves %d MiB after the 64 MiB reserved for the Mountpoint Runner process%s, which split across maxVolumesPerNode=%d gives %d MiB per Mountpoint process, below Mountpoint's minimum --memory-target of 512 MiB. Raise resources.requests.memory or lower maxVolumesPerNode%s." $where $requests.memory $budgetMiB $tmpfsReserved $maxVolumes $shareMiB $tmpfsRemedy) }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -109,39 +109,39 @@
 kind: DaemonSet
 apiVersion: apps/v1
 metadata:
-  name: s3-csi-mounter{{ with $pair.name }}-{{ . }}{{ end }}
+  name: s3-csi-mountpoint-runner{{ with $pair.name }}-{{ . }}{{ end }}
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "aws-mountpoint-s3-csi-driver.labels" . | nindent 4 }}
 spec:
   updateStrategy:
     # OnDelete, as replacing this pod breaks every active mount on its node. A helm upgrade or rollback leaves each
-    # mounter pod on its previous version until the pod is deleted and recreated.
+    # Mountpoint Runner Pod on its previous version until the pod is deleted and recreated.
     type: OnDelete
   selector:
     matchLabels:
-      app: s3-csi-mounter
+      app: s3-csi-mountpoint-runner
       {{- include "aws-mountpoint-s3-csi-driver.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        app: s3-csi-mounter
-        # The node pod reads this from its mounter and advertises it to the scheduler.
+        app: s3-csi-mountpoint-runner
+        # The node pod reads this from its Mountpoint Runner Pod and advertises it to the scheduler.
         s3.csi.aws.com/max-volumes-per-node: {{ $maxVolumes | quote }}
         {{- include "aws-mountpoint-s3-csi-driver.labels" . | nindent 8 }}
-        {{- with $mounter.podLabels }}
+        {{- with $runner.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
-      {{- with merge (dict) ($mounter.podAnnotations | default dict) (.Values.podAnnotations | default dict) }}
+      {{- with merge (dict) ($runner.podAnnotations | default dict) (.Values.podAnnotations | default dict) }}
       annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
-      # The mounter runs mount-s3 only; it needs no node network namespace. With hostNetwork: false
+      # The Mountpoint Runner runs mount-s3 only; it needs no node network namespace. With hostNetwork: false
       # IMDS (169.254.169.254) is unreachable unless the node's IMDS hop limit is >= 2, keeping node
       # credentials out of reach of this unprivileged pod.
       hostNetwork: false
-      # The mounter never calls the Kubernetes API, so it needs no ServiceAccount token mounted.
+      # The Mountpoint Runner never calls the Kubernetes API, so it needs no ServiceAccount token mounted.
       automountServiceAccountToken: false
       nodeSelector:
         kubernetes.io/os: linux
@@ -174,11 +174,11 @@ spec:
       {{- end }}
       {{- end }}
       containers:
-      - name: mounter
+      - name: mountpoint-runner
         image: {{ include "csiDriverImageName" . }}
         imagePullPolicy: {{ .Values.image.pullPolicy }}
         command:
-          - /bin/aws-s3-csi-daemonset-mounter
+          - /bin/aws-s3-csi-mountpoint-runner
         args:
           - --comm-dir=/comm
           - --mountpoint-bin-dir=/mountpoint-s3/bin
@@ -194,18 +194,18 @@ spec:
         env:
           {{- /* Memory target */}}
           {{- if $requests.memory }}
-          - name: MOUNTER_MEMORY_REQUEST_BYTES
+          - name: MOUNTPOINT_RUNNER_MEMORY_REQUEST_BYTES
             valueFrom:
               resourceFieldRef:
-                containerName: mounter
+                containerName: mountpoint-runner
                 resource: requests.memory
                 divisor: "1"
           {{- end }}
           {{- /* Cache limit */}}
           {{- if $cacheCapacity }}
           {{- /* resourceFieldRef covers container resources only, not a volume's size, so the quantity is
-                 templated in and parsed by the mounter. */}}
-          - name: MOUNTER_CACHE_CAPACITY
+                 templated in and parsed by the Mountpoint Runner. */}}
+          - name: MOUNTPOINT_RUNNER_CACHE_CAPACITY
             value: {{ $cacheCapacity | quote }}
           {{- end }}
         {{- end }}
@@ -237,13 +237,13 @@ spec:
           - name: cache
             mountPath: /cache
           {{- end }}
-        {{- with $mounter.resources }}
+        {{- with $runner.resources }}
         resources:
           {{- toYaml . | nindent 12 }}
         {{- end }}
       volumes:
       # Holds every mount's credentials, so it is a tmpfs and they never reach the node's disk. Each file's
-      # pages are charged to the container that writes it: the CSI node for credentials, the mounter for
+      # pages are charged to the container that writes it: the CSI node for credentials, the Mountpoint Runner for
       # error files. sizeLimit caps the whole tmpfs.
       - name: comm
         emptyDir:

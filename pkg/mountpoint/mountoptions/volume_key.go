@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 )
 
-// errorFileSuffix is appended to a volume's key to name the file the mounter writes when a
+// errorFileSuffix is appended to a volume's key to name the file the Mountpoint Runner writes when a
 // Mountpoint fails to start.
 const errorFileSuffix = ".error"
 
@@ -21,7 +21,7 @@ func VolumeKey(volumeID string) string {
 }
 
 // ErrorFileName returns the name of the error file for a volume, relative to the comm directory.
-// The mounter writes it and s3-csi-node reads it, so both must use this function.
+// The Mountpoint Runner writes it and s3-csi-node reads it, so both must use this function.
 func ErrorFileName(volumeID string) string {
 	return VolumeKey(volumeID) + errorFileSuffix
 }

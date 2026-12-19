@@ -1,5 +1,5 @@
 # A workload pinned to one kind of node in a mixed fleet, so its volume is served with that node's
-# mounter settings.
+# Mountpoint Runner settings.
 #
 # Install the driver with a pair for the bigmem Karpenter NodePool, and the default pair narrowed to
 # the general NodePool so no node matches both:
@@ -12,7 +12,7 @@
 #       node:
 #         nodeSelector:
 #           karpenter.sh/nodepool: bigmem
-#       mounter:
+#       mountpointRunner:
 #         maxVolumesPerNode: 32
 #         resources:
 #           requests:
@@ -25,7 +25,7 @@
 # running on them.
 #
 # The PV needs no node affinity: the volume is mounted on whatever node the Pod is scheduled to, by
-# that node's pair. The Pod's nodeSelector puts it on a bigmem node, so s3-csi-mounter-bigmem serves it.
+# that node's pair. The Pod's nodeSelector puts it on a bigmem node, so s3-csi-mountpoint-runner-bigmem serves it.
 #
 # See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/MIXED_FLEET_CONFIG.md
 apiVersion: v1

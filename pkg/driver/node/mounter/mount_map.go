@@ -41,6 +41,11 @@ type MountParams struct {
 // existing mount's params. Returns nil if sharing is allowed, or an error describing
 // the first incompatibility found.
 func (existing *MountParams) ValidateCompatibility(incoming *MountParams) error {
+	// A PV recreated under the same name with a new volumeHandle must not share the old PV's mount.
+	if existing.VolumeHandle != incoming.VolumeHandle {
+		return fmt.Errorf("volumeHandle mismatch: existing=%q, incoming=%q",
+			existing.VolumeHandle, incoming.VolumeHandle)
+	}
 	if !slices.Equal(existing.MountOptions, incoming.MountOptions) {
 		return fmt.Errorf("mount options mismatch: existing=%v, incoming=%v",
 			existing.MountOptions, incoming.MountOptions)
@@ -110,12 +115,12 @@ type MountEntry struct {
 	SourcePath string
 
 	// VolumeID is the PV name, used as the sharing key, credential directory name,
-	// error file name, and mount identifier when communicating with the secondary daemonset.
+	// error file name, and mount identifier when communicating with the Mountpoint Runner.
 	VolumeID string
 
 	// CommDir is the comm directory path at the time this mount was created.
 	// Cleanup uses this to ensure resources are cleaned in the same location where they were
-	// provisioned, avoiding mismatches if the mounter pod restarts between mount and unmount.
+	// provisioned, avoiding mismatches if the Mountpoint Runner Pod restarts between mount and unmount.
 	CommDir string
 
 	// Params records the mount parameters for validation of subsequent share requests.
@@ -157,7 +162,7 @@ func NewMountMap() *MountMap {
 
 // ClaimHandle records that volumeID (a PV name) uses volumeHandle on this node, erroring if a
 // different PV already holds it. Kubernetes identifies a CSI volume by its handle, so two PVs
-// sharing one on a node collide. Idempotent for the same PV (republish / pod-sharing).
+// sharing one on a node collide. Idempotent for the same PV (republish / process sharing).
 func (m *MountMap) ClaimHandle(volumeHandle, volumeID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -210,7 +215,7 @@ func (m *MountMap) Range(fn func(volumeID string, entry *MountEntry) bool) {
 	})
 }
 
-// V3SourceMountDirName is the name of the V3 (daemonset-mounter) source mount directory.
+// V3SourceMountDirName is the name of the V3 (Mountpoint Runner) source mount directory.
 // V3 uses "v3_mnt" to keep its source mounts separate from V2 (pod-mounter) mounts which
 // live under "mnt". This separation lets the V2->V3 upgrade path definitively distinguish
 // legacy V2 mounts (under "mnt", leaf = mounter pod name) from V3 mounts (under "v3_mnt",

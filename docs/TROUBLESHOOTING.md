@@ -175,46 +175,50 @@ With [`preventPodSchedulingIfMissing`](./CONFIGURATION.md#prevent-scheduling-on-
   The driver doesn't run on nodes that `node.affinity` or `node.nodeSelector` exclude, or on nodes with taints it doesn't tolerate.
 - If the Pod is waiting for Cluster Autoscaler to add a node, check that Cluster Autoscaler runs with `--enable-csi-node-aware-scheduling=true`, and that node groups that scale from zero have the `k8s.io/cluster-autoscaler/node-template/csi-driver` tag with `s3.csi.aws.com` in its value.
 
-## V3 (daemonset mounter mode)
+## V3 (Mountpoint Runner Pods)
 
-A pair is one CSI node and one mounter DaemonSet, which run on the same nodes: `s3-csi-node` and `s3-csi-mounter` from the top-level `node` and `mounter` values, and `s3-csi-node-<name>` and `s3-csi-mounter-<name>` for each `additionalDaemonSets` entry. See [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md).
+A pair is one CSI node and one Mountpoint Runner DaemonSet, which run on the same nodes: `s3-csi-node` and `s3-csi-mountpoint-runner` from the top-level `node` and `mountpointRunner` values, and `s3-csi-node-<name>` and `s3-csi-mountpoint-runner-<name>` for each `additionalDaemonSets` entry. See [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md).
 
 ### My node runs more than one `s3-csi-node` Pod
 
-The node matches more than one pair: two or more `additionalDaemonSets` entries, or an entry and the default pair. The driver supports one CSI node and mounter per node. The `s3-csi-node` Pod that started first keeps working on the node, and the others log "another CSI node on this node holds ... node.lock" and wait. The working one logs `multiple running mounter pods found` every 30 seconds, with the mounter that serves the node's mounts. If no mounter serves any of the node's mounts yet, for example on a new node that matched more than one pair from the start, the `s3-csi-node` Pod can't tell which mounter to use, so new mounts on the node fail until only one mounter runs.
+The node matches more than one pair: two or more `additionalDaemonSets` entries, or an entry and the default pair. The driver supports one CSI node and Mountpoint Runner per node. The `s3-csi-node` Pod that started first keeps working on the node, and the others log "another CSI node on this node holds ... node.lock" and wait. The working one logs `multiple running Mountpoint Runner Pods found` every 30 seconds, with the Mountpoint Runner that serves the node's mounts. If no Mountpoint Runner serves any of the node's mounts yet, for example on a new node that matched more than one pair from the start, the `s3-csi-node` Pod can't tell which Mountpoint Runner to use, so new mounts on the node fail until only one Mountpoint Runner runs.
 
 To recover:
 
-1. Find the mounter that serves each affected node's mounts, and the pair it belongs to. The working `s3-csi-node` Pod is the one that logs `multiple running mounter pods found`; the others log `node.lock`. It names the mounter after `keep using` (or `Using`):
+1. Find the Mountpoint Runner that serves each affected node's mounts, and the pair it belongs to. The working `s3-csi-node` Pod is the one that logs `multiple running Mountpoint Runner Pods found`; the others log `node.lock`. It names the Mountpoint Runner after `keep using` (or `Using`):
    ```bash
    $ kubectl get pods -n kube-system -l app=s3-csi-node --field-selector spec.nodeName=<node-name>
-   $ kubectl logs -n kube-system <s3-csi-node-pod-name> -c s3-plugin | grep "multiple running mounter pods found" | tail -1
-   $ kubectl get pod -n kube-system <mounter-pod-name> -o jsonpath='{.metadata.ownerReferences[0].name}'
+   $ kubectl logs -n kube-system <s3-csi-node-pod-name> -c s3-plugin | grep "multiple running Mountpoint Runner Pods found" | tail -1
+   $ kubectl get pod -n kube-system <mountpoint-runner-pod-name> -o jsonpath='{.metadata.ownerReferences[0].name}'
    ```
-   The last command prints `s3-csi-mounter` for the default pair, or `s3-csi-mounter-<name>` for the `additionalDaemonSets` entry `<name>`. Keep that pair. It may not be the pair of the working `s3-csi-node` Pod; removing that Pod's pair from the node is safe, since the mounts are held by the mounter and the kept pair's `s3-csi-node` Pod takes over when it exits. If no mounter serves the node's mounts, keep any one pair. To keep a different pair, cordon and drain the node first; its mounter then serves no mounts, so you can keep any pair.
+   The last command prints `s3-csi-mountpoint-runner` for the default pair, or `s3-csi-mountpoint-runner-<name>` for the `additionalDaemonSets` entry `<name>`. Keep that pair. It may not be the pair of the working `s3-csi-node` Pod; removing that Pod's pair from the node is safe, since the mounts are held by the Mountpoint Runner and the kept pair's `s3-csi-node` Pod takes over when it exits. If no Mountpoint Runner serves the node's mounts, keep any one pair. To keep a different pair, cordon and drain the node first; its Mountpoint Runner then serves no mounts, so you can keep any pair.
 
-   Change the other pairs' placement (`node.nodeSelector` or `node.affinity`, top-level or `additionalDaemonSets.<name>.node`) so only the kept pair matches these nodes. Their mounters have no mounts there, so you don't need to drain these nodes. A placement change also deletes a pair's mounter on every other node it stops matching, as removing an entry does on all of its nodes, so cordon and drain those nodes first.
+   Change the other pairs' placement (`node.nodeSelector` or `node.affinity`, top-level or `additionalDaemonSets.<name>.node`) so only the kept pair matches these nodes. Their Mountpoint Runners have no mounts there, so you don't need to drain these nodes. A placement change also deletes a pair's Mountpoint Runner on every other node it stops matching, as removing an entry does on all of its nodes, so cordon and drain those nodes first.
 2. Apply the change (`helm upgrade`, or update the EKS add-on's configuration values), then uncordon any nodes you drained, and check the driver is registered again:
    ```bash
    $ kubectl get csinode <node-name> -o jsonpath='{.spec.drivers[*].name}'
    ```
-   <!-- TODO: the EKS add-on path is true once the add-on's configuration schema accepts additionalDaemonSets, which is being added in parallel. -->
 
-### My Pod is stuck at `ContainerCreating` with error "no usable mounter on node"
+### My Pod is stuck at `ContainerCreating` with error "no usable Mountpoint Runner Pod on node"
 
-The S3 volumes on a node are served by the node's mounter Pod (`s3-csi-mounter`, or `s3-csi-mounter-<name>` for an `additionalDaemonSets` entry). While it has none it can use, the node's `s3-csi-node` Pod fails new S3 mounts with this error, which the kubelet retries until it has one. It still unmounts the S3 volumes already on the node, and refreshes the credentials.
+The S3 volumes on a node are served by the node's Mountpoint Runner Pod (`s3-csi-mountpoint-runner`, or `s3-csi-mountpoint-runner-<name>` for an `additionalDaemonSets` entry). While it has none it can use, the node's `s3-csi-node` Pod fails new S3 mounts with this error, which the kubelet retries until it has one. It still unmounts the S3 volumes already on the node, and refreshes the credentials.
 
-To see why the node has no mounter it can use:
+To see why the node has no Mountpoint Runner it can use:
 
 ```bash
-$ kubectl get pods -n kube-system -l app=s3-csi-mounter -o wide
-$ kubectl describe pod -n kube-system <mounter-pod-name>
+$ kubectl get pods -n kube-system -l app=s3-csi-mountpoint-runner -o wide
+$ kubectl describe pod -n kube-system <mountpoint-runner-pod-name>
 ```
 
-- A `Pending` mounter usually doesn't fit on its node: its events show `Insufficient memory` or `Insufficient cpu` when the node has less free than its pair's `mounter.resources.requests`. Free up the node, use larger nodes for that pair, or lower its `resources.requests`.
-- More than one mounter Pod on the node means more than one pair matches it: see [My node runs more than one `s3-csi-node` Pod](#my-node-runs-more-than-one-s3-csi-node-pod).
+- A `Pending` Mountpoint Runner usually doesn't fit on its node: its events show `Insufficient memory` or `Insufficient cpu` when the node has less free than its pair's `mountpointRunner.resources.requests`. Free up the node, use larger nodes for that pair, or lower its `resources.requests`.
+- A `Pending` Mountpoint Runner with an `ephemeral` cache may be waiting for its cache volume. The Mountpoint Runner Pod's events, or those of its PVC, `<mountpoint-runner-pod-name>-cache`, say why: for example, a misspelled `storageClassName`, a StorageClass whose provisioner isn't installed, or no free local PV on the node.
+  ```bash
+  $ kubectl describe pvc -n kube-system <mountpoint-runner-pod-name>-cache
+  ```
+  If you fix the `cache` values, delete the `Pending` Mountpoint Runner Pod so it's recreated with them, since the Mountpoint Runner uses the `OnDelete` update strategy. A `Pending` Mountpoint Runner serves no mounts, so deleting it breaks nothing.
+- More than one Mountpoint Runner Pod on the node means more than one pair matches it: see [My node runs more than one `s3-csi-node` Pod](#my-node-runs-more-than-one-s3-csi-node-pod).
 
-Until a mounter runs, the node's volume limit is its pair's `mounter.maxVolumesPerNode`. When the mounter runs, it becomes that mounter's `maxVolumesPerNode`. On EKS 1.34 and later, and Kubernetes 1.35 and later, the kubelet reads the new limit within 10 seconds. On earlier versions, the kubelet reads it only when `s3-csi-node` starts, so if the `s3-csi-node` Pod logs "the volume limit kubelet has for node", restart it:
+Until a Mountpoint Runner runs, the node's volume limit is its pair's `mountpointRunner.maxVolumesPerNode`. When the Mountpoint Runner runs, it becomes that Mountpoint Runner's `maxVolumesPerNode`. On EKS 1.34 and later, and Kubernetes 1.35 and later, the kubelet reads the new limit within 10 seconds. On earlier versions, the kubelet reads it only when `s3-csi-node` starts, so if the `s3-csi-node` Pod logs "the volume limit kubelet has for node", restart it:
 
 ```bash
 $ kubectl delete pod -n kube-system -l app=s3-csi-node --field-selector spec.nodeName=<node-name>
@@ -222,15 +226,14 @@ $ kubectl delete pod -n kube-system -l app=s3-csi-node --field-selector spec.nod
 
 ### My Pod fails to mount with "has no cache volume"
 
-The PV requests a local cache (`cache: enabled` in its `volumeAttributes`), but the node's mounter Pod (`s3-csi-mounter`, or `s3-csi-mounter-<name>` for an `additionalDaemonSets` entry) has no cache volume. If the Pod should run on nodes whose pair has a cache, give it a `nodeSelector` or node affinity for them instead. To give this node's mounter a cache:
+The PV requests a local cache (`cache: enabled` in its `volumeAttributes`), but the node's Mountpoint Runner Pod (`s3-csi-mountpoint-runner`, or `s3-csi-mountpoint-runner-<name>` for an `additionalDaemonSets` entry) has no cache volume. If the Pod should run on nodes whose pair has a cache, give it a `nodeSelector` or node affinity for them instead. To give this node's Mountpoint Runner a cache:
 
-1. Add `mounter.cache`, or `additionalDaemonSets.<name>.mounter.cache` for the entry whose nodes need it, to the driver's values, and apply the change (`helm upgrade`, or update the EKS add-on's configuration values). See [CACHING.md](CACHING.md).
-   <!-- TODO: the EKS add-on path is true once its schema accepts additionalDaemonSets. -->
-2. The mounter uses the `OnDelete` update strategy, so replace the mounter Pod on each node that needs the cache. Replacing it breaks every S3 mount on the node, so drain the node first: see [Replacing a node's mounter](UPGRADING.md#replacing-a-nodes-mounter).
+1. Add `mountpointRunner.cache`, or `additionalDaemonSets.<name>.mountpointRunner.cache` for the entry whose nodes need it, to the driver's values, and apply the change (`helm upgrade`, or update the EKS add-on's configuration values). See [CACHING.md](CACHING.md).
+2. The Mountpoint Runner uses the `OnDelete` update strategy, so replace the Mountpoint Runner Pod on each node that needs the cache. Replacing it breaks every S3 mount on the node, so drain the node first: see [Replacing a node's Mountpoint Runner Pod](UPGRADING.md#replacing-a-nodes-mountpoint-runner-pod).
 
 ### My workload Pod gets "Transport endpoint is not connected" errors
 
-The Mountpoint process serving the volume on that node has stopped. Usually the node's mounter Pod (`s3-csi-mounter`, or `s3-csi-mounter-<name>` for an `additionalDaemonSets` entry) restarted or was replaced, which stops every volume that mounter serves. The Pod keeps its broken mount, and the CSI driver doesn't mount it again. The driver reports this once per volume of the Pod, as a `FailedMount` Warning event saying "Mountpoint has stopped; delete and recreate this pod to remount the volume" (check `kubectl describe pod`), and once more if `s3-csi-node` restarts. Events expire after the cluster's event TTL, 1 hour by default, but the node's `s3-csi-node` log repeats the message each time kubelet republishes the volume:
+The Mountpoint process serving the volume on that node has stopped. Usually the node's Mountpoint Runner Pod (`s3-csi-mountpoint-runner`, or `s3-csi-mountpoint-runner-<name>` for an `additionalDaemonSets` entry) restarted or was replaced, which stops every volume that Mountpoint Runner serves. The Pod keeps its broken mount, and the CSI driver doesn't mount it again. The driver reports this once per volume of the Pod, as a `FailedMount` Warning event saying "Mountpoint has stopped; delete and recreate this pod to remount the volume" (check `kubectl describe pod`), and once more if `s3-csi-node` restarts. Events expire after the cluster's event TTL, 1 hour by default, but the node's `s3-csi-node` log repeats the message each time kubelet republishes the volume:
 
 ```bash
 $ kubectl logs -n kube-system <s3-csi-node-pod-name> -c s3-plugin | grep "Mountpoint has stopped"
@@ -238,14 +241,14 @@ $ kubectl logs -n kube-system <s3-csi-node-pod-name> -c s3-plugin | grep "Mountp
 
 Each line names the volume and the Pod, usually as `<namespace>/<name> (<uid>)`. Delete and recreate those Pods; when they start again, they get a new mount.
 
-To find out why Mountpoint stopped, check the mounter Pod's logs. The mounter runs Mountpoint in foreground mode, so Mountpoint emits its logs to stdout ([Mountpoint logging](https://github.com/awslabs/mountpoint-s3/blob/main/doc/LOGGING.md)), and every mounter line about a volume contains `[<pv-name>]`. When a volume's Mountpoint exits, the mounter logs `[<pv-name>] Mountpoint (UID <uid>) exited with code <code>` or `... was killed by signal <signal>`, or `... exited cleanly` for exit code 0. If there is no such line, the whole mounter container stopped, for example because it ran out of memory; check the mounter Pod's `Last State` and its reason (for example `OOMKilled`):
+To find out why Mountpoint stopped, check the Mountpoint Runner Pod's logs. The Mountpoint Runner runs Mountpoint in foreground mode, so Mountpoint emits its logs to stdout ([Mountpoint logging](https://github.com/awslabs/mountpoint-s3/blob/main/doc/LOGGING.md)), and every Mountpoint Runner line about a volume contains `[<pv-name>]`. When a volume's Mountpoint exits, the Mountpoint Runner logs `[<pv-name>] Mountpoint (UID <uid>) exited with code <code>` or `... was killed by signal <signal>`, or `... exited cleanly` for exit code 0. If there is no such line, the whole Mountpoint Runner container stopped, for example because it ran out of memory; check the Mountpoint Runner Pod's `Last State` and its reason (for example `OOMKilled`):
 
 ```bash
-$ kubectl logs -n kube-system <mounter-pod-name> -c mounter | grep -F '[<pv-name>]'
-$ kubectl describe pod -n kube-system <mounter-pod-name>
+$ kubectl logs -n kube-system <mountpoint-runner-pod-name> -c mountpoint-runner | grep -F '[<pv-name>]'
+$ kubectl describe pod -n kube-system <mountpoint-runner-pod-name>
 ```
 
-If the mounter container restarted, add `--previous` to read its logs from before the restart. If the mounter Pod was deleted and recreated (for example to finish an upgrade, since the mounter DaemonSet uses the `OnDelete` update strategy, or after its pair stopped matching the node), its earlier logs are only in your cluster's log collection, if you have one.
+If the Mountpoint Runner container restarted, add `--previous` to read its logs from before the restart. If the Mountpoint Runner Pod was deleted and recreated (for example to finish an upgrade, since the Mountpoint Runner DaemonSet uses the `OnDelete` update strategy, or after its pair stopped matching the node), its earlier logs are only in your cluster's log collection, if you have one.
 
 ### My `s3-csi-node` Pod logs "another CSI node on this node holds ... node.lock"
 

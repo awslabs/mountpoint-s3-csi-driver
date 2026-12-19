@@ -121,22 +121,22 @@ controller:
   replicaCount: 1
 
 mountpointPod:
-  # NOTE: `namespace` is still required: the CSI node and the controller use it to find the V2 Mountpoint Pods left
-  # from before an upgrade.
+  # With supportLegacyPodMounts: true (the default), the CSI node and the controller look in this namespace for the V2
+  # Mountpoint Pods left from before an upgrade. With it false, nothing uses it.
   namespace: mount-s3
   # If creating the namespace yourself, review the namespace definition in this Helm chart to follow the best practices.
   # For example, this chart enforces that pods in the namespace are bound by the 'restricted' pod security standard.
-  # This allows us to restrict the pods that the driver's node daemon has privileges to create.
+  # The driver creates no Pods in it: the CSI node only reads the V2 Mountpoint Pods left in it, and the controller cleans them up.
   createNamespace: true
 
 nameOverride: ""
 fullnameOverride: ""
 
 customLabels: {}
-# Annotations for every driver pod. A pod's own podAnnotations (node, mounter, controller) win on the same key.
+# Annotations for every driver pod. A pod's own podAnnotations (node, mountpointRunner, controller) win on the same key.
 podAnnotations: {}
 
-# Image pull secrets for every driver Pod: the CSI node, mounter and controller Pods.
+# Image pull secrets for every driver Pod: the CSI node, Mountpoint Runner and controller Pods.
 imagePullSecrets: []
 
 awsAccessSecret:
@@ -154,11 +154,11 @@ eksPodIdentityAgent:
 # If enabled, the driver will continue supporting S3 volumes that were mounted by v1 (SystemD mounts),
 # including credential refresh, cleanup, and unmounting these legacy volumes.
 # You can set this feature to false for fresh clusters with no v1 volumes,
-# or if you've migrated all workloads using S3 volumes after upgrading to v2.
+# or once you've recreated every workload that uses S3 volumes since upgrading from v1.
 supportLegacySystemDMounts: true
 
 # Set to true to enable credential refresh for legacy V2 (pod-mounter) mounts
-# after upgrading to V3 (daemonset mounter). This ensures V2 Mountpoint Pods
+# after upgrading to V3 (Mountpoint Runner Pods). This ensures V2 Mountpoint Pods
 # receive refreshed credentials during the transition period. It also deploys the
 # controller, which cleans up after those Mountpoint Pods once their workloads are gone.
 # With it false, the chart deploys no controller, as it has nothing to do.
@@ -172,24 +172,24 @@ experimental:
   # See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/UPGRADING_TO_V3.md#upgrading-workloads-that-use-v2s-headroom-scheduling-gate
   reserveHeadroomForMountpointPods: false
 
-# The default mounter DaemonSet, s3-csi-mounter, which runs every Mountpoint process on the nodes the
+# The default Mountpoint Runner DaemonSet, s3-csi-mountpoint-runner, which runs every Mountpoint process on the nodes the
 # default CSI node (node above) runs on.
-mounter:
+mountpointRunner:
   # Maximum number of distinct S3 volumes (Mountpoint processes) per node.
   # Advertised to the Kubernetes scheduler via MaxVolumesPerNode.
   # Set to 0 to disable the limit (unbounded); this risks resource exhaustion
-  # (memory OOM, or disk exhaustion with cache) on the mounter DaemonSet pod.
+  # (memory OOM, or disk exhaustion with cache) on the Mountpoint Runner Pod.
   # 0 is only allowed with memoryLimitStrategy "none".
   # IMPORTANT: volumeHandle must be unique per PV as the scheduler uses it to
   # track volume usage.
   maxVolumesPerNode: 4
   # How each Mountpoint process gets its --memory-target, which bounds how much memory it uses.
-  # All Mountpoint processes on a node share the mounter container's memory, so an unbounded one
+  # All Mountpoint processes on a node share the Mountpoint Runner container's memory, so an unbounded one
   # can OOM-kill every mount on the node.
   #
   # See more in https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/MEMORY.md
   #
-  #   "equalSplit" — the mounter reserves 64Mi of resources.requests.memory for its own process and
+  #   "equalSplit" — the Mountpoint Runner reserves 64Mi of resources.requests.memory for its own process and
   #                  divides the rest equally by maxVolumesPerNode, so the defaults below give each
   #                  of 4 Mountpoint processes (4Gi - 64Mi) / 4 = 1008Mi. resources.requests.memory
   #                  and a non-zero maxVolumesPerNode are both required, and each share must be
@@ -199,7 +199,7 @@ mounter:
   #   "none"       — --memory-target is left entirely to each PV's mountOptions. A PV that sets none
   #                  gets a Mountpoint targeting 95% of the memory it detects, logged as a warning.
   memoryLimitStrategy: equalSplit
-  # Resource requests and limits for the mounter container.
+  # Resource requests and limits for the Mountpoint Runner container.
   # requests.memory is required when memoryLimitStrategy is "equalSplit".
   resources:
     requests:
@@ -213,7 +213,7 @@ mounter:
   # cache.limitStrategy decides how each Mountpoint process gets its --max-cache-size, which
   # bounds how much of the cache volume it may fill. All of them share that one volume.
   #
-  #   "equalSplit" - the mounter divides 95% of the cache volume equally by maxVolumesPerNode, so
+  #   "equalSplit" - the Mountpoint Runner divides 95% of the cache volume equally by maxVolumesPerNode, so
   #                  a 4Gi volume gives each of 4 Mountpoint processes 972Mi. Recommended. The volume's size is
   #                  required, as is a non-zero maxVolumesPerNode, and a `max-cache-size` in a
   #                  PV's mountOptions is ignored with a warning.
@@ -230,7 +230,7 @@ mounter:
   # A cache in memory, which is a tmpfs. Its pages are charged to this container's memory, so
   # memoryLimitStrategy=equalSplit divides only what it leaves: raise resources.requests.memory by sizeLimit.
   # Always set sizeLimit: under cache.limitStrategy=none it is optional, but an unbounded tmpfs can get the
-  # mounter OOM-killed, taking every mount on the node with it.
+  # Mountpoint Runner OOM-killed, taking every mount on the node with it.
   # cache:
   #   emptyDir:
   #     sizeLimit: "1Gi"
@@ -246,18 +246,18 @@ mounter:
   logLevel: 4
   podLabels: {}
   podAnnotations: {}
-  # The mounter runs on the same nodes as the CSI node: it uses node.nodeSelector, node.affinity and the
+  # The Mountpoint Runner runs on the same nodes as the CSI node: it uses node.nodeSelector, node.affinity and the
   # node tolerations (node.tolerateAllTaints, node.defaultTolerations, node.tolerations).
 
 
-# Mixed fleet: node and mounter above render the default pair of CSI node and mounter DaemonSets, and each
-# entry adds its own pair, s3-csi-node-<name> and s3-csi-mounter-<name>, copied from node and mounter,
+# Mixed fleet: node and mountpointRunner above render the default pair of CSI node and Mountpoint Runner DaemonSets, and each
+# entry adds its own pair, s3-csi-node-<name> and s3-csi-mountpoint-runner-<name>, copied from node and mountpointRunner,
 # with the entry's values overriding the copy. Placement isn't copied, so each entry must set
 # node.nodeSelector or node.affinity. No node may match more than one pair, so also narrow
 # node.nodeSelector or node.affinity above to keep the default pair off the entries' nodes.
 #
 # WARNING: Removing or renaming an entry, changing a pair's placement, or changing a node's labels deletes
-# the mounter on the nodes a pair stops matching, even with OnDelete, and breaks every S3 mount there.
+# the Mountpoint Runner on the nodes a pair stops matching, even with OnDelete, and breaks every S3 mount there.
 # Cordon and drain those nodes first.
 #
 # See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/MIXED_FLEET_CONFIG.md for how to

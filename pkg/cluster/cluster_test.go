@@ -79,29 +79,3 @@ func TestInstallationMethod(t *testing.T) {
 		})
 	}
 }
-
-func TestMountpointPodUserID(t *testing.T) {
-	testCases := []struct {
-		name     string
-		variant  cluster.Variant
-		expected *int64
-	}{
-		{
-			name:     "Default Kubernetes should return 1000",
-			variant:  cluster.DefaultKubernetes,
-			expected: new(int64(1000)),
-		},
-		{
-			name:     "OpenShift should return nil",
-			variant:  cluster.OpenShift,
-			expected: nil,
-		},
-	}
-
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			gotValue := testCase.variant.MountpointPodUserID()
-			assert.Equals(t, testCase.expected, gotValue)
-		})
-	}
-}

@@ -17,17 +17,17 @@ const (
 	imageB = "registry.example/aws-mountpoint-s3-csi-driver:v3.1.0"
 )
 
-// setMounterPodImage sets the mounter pod's image, then re-runs discovery, which reads it.
-func (testCtx *dmTestCtx) setMounterPodImage(image string) {
+// setMountpointRunnerPodImage sets the Mountpoint Runner Pod's image, then re-runs discovery, which reads it.
+func (testCtx *dmTestCtx) setMountpointRunnerPodImage(image string) {
 	testCtx.t.Helper()
 	pods := testCtx.client.CoreV1().Pods("kube-system")
 	list, err := pods.List(testCtx.ctx, metav1.ListOptions{})
 	assert.NoError(testCtx.t, err)
 	pod := &list.Items[0]
-	pod.Spec.Containers = []corev1.Container{{Name: "mounter", Image: image}}
+	pod.Spec.Containers = []corev1.Container{{Name: "mountpoint-runner", Image: image}}
 	_, err = pods.Update(testCtx.ctx, pod, metav1.UpdateOptions{})
 	assert.NoError(testCtx.t, err)
-	assert.NoError(testCtx.t, testCtx.dm.DiscoverMounter(testCtx.ctx))
+	assert.NoError(testCtx.t, testCtx.dm.DiscoverMountpointRunner(testCtx.ctx))
 }
 
 func TestDaemonsetMounterImageMismatch(t *testing.T) {
@@ -35,13 +35,13 @@ func TestDaemonsetMounterImageMismatch(t *testing.T) {
 		t.Setenv("CSI_NODE_IMAGE", imageB)
 		testCtx := setupDM(t)
 		logs := testutil.CaptureKlog(t)
-		testCtx.setMounterPodImage(imageA) // runs discovery
+		testCtx.setMountpointRunnerPodImage(imageA) // runs discovery
 
 		assert.Contains(t, logs.String(), "image mismatch on node "+testCtx.nodeName)
 		for _, step := range []string{
 			"kubectl cordon " + testCtx.nodeName,
 			"kubectl drain " + testCtx.nodeName + " --ignore-daemonsets",
-			"-l app=s3-csi-mounter --field-selector spec.nodeName=" + testCtx.nodeName,
+			"-l app=s3-csi-mountpoint-runner --field-selector spec.nodeName=" + testCtx.nodeName,
 			"kubectl uncordon " + testCtx.nodeName,
 		} {
 			assert.Contains(t, logs.String(), step)
@@ -61,7 +61,7 @@ func TestDaemonsetMounterImageMismatch(t *testing.T) {
 		t.Setenv("CSI_NODE_IMAGE", imageA)
 		testCtx := setupDM(t)
 		logs := testutil.CaptureKlog(t)
-		testCtx.setMounterPodImage(imageA)
+		testCtx.setMountpointRunnerPodImage(imageA)
 
 		testCtx.mountAndServe(testCtx.podUID, nil)
 

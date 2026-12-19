@@ -27,8 +27,8 @@ import (
 )
 
 const (
-	agentNotReadyTaintKey = "s3.csi.aws.com/agent-not-ready"
-	mounterDaemonSetName  = "s3-csi-mounter"
+	agentNotReadyTaintKey         = "s3.csi.aws.com/agent-not-ready"
+	mountpointRunnerDaemonSetName = "s3-csi-mountpoint-runner"
 )
 
 type s3CSITaintRemovalTestSuite struct {
@@ -111,13 +111,13 @@ func (t *s3CSITaintRemovalTestSuite) DefineTests(driver storageframework.TestDri
 			node := getCSIDriverNode(ctx, f)
 			framework.Logf("Selected node %s for taint removal test", node.Name)
 
-			// The driver only removes the taint once the mounter is running, so start with no mounter on the node
+			// The driver only removes the taint once the Mountpoint Runner is running, so start with no Mountpoint Runner on the node
 			waitForNoS3VolumesOnNode(ctx, f, node.Name, driver.GetDriverInfo().Name)
-			restoreMounter := removeMounterFromNode(ctx, f, node.Name)
+			restoreMountpointRunner := removeMountpointRunnerFromNode(ctx, f, node.Name)
 			// Restart the node pod so no taint watcher from its previous start is running
 			killCSIDriverPods(ctx, f)
-			// Without a mounter, the node pod still registers, so it serves the volumes already on the node
-			expectServingWithoutMounter(ctx, f, node.Name, driver.GetDriverInfo().Name)
+			// Without a Mountpoint Runner, the node pod still registers, so it serves the volumes already on the node
+			expectServingWithoutMountpointRunner(ctx, f, node.Name, driver.GetDriverInfo().Name)
 
 			// 2. Apply the taint to the node
 			err := applyAgentNotReadyTaint(ctx, f.ClientSet, node.Name)
@@ -134,11 +134,11 @@ func (t *s3CSITaintRemovalTestSuite) DefineTests(driver storageframework.TestDri
 			framework.Logf("Restarting CSI driver pods to trigger taint watcher")
 			killCSIDriverPods(ctx, f)
 
-			// Without a mounter the node pod never removes the taint
+			// Without a Mountpoint Runner the node pod never removes the taint
 			gomega.Consistently(ctx, hasAgentNotReadyTaint(f.ClientSet, node.Name)).WithTimeout(90 * time.Second).WithPolling(10 * time.Second).Should(gomega.BeTrue())
 			// but registers, tainted or not, so it still serves the volumes already on the node
-			expectServingWithoutMounter(ctx, f, node.Name, driver.GetDriverInfo().Name)
-			framework.ExpectNoError(restoreMounter(ctx))
+			expectServingWithoutMountpointRunner(ctx, f, node.Name, driver.GetDriverInfo().Name)
+			framework.ExpectNoError(restoreMountpointRunner(ctx))
 
 			// Wait for CSI driver pods to be ready again
 			waitForCSIDriverReady(ctx, f)
@@ -159,7 +159,7 @@ func (t *s3CSITaintRemovalTestSuite) DefineTests(driver storageframework.TestDri
 
 		It("should evict a workload on a NoExecute taint but keep the driver pods serving it", func(ctx context.Context) {
 			node := getCSIDriverNode(ctx, f)
-			mounter, err := podOnNode(ctx, f, mounterPodLabel, node.Name)
+			mountpointRunner, err := podOnNode(ctx, f, mountpointRunnerPodLabel, node.Name)
 			framework.ExpectNoError(err)
 			csiNode, err := podOnNode(ctx, f, csiNodePodLabel, node.Name)
 			framework.ExpectNoError(err)
@@ -189,7 +189,7 @@ func (t *s3CSITaintRemovalTestSuite) DefineTests(driver storageframework.TestDri
 
 			// 3. The workload is evicted, while the driver pods serving its mount are neither evicted nor restarted
 			framework.ExpectNoError(e2epod.WaitForPodNotFoundInNamespace(ctx, f.ClientSet, pod.Name, f.Namespace.Name, f.Timeouts.PodDelete))
-			for _, driverPod := range []*v1.Pod{mounter, csiNode} {
+			for _, driverPod := range []*v1.Pod{mountpointRunner, csiNode} {
 				p, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).Get(ctx, driverPod.Name, metav1.GetOptions{})
 				framework.ExpectNoError(err, "driver pod %s was removed", driverPod.Name)
 				gomega.Expect(p.DeletionTimestamp).To(gomega.BeNil(), "driver pod %s is being evicted", driverPod.Name)
@@ -249,32 +249,32 @@ func (t *s3CSITaintRemovalTestSuite) DefineTests(driver storageframework.TestDri
 	})
 }
 
-// removeMounterFromNode keeps the mounter DaemonSet off nodeName until the returned function (also run on cleanup) puts it back.
-func removeMounterFromNode(ctx context.Context, f *framework.Framework, nodeName string) func(context.Context) error {
-	ds, err := f.ClientSet.AppsV1().DaemonSets(csiDriverDaemonSetNamespace).Get(ctx, mounterDaemonSetName, metav1.GetOptions{})
+// removeMountpointRunnerFromNode keeps the Mountpoint Runner DaemonSet off nodeName until the returned function (also run on cleanup) puts it back.
+func removeMountpointRunnerFromNode(ctx context.Context, f *framework.Framework, nodeName string) func(context.Context) error {
+	ds, err := f.ClientSet.AppsV1().DaemonSets(csiDriverDaemonSetNamespace).Get(ctx, mountpointRunnerDaemonSetName, metav1.GetOptions{})
 	framework.ExpectNoError(err)
 	original := ds.Spec.Template.Spec.Affinity
-	framework.ExpectNoError(patchMounterAffinity(ctx, f, excludeNode(original, nodeName)))
+	framework.ExpectNoError(patchMountpointRunnerAffinity(ctx, f, excludeNode(original, nodeName)))
 
 	restore := func(ctx context.Context) error {
-		if err := patchMounterAffinity(ctx, f, original); err != nil {
+		if err := patchMountpointRunnerAffinity(ctx, f, original); err != nil {
 			return err
 		}
-		waitForMounterPodReady(ctx, f, nodeName)
-		// Restart the node pod so it finds the mounter now, rather than when it next looks for one, and registers its limit
+		waitForMountpointRunnerPodReady(ctx, f, nodeName)
+		// Restart the node pod so it finds the Mountpoint Runner now, rather than when it next looks for one, and registers its limit
 		killCSIDriverPods(ctx, f)
 		waitForCSIDriverReady(ctx, f)
 		return nil
 	}
 	DeferCleanup(restore)
 
-	waitForNoMounterPod(ctx, f, nodeName)
+	waitForNoMountpointRunnerPod(ctx, f, nodeName)
 	return restore
 }
 
-// expectServingWithoutMounter checks that the node pod on nodeName, which has no mounter, registers the driver with its
+// expectServingWithoutMountpointRunner checks that the node pod on nodeName, which has no Mountpoint Runner, registers the driver with its
 // fallback volume limit, and runs without restarting.
-func expectServingWithoutMounter(ctx context.Context, f *framework.Framework, nodeName, driverName string) {
+func expectServingWithoutMountpointRunner(ctx context.Context, f *framework.Framework, nodeName, driverName string) {
 	GinkgoHelper()
 	var nodePod *v1.Pod
 	gomega.Eventually(ctx, func(ctx context.Context) (bool, error) {
@@ -291,11 +291,11 @@ func expectServingWithoutMounter(ctx context.Context, f *framework.Framework, no
 	}).WithTimeout(csiNodeInfoTimeout).WithPolling(5*time.Second).Should(gomega.BeTrue(), "node pod on %s runs and registers %s with its fallback volume limit", nodeName, driverName)
 
 	for _, status := range nodePod.Status.ContainerStatuses {
-		gomega.Expect(status.RestartCount).To(gomega.BeZero(), "container %s in node pod %s restarted without a mounter", status.Name, nodePod.Name)
+		gomega.Expect(status.RestartCount).To(gomega.BeZero(), "container %s in node pod %s restarted without a Mountpoint Runner", status.Name, nodePod.Name)
 	}
 }
 
-// fallbackVolumeLimit returns the volume limit nodePod advertises while no mounter runs on its node, 0 for none.
+// fallbackVolumeLimit returns the volume limit nodePod advertises while no Mountpoint Runner runs on its node, 0 for none.
 func fallbackVolumeLimit(nodePod *v1.Pod) (int64, error) {
 	for _, container := range nodePod.Spec.Containers {
 		for _, env := range container.Env {
@@ -343,21 +343,21 @@ func excludeNode(affinity *v1.Affinity, nodeName string) *v1.Affinity {
 	return affinity
 }
 
-// patchMounterAffinity sets the affinity on the mounter DaemonSet's pod template.
-func patchMounterAffinity(ctx context.Context, f *framework.Framework, affinity *v1.Affinity) error {
+// patchMountpointRunnerAffinity sets the affinity on the Mountpoint Runner DaemonSet's pod template.
+func patchMountpointRunnerAffinity(ctx context.Context, f *framework.Framework, affinity *v1.Affinity) error {
 	patch, err := json.Marshal(map[string]any{"spec": map[string]any{"template": map[string]any{"spec": map[string]any{"affinity": affinity}}}})
 	if err != nil {
 		return err
 	}
-	_, err = f.ClientSet.AppsV1().DaemonSets(csiDriverDaemonSetNamespace).Patch(ctx, mounterDaemonSetName, types.MergePatchType, patch, metav1.PatchOptions{})
+	_, err = f.ClientSet.AppsV1().DaemonSets(csiDriverDaemonSetNamespace).Patch(ctx, mountpointRunnerDaemonSetName, types.MergePatchType, patch, metav1.PatchOptions{})
 	return err
 }
 
-// waitForNoMounterPod waits until no mounter pod is left on nodeName. A terminating mounter pod still reports Running.
-func waitForNoMounterPod(ctx context.Context, f *framework.Framework, nodeName string) {
+// waitForNoMountpointRunnerPod waits until no Mountpoint Runner Pod is left on nodeName. A terminating Mountpoint Runner Pod still reports Running.
+func waitForNoMountpointRunnerPod(ctx context.Context, f *framework.Framework, nodeName string) {
 	gomega.Eventually(ctx, func(ctx context.Context) ([]v1.Pod, error) {
 		pods, err := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
-			LabelSelector: "app=s3-csi-mounter",
+			LabelSelector: "app=s3-csi-mountpoint-runner",
 			FieldSelector: "spec.nodeName=" + nodeName,
 		})
 		return pods.Items, err
