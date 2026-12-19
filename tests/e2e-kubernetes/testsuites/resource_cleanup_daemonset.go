@@ -203,7 +203,7 @@ func (t *s3CSIResourceCleanupDaemonsetTestSuite) DefineTests(driver storageframe
 		refused, startedWithFailingIO := 0, 0
 		reclaimed := false
 		deadline := restartedAt.Add(cleanupObserveTimeout)
-		for !(reclaimed && time.Since(restartedAt) >= minRestartObservation) {
+		for !reclaimed || time.Since(restartedAt) < minRestartObservation {
 			if time.Now().After(deadline) {
 				ginkgo.Fail(fmt.Sprintf("within %v, reclaimed=%v and restarts observed for %v (refused %d, started %d)",
 					cleanupObserveTimeout, reclaimed, time.Since(restartedAt).Round(time.Second), refused, startedWithFailingIO))

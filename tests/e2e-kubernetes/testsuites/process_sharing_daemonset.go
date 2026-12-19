@@ -327,6 +327,8 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 			var concPods []*v1.Pod
 			for pod := range podsCh {
 				concPods = append(concPods, pod)
+			}
+			for _, pod := range concPods {
 				defer func(p *v1.Pod) { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, p)) }(pod)
 			}
 			gomega.Expect(len(concPods)).To(gomega.Equal(concurrentPods))
@@ -405,6 +407,8 @@ func (t *s3CSIProcessSharingDaemonsetTestSuite) DefineTests(driver storageframew
 			var newPods []*v1.Pod
 			for pod := range newPodsCh {
 				newPods = append(newPods, pod)
+			}
+			for _, pod := range newPods {
 				defer func(p *v1.Pod) { framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, p)) }(pod)
 			}
 

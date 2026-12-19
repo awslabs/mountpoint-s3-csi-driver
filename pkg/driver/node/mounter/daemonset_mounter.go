@@ -44,6 +44,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
@@ -334,7 +335,7 @@ func (dm *DaemonsetMounter) Mount(ctx context.Context, bucketName string, target
 
 			if _, _, err := dm.credProvider.Provide(ctx, credentialCtx); err != nil {
 				klog.Errorf("DaemonsetMounter: failed to refresh V1 (systemd) credentials for %q: %v", target, err)
-				return fmt.Errorf("Failed to provide systemd credentials: %w", err)
+				return fmt.Errorf("failed to provide systemd credentials: %w", err)
 			}
 			return nil
 		}
@@ -455,6 +456,12 @@ func (dm *DaemonsetMounter) mountOrShareSource(ctx context.Context, bucketName s
 			return err
 		}
 		incomingParams.ServiceAccountEKSRoleARN = roleARN
+	}
+
+	// A republish keeps the options its Mountpoint started with, as it keeps the role: a PV's edited
+	// mountOptions reach only a new Mountpoint, so they must not fail the running pod's credential refresh.
+	if targetIsMounted && entry.sourceMounted {
+		incomingParams.MountOptions = entry.Params.MountOptions
 	}
 
 	if err := dm.resolveExistingSource(ctx, entry, volumeID, &incomingParams); err != nil {
@@ -1324,9 +1331,12 @@ func (dm *DaemonsetMounter) handleLegacyV2Refresh(ctx context.Context, pvName st
 	}
 
 	mpPod, err := dm.clientset.CoreV1().Pods(mountpointPodNamespace).Get(ctx, mpPodName, metav1.GetOptions{})
-	if err != nil {
-		klog.V(2).Infof("DaemonsetMounter: V2 Mountpoint Pod %q not found, mount may be draining: %v", mpPodName, err)
+	if apierrors.IsNotFound(err) {
+		klog.V(2).Infof("DaemonsetMounter: V2 Mountpoint Pod %q not found, mount may be draining", mpPodName)
 		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to get V2 Mountpoint Pod %q for volume %s: %w", mpPodName, credentialCtx.VolumeID, err)
 	}
 
 	if mpPod.Status.Phase != corev1.PodRunning {
@@ -1376,8 +1386,8 @@ func (dm *DaemonsetMounter) findV2S3PodAttachment(ctx context.Context, pvName st
 		return nil, "", nil
 	}
 
-	// Same filters as the V2 pod-mounter's getS3PodAttachmentWithRetry. FieldMountOptions is
-	// intentionally excluded (mutable); the workload pod UID match below disambiguates.
+	// Same filters as V2's getS3PodAttachmentWithRetry, in pkg/driver/node/mounter/pod_mounter.go at v2.9.2.
+	// FieldMountOptions is intentionally excluded (mutable); the workload pod UID match below disambiguates.
 	// Note: FieldPersistentVolumeName is the PV name (from the target path), while FieldVolumeID
 	// is the CSI volume handle (credentialCtx.VolumeID) — these are distinct.
 	fieldFilters := client.MatchingFields{
@@ -1708,6 +1718,10 @@ func (dm *DaemonsetMounter) RebuildMountMap() error {
 			}
 			if err := removeMetaFile(metaPath); err != nil {
 				klog.Errorf("MountMap: %v for volume %s, keeping in-memory tracking (will retry next cleanup)", err, meta.VolumeID)
+				// Reserve the handle for this kept entry too, as above.
+				if err := dm.reclaimHandle(meta); err != nil {
+					return err
+				}
 				dm.populateEntryFromMeta(meta, sourcePath, false, nil)
 				continue
 			}

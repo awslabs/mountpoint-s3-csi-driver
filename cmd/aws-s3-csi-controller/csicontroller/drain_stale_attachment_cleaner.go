@@ -170,7 +170,7 @@ func (cm *DrainStaleAttachmentCleaner) cleanupStaleWorkloads(ctx context.Context
 			reason = cleanerReasonEmptiedByCleaner
 		}
 		if err := cm.deleteS3PodAttachment(ctx, s3pa); err != nil {
-			return fmt.Errorf("Failed to delete MountpointS3PodAttachment (%s): %w", reason, err)
+			return fmt.Errorf("failed to delete MountpointS3PodAttachment (%s): %w", reason, err)
 		}
 		log.Info("Deleted MountpointS3PodAttachment", "reason", reason)
 		return nil
@@ -273,6 +273,9 @@ func (cm *DrainStaleAttachmentCleaner) cleanupStaleHeadroomPods(ctx context.Cont
 		if !exists || shouldDeleteHeadroomPodForTheWorkloadPod(workloadPod) {
 			log.Info("Deleting stale Headroom Pod", "headroomPod", pod.Name, "workloadPodUID", workloadPodUID)
 			if err := cm.Delete(ctx, pod); err != nil {
+				if apierrors.IsNotFound(err) {
+					continue
+				}
 				log.Error(err, "Failed to delete stale Headroom Pod", "headroomPod", pod.Name, "workloadPodUID", workloadPodUID)
 				continue
 			}

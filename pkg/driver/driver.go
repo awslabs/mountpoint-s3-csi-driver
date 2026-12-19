@@ -250,7 +250,7 @@ func (d *Driver) Run() error {
 		// See https://github.com/golang/go/issues/11822#issuecomment-123850227.
 		if err := os.Chmod(addr, unixSocketPerm); err != nil {
 			klog.Errorf("Failed to change permissions on unix socket %s: %v", addr, err)
-			return fmt.Errorf("Failed to change permissions on unix socket %s: %v", addr, err)
+			return fmt.Errorf("failed to change permissions on unix socket %s: %v", addr, err)
 		}
 	}
 

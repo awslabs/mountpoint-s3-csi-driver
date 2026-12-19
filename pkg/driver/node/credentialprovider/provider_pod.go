@@ -75,7 +75,7 @@ func (c *Provider) provideFromPod(ctx context.Context, provideCtx ProvideContext
 
 	if provideCtx.IsSystemDMountpoint() {
 		cacheKey := podNamespace + "/" + podServiceAccount
-		// This is only needed for `SystemdMounter` to ensure cache folders are not shared accidentally.
+		// This is only needed for systemd (V1) mounts to ensure cache folders are not shared accidentally.
 		env[envprovider.EnvMountpointCacheKey] = cacheKey
 		// Mountpoint runs on the host: an empty file keeps it from reading the host's AWS config and
 		// credentials files. The file must exist, since Mountpoint logs a configured path that doesn't.
@@ -143,7 +143,7 @@ func (c *Provider) cleanupFromPod(cleanupCtx CleanupContext) error {
 	return errors.Join(errSTS, errEKS)
 }
 
-var errMissingServiceAccountAnnotationForIRSA = errors.New("Missing role annotation on pod's service account")
+var errMissingServiceAccountAnnotationForIRSA = errors.New("missing role annotation on pod's service account")
 
 // findPodServiceAccountRole tries to provide associated AWS IAM role for service account specified in the volume context.
 func (c *Provider) findPodServiceAccountRole(ctx context.Context, provideCtx ProvideContext) (string, error) {

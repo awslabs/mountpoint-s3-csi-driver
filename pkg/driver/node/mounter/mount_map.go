@@ -41,6 +41,11 @@ type MountParams struct {
 // existing mount's params. Returns nil if sharing is allowed, or an error describing
 // the first incompatibility found.
 func (existing *MountParams) ValidateCompatibility(incoming *MountParams) error {
+	// A PV recreated under the same name with a new volumeHandle must not share the old PV's mount.
+	if existing.VolumeHandle != incoming.VolumeHandle {
+		return fmt.Errorf("volumeHandle mismatch: existing=%q, incoming=%q",
+			existing.VolumeHandle, incoming.VolumeHandle)
+	}
 	if !slices.Equal(existing.MountOptions, incoming.MountOptions) {
 		return fmt.Errorf("mount options mismatch: existing=%v, incoming=%v",
 			existing.MountOptions, incoming.MountOptions)
