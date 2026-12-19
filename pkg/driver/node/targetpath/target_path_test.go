@@ -21,13 +21,10 @@ func TestParsingTargetPath(t *testing.T) {
 				VolumeID: "s3-csi-driver-volume",
 			},
 		},
-		"volume id with escapes": {
-			// Kubernetes replaces "/" with "~" in Volume IDs.
+		"volume name not a DNS-1123 name": {
+			// The kubelet escapes "/" as "~", but volume names are DNS-1123 names, which contain neither.
 			targetPath: "/var/lib/kubelet/pods/8b40411d-8f81-45b5-ace4-0b3104238871/volumes/kubernetes.io~csi/s3-csi~driver/mount",
-			parsed: targetpath.TargetPath{
-				PodID:    "8b40411d-8f81-45b5-ace4-0b3104238871",
-				VolumeID: "s3-csi~driver",
-			},
+			err:        targetpath.ErrInvalidTargetPath,
 		},
 		"different kubelet path": {
 			targetPath: "/etc/kubelet/pods/f0ed9a5b-73cb-412c-82c1-0d9c74cb8378/volumes/kubernetes.io~csi/vol-id/mount",

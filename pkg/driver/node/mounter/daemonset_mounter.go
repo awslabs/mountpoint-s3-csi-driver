@@ -745,18 +745,26 @@ func (dm *DaemonsetMounter) fuseMount(ctx context.Context, bucketName string, mo
 //  2. Decrements refcount in MountMap
 //  3. If refcount reaches 0, unmounts the FUSE source and removes the entry
 //
-// A healthy legacy V1 (systemd) target is unmounted directly. With legacy systemd support on, any
-// V1 credential files of this pod and volume are removed once the target is unmounted, whichever
-// path it took.
+// A healthy legacy V1 (systemd) target that isn't tracked as a V3 target is unmounted directly. With
+// legacy systemd support on, any V1 credential files of this pod and volume are removed once the
+// target is unmounted, whichever path it took.
 //
 // A reported dead target (see deadTargets) is forgotten only once its unmount succeeds: a failed
 // unmount leaves the dead mount, already reported.
 func (dm *DaemonsetMounter) Unmount(ctx context.Context, target string, credentialCtx credentialprovider.CleanupContext) error {
+	// Extract PV name from target path, used by both the V1 check and the V3 unmount flow.
+	parsedTarget, err := targetpath.Parse(target)
+	if err != nil {
+		return fmt.Errorf("failed to parse target path %q: %w", target, err)
+	}
+	volumeID := parsedTarget.VolumeID // This is the PV name
+
 	// Handle V1 (systemd) legacy mounts
 	// Check IsMountPoint first — if not mounted, isSystemDMountpoint would falsely match
-	// (zero refs on an unmounted path).
+	// (zero refs on an unmounted path). Skip targets tracked as V3, as Mount does: a V3 target
+	// whose source mount is gone also has zero refs, and must go through releaseTarget.
 	isMounted, mountErr := dm.IsMountPoint(target)
-	if mountErr == nil && isMounted && dm.isSystemDMountpoint(target) {
+	if mountErr == nil && isMounted && !dm.isV3TrackedTarget(volumeID, target) && dm.isSystemDMountpoint(target) {
 		klog.Infof("DaemonsetMounter: unmounting legacy V1 (systemd) mount at %s for volume %s", target, credentialCtx.VolumeID)
 		if err := dm.unmountIfMounted(target); err != nil {
 			return fmt.Errorf("failed to unmount V1 (systemd) target %q: %w", target, err)
@@ -766,12 +774,6 @@ func (dm *DaemonsetMounter) Unmount(ctx context.Context, target string, credenti
 		return nil
 	}
 
-	// Extract PV name from target path for V3 unmount flow.
-	parsedTarget, err := targetpath.Parse(target)
-	if err != nil {
-		return fmt.Errorf("failed to parse target path %q: %w", target, err)
-	}
-	volumeID := parsedTarget.VolumeID // This is the PV name
 	if err := dm.releaseTarget(target, volumeID, credentialCtx); err != nil {
 		return err
 	}
@@ -824,6 +826,10 @@ func (dm *DaemonsetMounter) releaseTarget(target string, volumeID string, creden
 		entry.mu.Unlock() // orphaned entry (deleted by concurrent unmount/cleanup), retry
 	}
 	defer entry.mu.Unlock()
+
+	if entry.Params.VolumeHandle != "" && entry.Params.VolumeHandle != credentialCtx.VolumeID {
+		return fmt.Errorf("target %q is not a target of volume %q", target, credentialCtx.VolumeID)
+	}
 
 	// Unmount the bind mount at target.
 	if err := dm.unmountIfMounted(target); err != nil {

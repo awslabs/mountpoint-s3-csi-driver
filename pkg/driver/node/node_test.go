@@ -57,7 +57,8 @@ func TestNodePublishVolume(t *testing.T) {
 				Mode: csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER,
 			},
 		}
-		targetPath = "/var/lib/kubelet/target/path"
+		podID      = "0b9c3e6a-1111-2222-3333-444455556666"
+		targetPath = "/var/lib/kubelet/pods/" + podID + "/volumes/kubernetes.io~csi/s3-pv/mount"
 	)
 	testCases := []struct {
 		name     string
@@ -81,6 +82,7 @@ func TestNodePublishVolume(t *testing.T) {
 					gomock.Eq(targetPath),
 					gomock.Eq(credentialprovider.ProvideContext{
 						VolumeID:             volumeId,
+						WorkloadPodID:        podID,
 						AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
 					}),
 					// The mounter reads the PV's cache opt-in from the volume attributes.
@@ -122,6 +124,7 @@ func TestNodePublishVolume(t *testing.T) {
 					gomock.Eq(targetPath),
 					gomock.Eq(credentialprovider.ProvideContext{
 						VolumeID:             volumeId,
+						WorkloadPodID:        podID,
 						AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
 					}),
 					gomock.Any(),
@@ -165,6 +168,7 @@ func TestNodePublishVolume(t *testing.T) {
 					gomock.Eq(targetPath),
 					gomock.Eq(credentialprovider.ProvideContext{
 						VolumeID:             volumeId,
+						WorkloadPodID:        podID,
 						AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
 					}),
 					gomock.Any(),
@@ -264,6 +268,7 @@ func TestNodePublishVolume(t *testing.T) {
 					gomock.Eq(targetPath),
 					gomock.Eq(credentialprovider.ProvideContext{
 						VolumeID:             volumeId,
+						WorkloadPodID:        podID,
 						AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
 					}),
 					gomock.Any(),
@@ -322,6 +327,7 @@ func TestNodePublishVolume(t *testing.T) {
 					gomock.Eq(targetPath),
 					gomock.Eq(credentialprovider.ProvideContext{
 						VolumeID:             volumeId,
+						WorkloadPodID:        podID,
 						AuthenticationSource: credentialprovider.AuthenticationSourcePod,
 						ServiceAccountTokens: tokensJSON,
 					}),
@@ -361,6 +367,7 @@ func TestNodePublishVolume(t *testing.T) {
 					gomock.Eq(targetPath),
 					gomock.Eq(credentialprovider.ProvideContext{
 						VolumeID:             volumeId,
+						WorkloadPodID:        podID,
 						AuthenticationSource: credentialprovider.AuthenticationSourcePod,
 						ServiceAccountTokens: tokensJSON,
 					}),
@@ -404,6 +411,7 @@ func TestNodePublishVolume(t *testing.T) {
 					gomock.Eq(targetPath),
 					gomock.Eq(credentialprovider.ProvideContext{
 						VolumeID:             volumeId,
+						WorkloadPodID:        podID,
 						AuthenticationSource: credentialprovider.AuthenticationSourcePod,
 						ServiceAccountTokens: secretsTokens,
 					}),
@@ -442,6 +450,7 @@ func TestNodePublishVolume(t *testing.T) {
 					gomock.Eq(targetPath),
 					gomock.Eq(credentialprovider.ProvideContext{
 						VolumeID:             volumeId,
+						WorkloadPodID:        podID,
 						AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
 					}),
 					gomock.Any(),
@@ -498,7 +507,8 @@ func TestNodePublishVolumeFsGroup(t *testing.T) {
 	var (
 		volumeId   = "test-volume-id"
 		bucketName = "test-bucket-name"
-		targetPath = "/var/lib/kubelet/target/path"
+		podID      = "0b9c3e6a-1111-2222-3333-444455556666"
+		targetPath = "/var/lib/kubelet/pods/" + podID + "/volumes/kubernetes.io~csi/s3-pv/mount"
 	)
 	testCases := []struct {
 		name     string
@@ -532,6 +542,7 @@ func TestNodePublishVolumeFsGroup(t *testing.T) {
 					gomock.Eq(targetPath),
 					gomock.Eq(credentialprovider.ProvideContext{
 						VolumeID:             volumeId,
+						WorkloadPodID:        podID,
 						AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
 					}),
 					gomock.Any(),
@@ -575,6 +586,7 @@ func TestNodePublishVolumeFsGroup(t *testing.T) {
 					gomock.Eq(targetPath),
 					gomock.Eq(credentialprovider.ProvideContext{
 						VolumeID:             volumeId,
+						WorkloadPodID:        podID,
 						AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
 					}),
 					gomock.Any(),
@@ -618,6 +630,7 @@ func TestNodePublishVolumeFsGroup(t *testing.T) {
 					gomock.Eq(targetPath),
 					gomock.Eq(credentialprovider.ProvideContext{
 						VolumeID:             volumeId,
+						WorkloadPodID:        podID,
 						AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
 					}),
 					gomock.Any(),
@@ -661,6 +674,7 @@ func TestNodePublishVolumeFsGroup(t *testing.T) {
 					gomock.Eq(targetPath),
 					gomock.Eq(credentialprovider.ProvideContext{
 						VolumeID:             volumeId,
+						WorkloadPodID:        podID,
 						AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
 					}),
 					gomock.Any(),
@@ -705,6 +719,7 @@ func TestNodePublishVolumeFsGroup(t *testing.T) {
 					gomock.Eq(targetPath),
 					gomock.Eq(credentialprovider.ProvideContext{
 						VolumeID:             volumeId,
+						WorkloadPodID:        podID,
 						AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
 					}),
 					gomock.Any(),
@@ -789,7 +804,8 @@ func TestNodePublishVolumeAWSMaxAttempts(t *testing.T) {
 	var (
 		volumeId   = "test-volume-id"
 		bucketName = "test-bucket-name"
-		targetPath = "/var/lib/kubelet/target/path"
+		podID      = "0b9c3e6a-1111-2222-3333-444455556666"
+		targetPath = "/var/lib/kubelet/pods/" + podID + "/volumes/kubernetes.io~csi/s3-pv/mount"
 	)
 
 	testCases := []struct {
@@ -836,6 +852,7 @@ func TestNodePublishVolumeAWSMaxAttempts(t *testing.T) {
 				gomock.Eq(targetPath),
 				gomock.Eq(credentialprovider.ProvideContext{
 					VolumeID:             volumeId,
+					WorkloadPodID:        podID,
 					AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
 				}),
 				gomock.Eq(map[string]string{"bucketName": bucketName}),
@@ -855,7 +872,8 @@ func TestNodePublishVolumeAWSMaxAttempts(t *testing.T) {
 func TestNodeUnpublishVolume(t *testing.T) {
 	var (
 		volumeId   = "test-volume-id"
-		targetPath = "/var/lib/kubelet/target/path"
+		podID      = "0b9c3e6a-1111-2222-3333-444455556666"
+		targetPath = "/var/lib/kubelet/pods/" + podID + "/volumes/kubernetes.io~csi/s3-pv/mount"
 	)
 	testCases := []struct {
 		name     string
@@ -917,6 +935,7 @@ func TestNodeUnpublishVolume(t *testing.T) {
 					gomock.Eq(targetPath),
 					gomock.Eq(credentialprovider.CleanupContext{
 						VolumeID: volumeId,
+						PodID:    podID,
 					}),
 				).Return(errors.New(""))
 				_, err := nodeTestEnv.server.NodeUnpublishVolume(ctx, req)
@@ -1200,4 +1219,41 @@ func FuzzNodePublishVolumeNeverCrashesOnMalformedRequests(f *testing.F) {
 			t.Errorf("NodePublishVolume refused a request with %v, want InvalidArgument: %v", status.Code(err), err)
 		}
 	})
+}
+
+// The node server only accepts target paths in the form the kubelet generates:
+// <kubelet path>/pods/<pod UID>/volumes/kubernetes.io~csi/<volume name>/mount.
+func TestNodeVolumeRejectsMalformedTargetPaths(t *testing.T) {
+	volCap := &csi.VolumeCapability{
+		AccessType: &csi.VolumeCapability_Mount{Mount: &csi.VolumeCapability_MountVolume{}},
+		AccessMode: &csi.VolumeCapability_AccessMode{Mode: csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER},
+	}
+	for name, targetPath := range map[string]string{
+		"not a volume path":            "/var/lib/kubelet/plugins/s3.csi.aws.com/file",
+		"pod id is a dot segment":      "/var/lib/kubelet/pods/../volumes/kubernetes.io~csi/s3-pv/mount",
+		"volume name is a dot segment": "/var/lib/kubelet/pods/0b9c3e6a-1111-2222-3333-444455556666/volumes/kubernetes.io~csi/./mount",
+		"extra segments after mount":   "/var/lib/kubelet/pods/X/volumes/kubernetes.io~csi/y/mount/pods/A/volumes/kubernetes.io~csi/b/mount",
+		"extra segments before pods":   "/var/lib/kubelet/extra/pods/A/volumes/kubernetes.io~csi/b/mount",
+		"outside the kubelet path":     "/var/lib/kubelet2/pods/A/volumes/kubernetes.io~csi/b/mount",
+	} {
+		t.Run("publish: "+name, func(t *testing.T) {
+			// The mock has no expectations, so the test fails if the Mountpoint Runner is called.
+			env := initNodeServerTestEnv(t)
+			_, err := env.server.NodePublishVolume(context.Background(), &csi.NodePublishVolumeRequest{
+				VolumeId:         "test-volume-id",
+				VolumeCapability: volCap,
+				TargetPath:       targetPath,
+				VolumeContext:    map[string]string{"bucketName": "test-bucket-name"},
+			})
+			assert.Equals(t, codes.InvalidArgument, status.Code(err))
+		})
+		t.Run("unpublish: "+name, func(t *testing.T) {
+			env := initNodeServerTestEnv(t)
+			_, err := env.server.NodeUnpublishVolume(context.Background(), &csi.NodeUnpublishVolumeRequest{
+				VolumeId:   "test-volume-id",
+				TargetPath: targetPath,
+			})
+			assert.Equals(t, codes.InvalidArgument, status.Code(err))
+		})
+	}
 }
