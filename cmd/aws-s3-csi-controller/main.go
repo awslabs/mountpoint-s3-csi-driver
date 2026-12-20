@@ -57,7 +57,7 @@ func main() {
 	csicontroller.SetMemoryLimit(log)
 	conf := config.GetConfigOrDie()
 
-	mgrOpts := manager.Options{Scheme: scheme, Cache: csicontroller.CacheOptions()}
+	mgrOpts := manager.Options{Scheme: scheme, Cache: csicontroller.CacheOptions(*mountpointNamespace)}
 	csicontroller.ConfigureLeaderElection(&mgrOpts)
 
 	mgr, err := manager.New(conf, mgrOpts)
