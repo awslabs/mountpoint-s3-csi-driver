@@ -63,6 +63,13 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           env:
+            {{- if and .Values.controller.resources .Values.controller.resources.limits .Values.controller.resources.limits.memory }}
+            # The controller sets the Go runtime's soft memory limit from this.
+            - name: MEMORY_LIMIT
+              valueFrom:
+                resourceFieldRef:
+                  resource: limits.memory
+            {{- end }}
             - name: MOUNTPOINT_IMAGE
               value: {{ include "csiDriverImageName" . }}
             - name: MOUNTPOINT_IMAGE_PULL_POLICY
