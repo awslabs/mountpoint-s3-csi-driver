@@ -56,7 +56,7 @@ func main() {
 	log := logf.Log.WithName(csicontroller.Name)
 	conf := config.GetConfigOrDie()
 
-	mgrOpts := manager.Options{Scheme: scheme}
+	mgrOpts := manager.Options{Scheme: scheme, Cache: csicontroller.CacheOptions()}
 	csicontroller.ConfigureLeaderElection(&mgrOpts)
 
 	mgr, err := manager.New(conf, mgrOpts)
