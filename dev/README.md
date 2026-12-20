@@ -588,21 +588,6 @@ ok      github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/credentialpr
 ok      github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/credentialprovider/awsprofile       0.283s
 ?       github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/credentialprovider/awsprofile/awsprofiletest        [no test files]
 ?       github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/credentialprovider/mocks    [no test files]
-
-# Only run Mountpoint Pod Watcher tests
-$ go test -v ./pkg/podmounter/mppod/watcher/watcher_test.go
-=== RUN   TestGettingAlreadyScheduledAndReadyPod
---- PASS: TestGettingAlreadyScheduledAndReadyPod (0.15s)
-=== RUN   TestGettingScheduledButNotYetReadyPod
---- PASS: TestGettingScheduledButNotYetReadyPod (0.11s)
-=== RUN   TestGettingNotYetScheduledPod
---- PASS: TestGettingNotYetScheduledPod (0.13s)
-=== RUN   TestGettingUnschedulablePod
---- PASS: TestGettingUnschedulablePod (0.12s)
-=== RUN   TestGettingPodsConcurrently
---- PASS: TestGettingPodsConcurrently (0.11s)
-PASS
-ok      command-line-arguments  1.159s
 ```
 
 #### Controller tests
