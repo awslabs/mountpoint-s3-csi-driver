@@ -8,7 +8,7 @@ The driver runs two DaemonSets on each node, `s3-csi-node` and `s3-csi-mountpoin
 
 **A release upgrade or rollback** changes the image of both:
 
-- **`s3-csi-node`** is replaced on every node when you apply it, on up to 10% of nodes at a time by default (`node.updateStrategy`). Mounts aren't affected. New mounts on a node fail for a few seconds while its `s3-csi-node` restarts, and kubelet retries them.
+- **`s3-csi-node`** is replaced on every node when you apply it, on 10% of nodes at a time by default, rounded up (`node.updateStrategy`). Mounts aren't affected. New mounts on a node fail for a few seconds while its `s3-csi-node` restarts, and kubelet retries them.
 - **The Mountpoint Runner** keeps running its current release until its Pod is replaced, because it uses the `OnDelete` update strategy: replacing it ends every S3 mount on its node. See [Replacing a node's Mountpoint Runner Pod](#replacing-a-nodes-mountpoint-runner-pod).
 
 **A configuration change**, to your Helm values or EKS add-on configuration, depends on which value you change:

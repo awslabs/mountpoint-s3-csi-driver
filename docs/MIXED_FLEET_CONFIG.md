@@ -99,7 +99,7 @@ A PV that requests a local cache can only mount on nodes whose pair has a cache.
 
 How a change reaches the nodes depends on which DaemonSet it changes:
 
-* **CSI node settings** (`node`, or `additionalDaemonSets.<name>.node`) roll out when you apply the change, on up to 10% of nodes at a time by default (`node.updateStrategy`). Restarting an `s3-csi-node` Pod doesn't affect the S3 volumes mounted on its node. New mounts on that node fail for a few seconds while it restarts, and the kubelet retries them. Placement (`nodeSelector`, `affinity`) is the exception: see the warning below.
+* **CSI node settings** (`node`, or `additionalDaemonSets.<name>.node`) roll out when you apply the change, on 10% of nodes at a time by default, rounded up (`node.updateStrategy`). Restarting an `s3-csi-node` Pod doesn't affect the S3 volumes mounted on its node. New mounts on that node fail for a few seconds while it restarts, and the kubelet retries them. Placement (`nodeSelector`, `affinity`) is the exception: see the warning below.
 * **Mountpoint Runner settings** (`mountpointRunner`, or `additionalDaemonSets.<name>.mountpointRunner`, and the tolerations under `node`, which the Mountpoint Runner also uses) use the `OnDelete` update strategy, since replacing a Mountpoint Runner Pod breaks every S3 mount on its node. After you apply the change, each Mountpoint Runner Pod keeps its old settings until you replace it. To apply them on a node:
   ```bash
   $ kubectl cordon <node-name>

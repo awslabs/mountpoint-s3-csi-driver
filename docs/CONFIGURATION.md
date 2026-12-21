@@ -534,7 +534,7 @@ aws eks describe-addon-configuration --addon-name aws-mountpoint-s3-csi-driver -
 - `node.tolerations`, `node.tolerateAllTaints` and `node.defaultTolerations`: the taints the node pod and its Mountpoint Runner Pod tolerate. See [Configure driver toleration settings](#configure-driver-toleration-settings).
 - `node.podLabels`: extra labels on the `s3-csi-node` Pods.
 - `node.podAnnotations`: extra annotations on the `s3-csi-node` Pods.
-- `node.updateStrategy`: the update strategy of the `s3-csi-node` DaemonSets. The default, `RollingUpdate` with `maxUnavailable: 10%`, replaces the `s3-csi-node` Pods on up to 10% of nodes at a time. Replacing them doesn't affect active mounts. Keep `RollingUpdate` for the first upgrade from v2 to v3; see [Upgrade](UPGRADING_TO_V3.md#upgrade).
+- `node.updateStrategy`: the update strategy of the `s3-csi-node` DaemonSets. The default, `RollingUpdate` with `maxUnavailable: 10%`, replaces the `s3-csi-node` Pods on 10% of nodes at a time, rounded up, so at least one node. Replacing them doesn't affect active mounts. Keep `RollingUpdate` for the first upgrade from v2 to v3; see [Upgrade](UPGRADING_TO_V3.md#upgrade).
 
 #### Configure driver toleration settings
 Toleration of all taints for the node daemon is set to `true` by default. If you don't want to deploy the driver on all tainted nodes, set `node.tolerateAllTaints` to `false` and add policies to `node.tolerations` for the taints it should tolerate. `node.defaultTolerations`, on by default, also tolerates `CriticalAddonsOnly`, the startup taint and any `NoExecute` taint for 300 seconds.

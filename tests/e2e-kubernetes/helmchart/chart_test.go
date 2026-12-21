@@ -194,7 +194,7 @@ func TestNodeUpdateStrategy(t *testing.T) {
 	}
 	onDelete := appsv1.DaemonSetUpdateStrategy{Type: appsv1.OnDeleteDaemonSetStrategyType}
 
-	t.Run("replaces the CSI node Pods on up to 10% of nodes at a time by default", func(t *testing.T) {
+	t.Run("replaces the CSI node Pods on 10% of nodes at a time by default", func(t *testing.T) {
 		daemonSets, err := renderDaemonSets(t, ``)
 		assert.NoError(t, err)
 		assert.Equals(t, rollingUpdate(intstr.FromString("10%")), daemonSets["s3-csi-node"].Spec.UpdateStrategy)
