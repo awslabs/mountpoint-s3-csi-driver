@@ -436,6 +436,16 @@ func (dm *DaemonsetMounter) mountOrShareSource(ctx context.Context, bucketName s
 	entry := dm.lockCanonicalEntry(volumeID)
 	defer entry.mu.Unlock()
 
+	// A kubelet retry that waited for the lock finds the target bound if the call it retries bound it meanwhile.
+	// Not isV3TrackedTarget: it locks entry.mu, held here.
+	if !targetIsMounted && entry.sourceMounted && slices.Contains(entry.Targets, target) {
+		state, err := dm.CheckTargetState(ctx, target)
+		if err != nil {
+			return fmt.Errorf("cannot determine health of target %q for volume %s, will retry: %w", target, credentialCtx.VolumeID, err)
+		}
+		targetIsMounted = state == TargetHealthy
+	}
+
 	// Build mount params for this request — used for validation and stored on first mount.
 	incomingParams := MountParams{
 		MountOptions:         args.SortedList(),

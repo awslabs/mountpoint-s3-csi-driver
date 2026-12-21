@@ -515,6 +515,61 @@ func TestDaemonsetMounter(t *testing.T) {
 			}
 		})
 
+		t.Run("Does not duplicate mounts if kubelet retries while the first mount waits for Mountpoint", func(t *testing.T) {
+			testCtx := setupDM(t)
+			target := testCtx.targetPath(testCtx.podUID)
+			publish := func(res chan<- error) {
+				res <- testCtx.dm.Mount(testCtx.ctx, testCtx.bucketName, target, testCtx.driverProvideCtx(testCtx.podUID),
+					nil, mountpoint.ParseArgs(nil), "", nil)
+			}
+			fuseMounted := make(chan struct{}, 1)
+			testCtx.mountSyscall = func(tgt string, opts mpmounter.MountOptions) (int, error) {
+				testCtx.mount.Mount("mountpoint-s3", tgt, "fuse", nil)
+				select {
+				case fuseMounted <- struct{}{}:
+				default:
+				}
+				return syscall.Dup(int(mountertest.OpenDevNull(t).Fd()))
+			}
+			returned := func(res <-chan error) error {
+				select {
+				case err := <-res:
+					return err
+				case <-testCtx.ctx.Done():
+					t.Fatal("publish did not return")
+					return nil
+				}
+			}
+
+			first, retry := make(chan error, 1), make(chan error, 1)
+			// Nothing listens on the mount socket until receiveMountOptions, so the first publish waits in
+			// mountoptions.Send (dialWithRetry) while holding the volume's lock; receiveMountOptions lets it finish.
+			go publish(first)
+			select {
+			case <-fuseMounted:
+			case err := <-first:
+				t.Fatalf("first publish returned before mounting: %v", err)
+			case <-testCtx.ctx.Done():
+				t.Fatal("first publish did not mount")
+			}
+			go publish(retry)
+			// Nothing signals that the retry is waiting on the volume's lock; 300ms is ample for it to get there.
+			time.Sleep(300 * time.Millisecond)
+			testCtx.receiveMountOptions()
+			assert.NoError(t, returned(first))
+			assert.NoError(t, returned(retry))
+
+			binds := 0
+			for _, action := range testCtx.mount.GetLog() {
+				if action.Action == mountutils.FakeActionMount && action.Target == target {
+					binds++
+				}
+			}
+			assert.Equals(t, 1, binds)
+			assert.NoError(t, testCtx.dm.Unmount(testCtx.ctx, target, credentialprovider.CleanupContext{PodID: testCtx.podUID, VolumeID: testCtx.volumeID}))
+			testCtx.assertUnmounted(mounter.SourceMountPath(testCtx.kubeletPath, testCtx.volumeID))
+		})
+
 		t.Run("Credentials cleaned up on mount failure", func(t *testing.T) {
 			mockCtl := gomock.NewController(t)
 			mockCredProvider := mock_credentialprovider.NewMockProviderInterface(mockCtl)
