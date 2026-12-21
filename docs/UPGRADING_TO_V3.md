@@ -57,7 +57,7 @@ In v1, Mountpoint processes ran on the host, started with `systemd`. In v2 and v
 Keep `supportLegacyPodMounts` and `supportLegacySystemDMounts` at their default, `true`, so the driver keeps serving the volumes v2 and v1 mounted.
 
 > [!WARNING]
-> Keep `node.updateStrategy` at `type: RollingUpdate` when you upgrade from v1 or v2 to v3. If your values set `type: OnDelete`, change it to `RollingUpdate` before this upgrade. With `OnDelete`, every node keeps its v1 or v2 `s3-csi-node` Pod until that Pod is deleted or the node is replaced. From v2, the controller becomes v3 within a minute, and it doesn't create Mountpoint Pods for the v2 `s3-csi-node`, so every new mount on those nodes fails until then.
+> If you upgrade from v2, keep `node.updateStrategy` at `type: RollingUpdate`. If your values set `type: OnDelete`, change it to `RollingUpdate` before you upgrade. With `OnDelete`, the controller becomes v3 within a minute, but every node keeps its v2 `s3-csi-node` Pod until that Pod is deleted or the node is replaced. The v3 controller doesn't create Mountpoint Pods for the v2 `s3-csi-node`, so every new mount on those nodes fails until then.
 >
 > If you keep `OnDelete`, delete every `s3-csi-node` Pod right after the upgrade:
 >
