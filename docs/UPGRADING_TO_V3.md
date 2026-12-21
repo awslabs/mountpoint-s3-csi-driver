@@ -71,7 +71,7 @@ kubectl rollout status daemonset s3-csi-node -n kube-system
 kubectl get pods -n kube-system -l app=s3-csi-mountpoint-runner -o wide
 ```
 
-While `s3-csi-node` rolls out, one node at a time by default, a new Pod that uses an S3 volume on a node that still runs the v2 `s3-csi-node` stays in `ContainerCreating`, with a `FailedMount` event that says `Failed to find corresponding MountpointS3PodAttachment custom resource`, because the v3 controller doesn't create Mountpoint Pods. The Pod mounts at kubelet's next retry after its node's `s3-csi-node` Pod is replaced, within about two minutes. On a large cluster, upgrade when few new Pods start.
+While `s3-csi-node` rolls out, on up to 10% of nodes at a time by default (`node.updateStrategy`), a new Pod that uses an S3 volume on a node that still runs the v2 `s3-csi-node` stays in `ContainerCreating`, with a `FailedMount` event that says `Failed to find corresponding MountpointS3PodAttachment custom resource`, because the v3 controller doesn't create Mountpoint Pods. The Pod mounts at kubelet's next retry after its node's `s3-csi-node` Pod is replaced, within about two minutes. On a large cluster, upgrade when few new Pods start.
 
 If a Mountpoint Runner Pod doesn't become ready, fix its values and upgrade again, then delete that Pod so that it's recreated with the new values, as the Mountpoint Runner uses the `OnDelete` update strategy.
 

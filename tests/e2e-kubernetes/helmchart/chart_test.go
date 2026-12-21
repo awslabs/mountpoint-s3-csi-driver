@@ -10,6 +10,7 @@ import (
 	"helm.sh/helm/v3/pkg/engine"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/yaml"
 
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/util/testutil/assert"
@@ -184,4 +185,31 @@ controller: {podAnnotations: {b: controller}}`)
 		}
 		assert.Equals(t, want, w.annotations)
 	}
+}
+
+func TestNodeUpdateStrategy(t *testing.T) {
+	rollingUpdate := func(maxUnavailable intstr.IntOrString) appsv1.DaemonSetUpdateStrategy {
+		return appsv1.DaemonSetUpdateStrategy{Type: appsv1.RollingUpdateDaemonSetStrategyType,
+			RollingUpdate: &appsv1.RollingUpdateDaemonSet{MaxUnavailable: &maxUnavailable}}
+	}
+	onDelete := appsv1.DaemonSetUpdateStrategy{Type: appsv1.OnDeleteDaemonSetStrategyType}
+
+	t.Run("replaces the CSI node Pods on up to 10% of nodes at a time by default", func(t *testing.T) {
+		daemonSets, err := renderDaemonSets(t, ``)
+		assert.NoError(t, err)
+		assert.Equals(t, rollingUpdate(intstr.FromString("10%")), daemonSets["s3-csi-node"].Spec.UpdateStrategy)
+		assert.Equals(t, onDelete, daemonSets[mountpointRunnerDaemonSet].Spec.UpdateStrategy)
+	})
+	t.Run("renders each pair's node.updateStrategy and keeps every Mountpoint Runner OnDelete", func(t *testing.T) {
+		daemonSets, err := renderDaemonSets(t, `
+node: {nodeSelector: {pool: general}, updateStrategy: {rollingUpdate: {maxUnavailable: 1}}}
+additionalDaemonSets:
+  big:
+    node: {nodeSelector: {pool: big}, updateStrategy: {type: OnDelete, rollingUpdate: null}}`)
+		assert.NoError(t, err)
+		assert.Equals(t, rollingUpdate(intstr.FromInt32(1)), daemonSets["s3-csi-node"].Spec.UpdateStrategy)
+		assert.Equals(t, onDelete, daemonSets["s3-csi-node-big"].Spec.UpdateStrategy)
+		assert.Equals(t, onDelete, daemonSets[mountpointRunnerDaemonSet].Spec.UpdateStrategy)
+		assert.Equals(t, onDelete, daemonSets[mountpointRunnerDaemonSet+"-big"].Spec.UpdateStrategy)
+	})
 }

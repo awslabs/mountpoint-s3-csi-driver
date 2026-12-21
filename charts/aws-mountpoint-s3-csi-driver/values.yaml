@@ -70,6 +70,14 @@ node:
                 operator: NotIn
                 values:
                   - system
+  # Update strategy of the s3-csi-node DaemonSets, rendered as is. The default replaces the s3-csi-node
+  # Pods on up to 10% of nodes at a time, as the EBS CSI Driver does. Replacing an s3-csi-node Pod doesn't
+  # affect active mounts. An additionalDaemonSets entry merges its updateStrategy over this one, so to
+  # switch an entry to OnDelete, also set its rollingUpdate to null. The Mountpoint Runner always uses OnDelete.
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: "10%"
 
 # Set to true to keep Pods that use S3 volumes off nodes where the CSI Driver isn't registered, so they
 # wait in Pending instead of getting stuck in ContainerCreating. Takes effect on Kubernetes 1.37 and
