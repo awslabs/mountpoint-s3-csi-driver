@@ -118,7 +118,10 @@ func (ns *S3NodeServer) NodePublishVolume(ctx context.Context, req *csi.NodePubl
 	}
 
 	mountpointArgs := []string{}
-	if req.GetReadonly() || volCap.GetAccessMode().GetMode() == csi.VolumeCapability_AccessMode_MULTI_NODE_READER_ONLY {
+	// Workloads on this node that use the same volume can share one Mountpoint mount, and `--read-only` makes
+	// that shared mount read-only for all of them. So pass it only when the whole volume is read-only.
+	// A read-only request (e.g. `persistentVolumeClaim.readOnly`) only makes this workload's target read-only.
+	if volCap.GetAccessMode().GetMode() == csi.VolumeCapability_AccessMode_MULTI_NODE_READER_ONLY {
 		mountpointArgs = append(mountpointArgs, mountpoint.ArgReadOnly)
 	}
 
@@ -205,7 +208,7 @@ func (ns *S3NodeServer) NodePublishVolume(ctx context.Context, req *csi.NodePubl
 		}
 	}
 
-	klog.V(4).Infof("NodePublishVolume: mounting %s at %s with options %v", bucket, targetContainer, args.SortedList())
+	klog.V(4).Infof("NodePublishVolume: mounting %s at %s with options %v (read-only target: %t)", bucket, targetContainer, args.SortedList(), req.GetReadonly())
 
 	credentialCtx := credentialProvideContextFromPublishRequest(req, args)
 
@@ -214,7 +217,7 @@ func (ns *S3NodeServer) NodePublishVolume(ctx context.Context, req *csi.NodePubl
 		return nil, status.Errorf(codes.InvalidArgument, "Could not parse user environment: %v", err)
 	}
 
-	if err := ns.Mounter.Mount(ctx, bucket, targetContainer, credentialCtx, args, fsGroup, userEnv); err != nil {
+	if err := ns.Mounter.Mount(ctx, bucket, targetContainer, credentialCtx, args, fsGroup, userEnv, req.GetReadonly()); err != nil {
 		os.Remove(targetContainer)
 		return nil, status.Errorf(codes.Internal, "Could not mount %q at %q: %v", bucket, targetContainer, err)
 	}

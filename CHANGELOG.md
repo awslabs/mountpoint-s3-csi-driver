@@ -1,6 +1,7 @@
 # Unreleased
 
 ### Notable changes
+* Fix a Pod that mounts a volume with `persistentVolumeClaim.readOnly: true` making the volume read-only for other Pods on the same node that share its Mountpoint Pod. The claim's read-only setting now applies only to that Pod's mount. Mountpoint Pods that are already running keep their current mode until the workloads using them on that node are recreated. ([#1126](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1126))
 
 # v2.10.0
 

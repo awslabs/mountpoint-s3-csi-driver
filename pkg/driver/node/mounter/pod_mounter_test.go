@@ -51,7 +51,7 @@ type testCtx struct {
 	mockCredProvider *mock_credentialprovider.MockProviderInterface
 	s3paCache        *mounter.FakeCache
 	mountSyscall     func(target string, args mountpoint.Args) (fd int, err error)
-	mountBindSyscall func(source, target string) (err error)
+	mountBindSyscall func(source, target string, readOnly bool) (err error)
 
 	bucketName  string
 	kubeletPath string
@@ -150,9 +150,9 @@ func setup(t *testing.T) *testCtx {
 		return int(mountertest.OpenDevNull(t).Fd()), nil
 	}
 
-	mountBindSyscall := func(source, target string) (err error) {
+	mountBindSyscall := func(source, target string, readOnly bool) (err error) {
 		if testCtx.mountBindSyscall != nil {
-			return testCtx.mountBindSyscall(source, target)
+			return testCtx.mountBindSyscall(source, target, readOnly)
 		}
 
 		fakeMounter.Mount(source, target, "fuse", []string{"bind"})
@@ -209,7 +209,7 @@ func TestPodMounter(t *testing.T) {
 				}, args, testCtx.fsGroup, envprovider.Environment{
 					envprovider.EnvHTTPSProxy: "proxy:3128",
 					envprovider.EnvNoProxy:    "noproxy.com",
-				})
+				}, false)
 				if err != nil {
 					log.Println("Mount failed", err)
 				}
@@ -244,6 +244,45 @@ func TestPodMounter(t *testing.T) {
 			}, got)
 		})
 
+		t.Run("Makes only the target read-only for a read-only request", func(t *testing.T) {
+			testCtx := setup(t)
+			testCtx.mockCredProvider.EXPECT().
+				Provide(testCtx.ctx, gomock.Any()).
+				Return(envprovider.Environment{}, credentialprovider.AuthenticationSourceDriver, nil)
+
+			// The source is shared by every workload using the volume on this node, so it must stay writable.
+			var sourceMountedReadOnly bool
+			testCtx.mountSyscall = func(target string, args mountpoint.Args) (fd int, err error) {
+				sourceMountedReadOnly = args.Has(mountpoint.ArgReadOnly)
+				testCtx.mount.Mount("mountpoint-s3", target, "fuse", nil)
+				return int(mountertest.OpenDevNull(t).Fd()), nil
+			}
+			var targetBoundReadOnly bool
+			testCtx.mountBindSyscall = func(source, target string, readOnly bool) (err error) {
+				targetBoundReadOnly = readOnly
+				testCtx.mount.Mount(source, target, "fuse", []string{"bind"})
+				return nil
+			}
+
+			mountRes := make(chan error)
+			go func() {
+				mountRes <- testCtx.podMounter.Mount(testCtx.ctx, testCtx.bucketName, testCtx.targetPath, credentialprovider.ProvideContext{
+					AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
+					VolumeID:             testCtx.volumeID,
+					WorkloadPodID:        testCtx.podUID,
+				}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{}, true)
+			}()
+
+			mpPod := createMountpointPod(testCtx, withMountpointVersionLabel("1.24.0"))
+			mpPod.run()
+			got := mpPod.receiveMountOptions(testCtx.ctx)
+			assert.NoError(t, <-mountRes)
+
+			assert.Equals(t, false, sourceMountedReadOnly)
+			assert.Equals(t, false, slices.Contains(got.Args, mountpoint.ArgReadOnly))
+			assert.Equals(t, true, targetBoundReadOnly)
+		})
+
 		t.Run("Waits for Mountpoint Pod", func(t *testing.T) {
 			testCtx := setup(t)
 			testCtx.mockCredProvider.EXPECT().
@@ -263,7 +302,7 @@ func TestPodMounter(t *testing.T) {
 			err := testCtx.podMounter.Mount(testCtx.ctx, testCtx.bucketName, testCtx.targetPath, credentialprovider.ProvideContext{
 				VolumeID:      testCtx.volumeID,
 				WorkloadPodID: testCtx.podUID,
-			}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{})
+			}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{}, false)
 			assert.NoError(t, err)
 		})
 
@@ -280,7 +319,7 @@ func TestPodMounter(t *testing.T) {
 					AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
 					VolumeID:             testCtx.volumeID,
 					WorkloadPodID:        testCtx.podUID,
-				}, args, testCtx.fsGroup, envprovider.Environment{})
+				}, args, testCtx.fsGroup, envprovider.Environment{}, false)
 				if err != nil {
 					log.Println("Mount failed", err)
 				}
@@ -310,7 +349,7 @@ func TestPodMounter(t *testing.T) {
 				return int(mountertest.OpenDevNull(t).Fd()), nil
 			}
 
-			testCtx.mountBindSyscall = func(source, target string) (err error) {
+			testCtx.mountBindSyscall = func(source, target string, readOnly bool) (err error) {
 				bindMountCount.Add(1)
 				testCtx.mount.Mount(source, target, "fuse", []string{"bind"})
 				return nil
@@ -331,7 +370,7 @@ func TestPodMounter(t *testing.T) {
 					credentialprovider.ProvideContext{
 						VolumeID:      testCtx.volumeID,
 						WorkloadPodID: testCtx.podUID,
-					}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{})
+					}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{}, false)
 				assert.NoError(t, err)
 			}
 
@@ -354,7 +393,7 @@ func TestPodMounter(t *testing.T) {
 				testCtx.mount.Mount("mountpoint-s3", target, "fuse", nil)
 				return int(mountertest.OpenDevNull(t).Fd()), nil
 			}
-			testCtx.mountBindSyscall = func(source, target string) (err error) {
+			testCtx.mountBindSyscall = func(source, target string, readOnly bool) (err error) {
 				bindMountCount.Add(1)
 				testCtx.mount.Mount(source, target, "fuse", []string{"bind"})
 				return nil
@@ -374,7 +413,7 @@ func TestPodMounter(t *testing.T) {
 			err := testCtx.podMounter.Mount(testCtx.ctx, testCtx.bucketName, testCtx.targetPath, credentialprovider.ProvideContext{
 				VolumeID:      testCtx.volumeID,
 				WorkloadPodID: testCtx.podUID,
-			}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{})
+			}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{}, false)
 			assert.NoError(t, err)
 
 			ok, err = testCtx.podMounter.IsMountPoint(testCtx.sourcePath)
@@ -412,7 +451,7 @@ func TestPodMounter(t *testing.T) {
 			err = testCtx.podMounter.Mount(testCtx.ctx, testCtx.bucketName, testCtx.targetPath, credentialprovider.ProvideContext{
 				VolumeID:      testCtx.volumeID,
 				WorkloadPodID: testCtx.podUID,
-			}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{})
+			}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{}, false)
 			assert.NoError(t, err)
 
 			ok, err = testCtx.podMounter.IsMountPoint(testCtx.targetPath)
@@ -442,7 +481,7 @@ func TestPodMounter(t *testing.T) {
 				t.Errorf("unexpected mount syscall")
 				return int(mountertest.OpenDevNull(t).Fd()), nil
 			}
-			testCtx.mountBindSyscall = func(source, target string) (err error) {
+			testCtx.mountBindSyscall = func(source, target string, readOnly bool) (err error) {
 				t.Errorf("unexpected bind mount syscall")
 				return nil
 			}
@@ -460,7 +499,7 @@ func TestPodMounter(t *testing.T) {
 			err = testCtx.podMounter.Mount(testCtx.ctx, testCtx.bucketName, testCtx.targetPath, credentialprovider.ProvideContext{
 				VolumeID:      testCtx.volumeID,
 				WorkloadPodID: testCtx.podUID,
-			}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{})
+			}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{}, false)
 			assert.NoError(t, err)
 		})
 
@@ -483,7 +522,7 @@ func TestPodMounter(t *testing.T) {
 			err := testCtx.podMounter.Mount(testCtx.ctx, testCtx.bucketName, testCtx.targetPath, credentialprovider.ProvideContext{
 				VolumeID:      testCtx.volumeID,
 				WorkloadPodID: testCtx.podUID,
-			}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{})
+			}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{}, false)
 			if err == nil {
 				t.Errorf("mount shouldn't succeeded if Mountpoint does not receive the mount options")
 			}
@@ -525,7 +564,7 @@ func TestPodMounter(t *testing.T) {
 			err := testCtx.podMounter.Mount(testCtx.ctx, testCtx.bucketName, testCtx.targetPath, credentialprovider.ProvideContext{
 				VolumeID:      testCtx.volumeID,
 				WorkloadPodID: testCtx.podUID,
-			}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{})
+			}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{}, false)
 			if err == nil {
 				t.Errorf("mount shouldn't succeeded if Mountpoint fails to start")
 			}
@@ -568,7 +607,7 @@ func TestPodMounter(t *testing.T) {
 			err := testCtx.podMounter.Mount(testCtx.ctx, testCtx.bucketName, testCtx.targetPath, credentialprovider.ProvideContext{
 				VolumeID:      testCtx.volumeID,
 				WorkloadPodID: testCtx.podUID,
-			}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{})
+			}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{}, false)
 			if err == nil {
 				t.Errorf("mount shouldn't succeeded if Mountpoint fails to start")
 			}
@@ -604,7 +643,7 @@ func TestPodMounter(t *testing.T) {
 		err := testCtx.podMounter.Mount(testCtx.ctx, testCtx.bucketName, testCtx.targetPath, credentialprovider.ProvideContext{
 			VolumeID:      testCtx.volumeID,
 			WorkloadPodID: testCtx.podUID,
-		}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{})
+		}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{}, false)
 		assert.NoError(t, err)
 
 		ok, err = testCtx.podMounter.IsMountPoint(testCtx.sourcePath)
@@ -630,7 +669,7 @@ func TestPodMounter(t *testing.T) {
 		err := testCtx.podMounter.Mount(testCtx.ctx, testCtx.bucketName, testCtx.targetPath, credentialprovider.ProvideContext{
 			VolumeID:      testCtx.volumeID,
 			WorkloadPodID: testCtx.podUID,
-		}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{})
+		}, mountpoint.ParseArgs(nil), testCtx.fsGroup, envprovider.Environment{}, false)
 		assert.NoError(t, err)
 
 		ok, err := testCtx.podMounter.IsMountPoint(testCtx.targetPath)
@@ -793,7 +832,7 @@ func TestPodMounterReadOnlyVersionGate(t *testing.T) {
 					AuthenticationSource: credentialprovider.AuthenticationSourceDriver,
 					VolumeID:             testCtx.volumeID,
 					WorkloadPodID:        testCtx.podUID,
-				}, args, testCtx.fsGroup, envprovider.Environment{})
+				}, args, testCtx.fsGroup, envprovider.Environment{}, false)
 				if err != nil {
 					log.Println("Mount failed", err)
 				}

@@ -47,7 +47,7 @@ const targetDirPerm = fs.FileMode(0755)
 // It returns mounted FUSE file descriptor as a result.
 // This is mainly exposed for testing, in production platform-native function (`mpmounter.Mount`) will be used.
 type mountSyscall func(target string, args mountpoint.Args) (fd int, err error)
-type bindMountSyscall func(source, target string) (err error)
+type bindMountSyscall func(source, target string, readOnly bool) (err error)
 
 // A PodMounter is a [Mounter] that mounts Mountpoint on pre-created Kubernetes Pod running in the same node.
 type PodMounter struct {
@@ -103,7 +103,10 @@ func NewPodMounter(
 //
 // If Mountpoint is already mounted at `target`, it will return early at step 3 to ensure credentials are up-to-date.
 // If Mountpoint is already mounted at `source`, it will skip steps 4-7 and only perform bind mount to `target`.
-func (pm *PodMounter) Mount(ctx context.Context, bucketName string, target string, credentialCtx credentialprovider.ProvideContext, args mountpoint.Args, fsGroup string, userEnv envprovider.Environment) error {
+//
+// `source` is shared by all workloads using the volume on this node, so `readOnly` only makes the bind mount
+// at `target` read-only. Pass `--read-only` in `args` only when the whole volume is read-only.
+func (pm *PodMounter) Mount(ctx context.Context, bucketName string, target string, credentialCtx credentialprovider.ProvideContext, args mountpoint.Args, fsGroup string, userEnv envprovider.Environment, readOnly bool) error {
 	volumeName, err := pm.volumeNameFromTargetPath(target)
 	if err != nil {
 		return fmt.Errorf("Failed to extract volume name from %q: %w", target, err)
@@ -175,13 +178,13 @@ func (pm *PodMounter) Mount(ctx context.Context, bucketName string, target strin
 		return nil
 	}
 
-	err = pm.bindMountSyscallWithDefault(source, target)
+	err = pm.bindMountSyscallWithDefault(source, target, readOnly)
 	if err != nil {
 		klog.Errorf("Failed to bind mount %q to target %q: %v", source, target, err)
 		return fmt.Errorf("Failed to bind mount %q to target %q: %w", source, target, err)
 	}
 
-	klog.V(4).Infof("Created bind mount to target %s from Mountpoint Pod %s at %s", target, pod.Name, source)
+	klog.V(4).Infof("Created bind mount to target %s from Mountpoint Pod %s at %s (read-only: %t)", target, pod.Name, source, readOnly)
 
 	return nil
 }
@@ -510,12 +513,12 @@ func (pm *PodMounter) mountSyscallWithDefault(target string, args mountpoint.Arg
 }
 
 // bindMountWithDefault delegates to `bindMountSyscall` if set, or fallbacks to platform-native `mpmounter.BindMount`.
-func (pm *PodMounter) bindMountSyscallWithDefault(source, target string) error {
+func (pm *PodMounter) bindMountSyscallWithDefault(source, target string, readOnly bool) error {
 	if pm.bindMountSyscall != nil {
-		return pm.bindMountSyscall(source, target)
+		return pm.bindMountSyscall(source, target, readOnly)
 	}
 
-	return pm.mount.BindMount(source, target)
+	return pm.mount.BindMount(source, target, readOnly)
 }
 
 // unmountTarget calls `unmount` syscall on `target`.
