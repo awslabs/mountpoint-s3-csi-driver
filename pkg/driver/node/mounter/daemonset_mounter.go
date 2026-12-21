@@ -62,6 +62,7 @@ import (
 	mpmounter "github.com/awslabs/mountpoint-s3-csi-driver/pkg/mountpoint/mounter"
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/mountpoint/mountoptions"
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/podmounter/mppod"
+	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/podmounter/mppod/watcher"
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/util"
 )
 
@@ -195,6 +196,8 @@ type DaemonsetMounter struct {
 	// Used during the V2->V3 upgrade to resolve the committed IAM role ARN for a legacy
 	// V2 Mountpoint Pod. May be nil when legacy V2 support is disabled.
 	s3paCache client.Reader
+	// legacyPodWatcher caches this node's V2 Mountpoint Pods. Set together with s3paCache.
+	legacyPodWatcher *watcher.Watcher
 
 	// ownImage is this CSI node's image reference, from CSI_NODE_IMAGE. Empty disables the image check.
 	ownImage string
@@ -241,11 +244,11 @@ func (dm *DaemonsetMounter) UIDInUseForTesting(uid uint32) bool {
 	return dm.uidAllocator.InUse(uid)
 }
 
-// SetS3PACache sets the MountpointS3PodAttachment informer cache used for V2 legacy
-// mount credential refresh (resolving the committed IAM role ARN). Called at startup
-// only when SUPPORT_LEGACY_POD_MOUNTS is enabled.
-func (dm *DaemonsetMounter) SetS3PACache(cache client.Reader) {
-	dm.s3paCache = cache
+// SetLegacyV2Caches sets the MountpointS3PodAttachment cache and the Mountpoint Pod watcher used for
+// V2 legacy mount credential refresh. Called at startup only when SUPPORT_LEGACY_POD_MOUNTS is enabled.
+func (dm *DaemonsetMounter) SetLegacyV2Caches(s3paCache client.Reader, podWatcher *watcher.Watcher) {
+	dm.s3paCache = s3paCache
+	dm.legacyPodWatcher = podWatcher
 }
 
 // Mount mounts the given S3 bucket at the target path with process sharing support.
@@ -1336,7 +1339,8 @@ func (dm *DaemonsetMounter) handleLegacyV2Refresh(ctx context.Context, pvName st
 		return nil
 	}
 
-	mpPod, err := dm.clientset.CoreV1().Pods(mountpointPodNamespace).Get(ctx, mpPodName, metav1.GetOptions{})
+	// Read from the informer: kubelet republishes every V2 target about once a minute until it drains.
+	mpPod, err := dm.legacyPodWatcher.Get(mpPodName)
 	if apierrors.IsNotFound(err) {
 		klog.V(2).Infof("DaemonsetMounter: V2 Mountpoint Pod %q not found, mount may be draining", mpPodName)
 		return nil

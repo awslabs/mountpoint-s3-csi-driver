@@ -21,6 +21,7 @@ import (
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/credentialprovider"
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/envprovider"
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/podmounter/mppod"
+	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/podmounter/mppod/watcher"
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/util/testutil/assert"
 )
 
@@ -274,6 +275,26 @@ func TestFindV2S3PodAttachment(t *testing.T) {
 
 // --- handleLegacyV2Refresh ---
 
+// startedPodWatcher returns a Mountpoint Pod watcher for node-1 whose cache has synced from client.
+func startedPodWatcher(t *testing.T, client *fake.Clientset) *watcher.Watcher {
+	t.Helper()
+	stopCh := make(chan struct{})
+	t.Cleanup(func() { close(stopCh) })
+	w := watcher.New(client, mountpointPodNamespace, "node-1", time.Minute)
+	assert.NoError(t, w.Start(stopCh))
+	return w
+}
+
+// assertNoPodGets fails if anything read a Pod from the API server instead of the informer cache.
+func assertNoPodGets(t *testing.T, client *fake.Clientset) {
+	t.Helper()
+	for _, action := range client.Actions() {
+		if action.GetVerb() == "get" && action.GetResource().Resource == "pods" {
+			t.Fatalf("expected the Mountpoint Pod to be read from the informer cache, got an API server %v", action)
+		}
+	}
+}
+
 func TestHandleLegacyV2Refresh(t *testing.T) {
 	t.Run("refreshes credentials for running pod", func(t *testing.T) {
 		kubeletPath := t.TempDir()
@@ -283,12 +304,15 @@ func TestHandleLegacyV2Refresh(t *testing.T) {
 
 		mpPod := &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Name: "mp-xyz", Namespace: mountpointPodNamespace, UID: types.UID(mpPodUID)},
+			Spec:       corev1.PodSpec{NodeName: "node-1"},
 			Status:     corev1.PodStatus{Phase: corev1.PodRunning},
 		}
+		client := fake.NewSimpleClientset(mpPod)
 		rec := &recordingCredProvider{}
 		dm := &DaemonsetMounter{
-			clientset: fake.NewSimpleClientset(mpPod), nodeID: "node-1", kubeletPath: kubeletPath,
-			credProvider: rec, mountMap: NewMountMap(),
+			clientset: client, nodeID: "node-1", kubeletPath: kubeletPath,
+			legacyPodWatcher: startedPodWatcher(t, client),
+			credProvider:     rec, mountMap: NewMountMap(),
 			s3paCache: &FakeCache{TestItems: []crdv2.MountpointS3PodAttachment{{
 				Spec: crdv2.MountpointS3PodAttachmentSpec{
 					NodeName: "node-1", PersistentVolumeName: "pv-1", VolumeID: "vol-1",
@@ -305,6 +329,7 @@ func TestHandleLegacyV2Refresh(t *testing.T) {
 		}
 		assert.Equals(t, "arn:aws:iam::123:role/committed", rec.lastCtx.ServiceAccountEKSRoleARN)
 		assert.Equals(t, mpPodUID, rec.lastCtx.MountpointPodID)
+		assertNoPodGets(t, client)
 	})
 
 	t.Run("no S3PA skips refresh", func(t *testing.T) {
@@ -325,12 +350,15 @@ func TestHandleLegacyV2Refresh(t *testing.T) {
 	t.Run("pod not running skips refresh", func(t *testing.T) {
 		mpPod := &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Name: "mp-xyz", Namespace: mountpointPodNamespace, UID: "mp-uid-123"},
+			Spec:       corev1.PodSpec{NodeName: "node-1"},
 			Status:     corev1.PodStatus{Phase: corev1.PodPending},
 		}
+		client := fake.NewSimpleClientset(mpPod)
 		rec := &recordingCredProvider{}
 		dm := &DaemonsetMounter{
-			clientset: fake.NewSimpleClientset(mpPod), nodeID: "node-1", kubeletPath: t.TempDir(),
-			credProvider: rec, mountMap: NewMountMap(),
+			clientset: client, nodeID: "node-1", kubeletPath: t.TempDir(),
+			legacyPodWatcher: startedPodWatcher(t, client),
+			credProvider:     rec, mountMap: NewMountMap(),
 			s3paCache: &FakeCache{TestItems: []crdv2.MountpointS3PodAttachment{{
 				Spec: crdv2.MountpointS3PodAttachmentSpec{
 					NodeName: "node-1", PersistentVolumeName: "pv-1", VolumeID: "vol-1",
@@ -347,10 +375,12 @@ func TestHandleLegacyV2Refresh(t *testing.T) {
 	})
 
 	t.Run("Mountpoint Pod not found skips refresh", func(t *testing.T) {
+		client := fake.NewSimpleClientset()
 		rec := &recordingCredProvider{}
 		dm := &DaemonsetMounter{
-			clientset: fake.NewSimpleClientset(), nodeID: "node-1", kubeletPath: t.TempDir(),
-			credProvider: rec, mountMap: NewMountMap(),
+			clientset: client, nodeID: "node-1", kubeletPath: t.TempDir(),
+			legacyPodWatcher: startedPodWatcher(t, client),
+			credProvider:     rec, mountMap: NewMountMap(),
 			s3paCache: &FakeCache{TestItems: []crdv2.MountpointS3PodAttachment{{
 				Spec: crdv2.MountpointS3PodAttachmentSpec{
 					NodeName: "node-1", PersistentVolumeName: "pv-1", VolumeID: "vol-1",
@@ -364,16 +394,26 @@ func TestHandleLegacyV2Refresh(t *testing.T) {
 			t.Fatal("expected no credential refresh when the Mountpoint Pod is gone")
 		}
 	})
-	t.Run("Mountpoint Pod get error propagates", func(t *testing.T) {
-		clientset := fake.NewSimpleClientset()
-		getErr := errors.New("apiserver unavailable")
-		clientset.PrependReactor("get", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
-			return true, nil, getErr
+	t.Run("API server errors don't stop a refresh, since the Pod comes from the cache", func(t *testing.T) {
+		kubeletPath := t.TempDir()
+		mpPodUID := "mp-uid-123"
+		assert.NoError(t, os.MkdirAll(mppod.PathOnHost(filepath.Join(kubeletPath, "pods", mpPodUID), mppod.KnownPathCredentials), 0700))
+		mpPod := &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "mp-xyz", Namespace: mountpointPodNamespace, UID: types.UID(mpPodUID)},
+			Spec:       corev1.PodSpec{NodeName: "node-1"},
+			Status:     corev1.PodStatus{Phase: corev1.PodRunning},
+		}
+		client := fake.NewSimpleClientset(mpPod)
+		podWatcher := startedPodWatcher(t, client)
+		// Once the cache has synced, every API server read of a Pod fails.
+		client.PrependReactor("get", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, errors.New("apiserver unavailable")
 		})
 		rec := &recordingCredProvider{}
 		dm := &DaemonsetMounter{
-			clientset: clientset, nodeID: "node-1", kubeletPath: t.TempDir(),
-			credProvider: rec, mountMap: NewMountMap(),
+			clientset: client, nodeID: "node-1", kubeletPath: kubeletPath,
+			legacyPodWatcher: podWatcher,
+			credProvider:     rec, mountMap: NewMountMap(),
 			s3paCache: &FakeCache{TestItems: []crdv2.MountpointS3PodAttachment{{
 				Spec: crdv2.MountpointS3PodAttachmentSpec{
 					NodeName: "node-1", PersistentVolumeName: "pv-1", VolumeID: "vol-1",
@@ -381,13 +421,12 @@ func TestHandleLegacyV2Refresh(t *testing.T) {
 				},
 			}}},
 		}
-		err := dm.handleLegacyV2Refresh(context.Background(), "pv-1", newProvideCtx("vol-1", "wl-1", credentialprovider.AuthenticationSourcePod), "")
-		if !errors.Is(err, getErr) {
-			t.Fatalf("expected the Get error to reach kubelet, got %v", err)
+		err := dm.handleLegacyV2Refresh(context.Background(), "pv-1", newProvideCtx("vol-1", "wl-1", credentialprovider.AuthenticationSourceDriver), "")
+		assert.NoError(t, err)
+		if !rec.called {
+			t.Fatal("expected credProvider.Provide to be called")
 		}
-		if rec.called {
-			t.Fatal("expected no credential refresh when getting the Mountpoint Pod fails")
-		}
+		assertNoPodGets(t, client)
 	})
 	t.Run("S3PA cache list error propagates", func(t *testing.T) {
 		dm := &DaemonsetMounter{

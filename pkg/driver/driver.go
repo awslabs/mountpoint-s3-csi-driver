@@ -202,7 +202,7 @@ func NewDriver(endpoint string, mpVersion string, nodeID string) (*Driver, error
 
 		// Set up S3PA informer cache for V2 credential refresh (resolves mp pod name + IAM role ARN).
 		s3paCache := setupS3PodAttachmentCache(config, stopCh, nodeID, kubernetesVersion)
-		dm.SetS3PACache(s3paCache)
+		dm.SetLegacyV2Caches(s3paCache, podWatcher)
 	}
 
 	// Without a Mountpoint Runner this node pod still serves the volumes already on its node, so it keeps looking in the background.
