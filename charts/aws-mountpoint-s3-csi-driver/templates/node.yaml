@@ -26,6 +26,8 @@ spec:
     matchLabels:
       app: s3-csi-node
       {{- include "aws-mountpoint-s3-csi-driver.selectorLabels" . | nindent 6 }}
+  updateStrategy:
+    {{- toYaml $node.updateStrategy | nindent 4 }}
   template:
     metadata:
       labels:
