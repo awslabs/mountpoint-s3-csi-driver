@@ -57,7 +57,7 @@ In v1, Mountpoint processes ran on the host, started with `systemd`. In v2 and v
 Keep `supportLegacyPodMounts` and `supportLegacySystemDMounts` at their default, `true`, so the driver keeps serving the volumes v2 and v1 mounted.
 
 > [!WARNING]
-> Keep `node.updateStrategy` at `type: RollingUpdate` for this upgrade. If your values set `type: OnDelete`, change it before you upgrade. With `OnDelete`, the controller becomes v3 within a minute, but every node keeps its v2 `s3-csi-node` Pod until you delete that Pod or replace the node. The v3 controller doesn't create Mountpoint Pods for the v2 `s3-csi-node`, so every new mount on those nodes fails. Pods already running keep their mounts. You can switch back to `OnDelete` once every node runs the v3 `s3-csi-node`.
+> If your values set `node.updateStrategy` to `type: OnDelete`, delete every `s3-csi-node` Pod right after the upgrade (`kubectl delete pod -n kube-system -l app=s3-csi-node`). With `OnDelete`, the controller becomes v3 within a minute, but every node keeps its v2 `s3-csi-node` Pod until that Pod is deleted or the node is replaced. The v3 controller doesn't create Mountpoint Pods for the v2 `s3-csi-node`, so every new mount on those nodes fails until then. Deleting the `s3-csi-node` Pods doesn't affect running Pods' mounts; new mounts fail for a few seconds while they restart, and kubelet retries them.
 
 Then upgrade with Helm:
 
@@ -76,7 +76,7 @@ kubectl rollout status daemonset s3-csi-node -n kube-system
 kubectl get pods -n kube-system -l app=s3-csi-mountpoint-runner -o wide
 ```
 
-While `s3-csi-node` rolls out, on 10% of nodes at a time by default, rounded up (`node.updateStrategy`), a new Pod that uses an S3 volume on a node that still runs the v2 `s3-csi-node` stays in `ContainerCreating`, with a `FailedMount` event that says `Failed to find corresponding MountpointS3PodAttachment custom resource`, because the v3 controller doesn't create Mountpoint Pods. The Pod mounts at kubelet's next retry after its node's `s3-csi-node` Pod is replaced, within about two minutes. On a large cluster, upgrade when few new Pods start.
+While `s3-csi-node` rolls out, on 10% of nodes at a time by default, rounded up (`node.updateStrategy`), a new Pod that uses an S3 volume on a node that still runs the v2 `s3-csi-node` stays in `ContainerCreating`, with a `FailedMount` event that says `Failed to find corresponding MountpointS3PodAttachment custom resource`, because the v3 controller doesn't create Mountpoint Pods. The Pod mounts at kubelet's next retry after its node's `s3-csi-node` Pod is replaced, within about two minutes. On a large cluster, upgrade when few new Pods start, or shorten the window: set a higher `node.updateStrategy.rollingUpdate.maxUnavailable` for the upgrade, such as `30%`, or delete every `s3-csi-node` Pod once `helm upgrade` returns.
 
 If a Mountpoint Runner Pod doesn't become ready, fix its values and upgrade again, then delete that Pod so that it's recreated with the new values, as the Mountpoint Runner uses the `OnDelete` update strategy.
 
