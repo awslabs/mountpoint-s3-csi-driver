@@ -2,7 +2,7 @@
 
 ### Breaking changes
 
-v3 runs every Mountpoint process on a node in one Mountpoint Runner Pod, `s3-csi-mountpoint-runner`, managed by a DaemonSet, instead of in a Mountpoint Pod per volume. v3 mounts create no Mountpoint Pod or `MountpointS3PodAttachment`, so `kubectl get s3pa` and the `mount-s3` namespace only show v2 mounts not yet drained. Read [Upgrading Mountpoint for Amazon S3 CSI Driver to v3](./docs/UPGRADING_TO_V3.md) before you upgrade: it lists every breaking change from v1 and v2, the steps to take for each, and how to roll back. In short:
+v3 runs every Mountpoint process on a node in one Mountpoint Runner Pod, `s3-csi-mountpoint-runner`, managed by a DaemonSet, instead of in a Mountpoint Pod per volume, as in v2, or in a `systemd` process on the host, as in v1. v3 mounts create no Mountpoint Pod or `MountpointS3PodAttachment`, so `kubectl get s3pa` and the `mount-s3` namespace only show v2 mounts not yet drained. Read [Upgrading Mountpoint for Amazon S3 CSI Driver to v3](./docs/UPGRADING_TO_V3.md) before you upgrade: it lists every breaking change from v1 and v2, the steps to take for each, and how to roll back. In short:
 * Each node reserves the Mountpoint Runner's memory and CPU requests, `4Gi` and `500m` by default, whether or not it mounts S3 volumes. See [MEMORY.md](./docs/MEMORY.md).
 * Each node mounts at most `mountpointRunner.maxVolumesPerNode` distinct S3 volumes, 4 by default, which the scheduler enforces. ([#851](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/851), [#1078](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1078))
 * New nodes need the node startup taint `s3.csi.aws.com/agent-not-ready`. Cluster Autoscaler also needs `--startup-taint=s3.csi.aws.com/agent-not-ready`. See [AUTOSCALING.md](./docs/AUTOSCALING.md). ([#1136](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1136))
@@ -15,6 +15,7 @@ v3 runs every Mountpoint process on a node in one Mountpoint Runner Pod, `s3-csi
 * The driver no longer runs on EKS Auto Mode's built-in `system` NodePool by default. ([#1008](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1008))
 * The Mountpoint Runner uses the `OnDelete` update strategy: a new release or setting reaches a node only when its Mountpoint Runner Pod is replaced, and replacing it stops every S3 mount on that node. See [UPGRADING.md](./docs/UPGRADING.md). ([#1035](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1035), [#1167](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1167))
 * Kustomize installation isn't available for v3. Install with Helm or the EKS add-on.
+* If you're upgrading from v1, you also get v2's changes: Mountpoint runs in a Pod as a non-root user, can use IMDS only if Pods on the node can, respects `fsGroup`, and logs to `kubectl logs`. The driver also tolerates all taints by default. See [If you're upgrading from v1](./docs/UPGRADING_TO_V3.md#if-youre-upgrading-from-v1).
 
 ### Notable changes
 
