@@ -382,6 +382,28 @@ entries:
     - https://github.com/awslabs/mountpoint-s3-csi-driver/releases/download/helm-chart-aws-mountpoint-s3-csi-driver-2.0.0-beta/aws-mountpoint-s3-csi-driver-2.0.0-beta.tgz
     version: 2.0.0-beta
   - apiVersion: v2
+    created: "2026-12-21T10:33:06.491698303Z"
+    description: A Helm chart for installing the Mountpoint for Amazon S3 CSI Driver.
+      This CSI driver allows your Kubernetes applications to access S3 objects through
+      a file system interface.
+    digest: c7165f18102f0c7f914d8299fa83a943737e3f68e771c036bb2b9bdcba82b5fe
+    home: https://github.com/awslabs/mountpoint-s3-csi-driver
+    keywords:
+    - aws
+    - mountpoint
+    - s3
+    - csi
+    kubeVersion: '>=1.32.0-0'
+    maintainers:
+    - name: AWS S3
+      url: https://github.com/awslabs/mountpoint-s3-csi-driver
+    name: aws-mountpoint-s3-csi-driver
+    sources:
+    - https://github.com/awslabs/mountpoint-s3-csi-driver
+    urls:
+    - https://github.com/awslabs/mountpoint-s3-csi-driver/releases/download/helm-chart-aws-mountpoint-s3-csi-driver-1.17.0/aws-mountpoint-s3-csi-driver-1.17.0.tgz
+    version: 1.17.0
+  - apiVersion: v2
     created: "2026-12-09T08:56:38.43489972Z"
     description: A Helm chart for installing the Mountpoint for Amazon S3 CSI Driver.
       This CSI driver allows your Kubernetes applications to access S3 objects through
@@ -821,4 +843,4 @@ entries:
     urls:
     - https://github.com/awslabs/mountpoint-s3-csi-driver/releases/download/helm-chart-aws-mountpoint-s3-csi-driver-1.0.0/aws-mountpoint-s3-csi-driver-1.0.0.tgz
     version: 1.0.0
-generated: "2026-12-09T08:56:38.435262885Z"
+generated: "2026-12-21T10:33:06.491977449Z"
