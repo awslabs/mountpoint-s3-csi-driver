@@ -8,7 +8,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
 	listerv1 "k8s.io/client-go/listers/core/v1"
@@ -54,11 +53,6 @@ func (w *Watcher) Start(stopCh <-chan struct{}) error {
 // Get returns pod from watcher's cache.
 func (w *Watcher) Get(name string) (*corev1.Pod, error) {
 	return w.lister.Get(name)
-}
-
-// List returns all pods from watcher's cache.
-func (w *Watcher) List() ([]*corev1.Pod, error) {
-	return w.lister.List(labels.Everything())
 }
 
 // AddEventHandler adds pod event handler.
