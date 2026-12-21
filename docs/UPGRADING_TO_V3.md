@@ -57,7 +57,7 @@ In v1, Mountpoint processes ran on the host, started with `systemd`. In v2 and v
 Keep `supportLegacyPodMounts` and `supportLegacySystemDMounts` at their default, `true`, so the driver keeps serving the volumes v2 and v1 mounted.
 
 > [!WARNING]
-> If you upgrade from v2, keep `node.updateStrategy` at `type: RollingUpdate`. If your values set `type: OnDelete`, change it to `RollingUpdate` before you upgrade. With `OnDelete`, the controller becomes v3 within a minute, but every node keeps its v2 `s3-csi-node` Pod until that Pod is deleted or the node is replaced. The v3 controller doesn't create Mountpoint Pods for the v2 `s3-csi-node`, so every new mount on those nodes fails until then. If you keep `OnDelete`, delete every `s3-csi-node` Pod right after the upgrade, with `kubectl delete pod -n kube-system -l app=s3-csi-node`. Deleting them doesn't affect running Pods' mounts. New mounts fail for a few seconds while they restart, and kubelet retries them.
+> If you upgrade from v2, we recommend keeping `node.updateStrategy` at its default, `type: RollingUpdate`. If you must use `OnDelete`, you must delete every `s3-csi-node` Pod right after the upgrade, with `kubectl delete pod -n kube-system -l app=s3-csi-node`. Otherwise every node keeps its v2 `s3-csi-node` Pod, and every new mount on it fails, because the v3 controller doesn't create the Mountpoint Pods that the v2 `s3-csi-node` needs. Deleting the `s3-csi-node` Pods doesn't affect running Pods' mounts. New mounts fail for a few seconds while they restart, and kubelet retries them.
 
 Then upgrade with Helm:
 
