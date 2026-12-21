@@ -54,7 +54,12 @@ In v1, Mountpoint processes ran on the host, started with `systemd`. In v2 and v
 
 ### Upgrade
 
-Keep `supportLegacyPodMounts` and `supportLegacySystemDMounts` at their default, `true`, so the driver keeps serving the volumes v2 and v1 mounted. Then upgrade with Helm:
+Keep `supportLegacyPodMounts` and `supportLegacySystemDMounts` at their default, `true`, so the driver keeps serving the volumes v2 and v1 mounted.
+
+> [!WARNING]
+> Keep `node.updateStrategy` at `type: RollingUpdate` for this upgrade. If your values set `type: OnDelete`, change it before you upgrade. With `OnDelete`, the controller becomes v3 within a minute, but every node keeps its v2 `s3-csi-node` Pod until you delete that Pod or replace the node. The v3 controller doesn't create Mountpoint Pods for the v2 `s3-csi-node`, so every new mount on those nodes fails. Pods already running keep their mounts. You can switch back to `OnDelete` once every node runs the v3 `s3-csi-node`.
+
+Then upgrade with Helm:
 
 ```bash
 helm repo update

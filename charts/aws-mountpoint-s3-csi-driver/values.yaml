@@ -74,6 +74,8 @@ node:
   # Pods on up to 10% of nodes at a time, as the EBS CSI Driver does. Replacing an s3-csi-node Pod doesn't
   # affect active mounts. An additionalDaemonSets entry merges its updateStrategy over this one, so to
   # switch an entry to OnDelete, also set its rollingUpdate to null. The Mountpoint Runner always uses OnDelete.
+  # Keep RollingUpdate for the first upgrade from v2 to v3: with OnDelete, nodes keep the v2 s3-csi-node, and
+  # every new mount on them fails, until their s3-csi-node Pods are deleted. See docs/UPGRADING_TO_V3.md.
   updateStrategy:
     type: RollingUpdate
     rollingUpdate:
