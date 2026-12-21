@@ -14,7 +14,7 @@ To upgrade from one v3 release to another, roll back to an earlier v3 release, o
 
 v3 has these breaking changes compared to v2. Check each one against your cluster, and make the changes it needs before you upgrade.
 
-- **Every node reserves room for the Mountpoint Runner.** The Mountpoint Runner Pod reserves its memory and CPU on every node that runs the driver, 4Gi and 500m by default, whether or not any S3 volume is mounted. Size it for your nodes and workloads with [MEMORY.md](MEMORY.md). To give different nodes different settings, see [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md), and make sure no node matches more than one pair, including the default pair.
+- **Every node reserves room for the Mountpoint Runner.** The Mountpoint Runner Pod reserves its memory and CPU on every node that runs the driver, 4Gi and 500m by default, whether or not any S3 volume is mounted. It is `system-node-critical`, so on a node without that much free room the scheduler preempts lower-priority Pods to make room for it, including on nodes that mount no S3 volume. Check each node's free room before you upgrade, for example under `Allocated resources` in `kubectl describe node`. Size it for your nodes and workloads with [MEMORY.md](MEMORY.md). To give different nodes different settings, see [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md), and make sure no node matches more than one pair, including the default pair.
 - **Each node mounts a limited number of S3 volumes,** 4 by default. The scheduler doesn't place a Pod on a node that would go over it. Set it with `mountpointRunner.maxVolumesPerNode`: see [Limit S3 volumes per node](CONFIGURATION.md#limit-s3-volumes-per-node-maxvolumespernode).
 - **New nodes need the startup taint.** Without it, the scheduler can place more S3 volumes on a new node than its limit, and the Pods past the limit stay in `ContainerCreating`. Add `s3.csi.aws.com/agent-not-ready` to your node groups or Karpenter NodePools before you upgrade; see [Configure node startup taint](CONFIGURATION.md#configure-node-startup-taint) and [AUTOSCALING.md](AUTOSCALING.md).
 - **PVs no longer set their Mountpoint's resources.** v3 ignores the `mountpointContainerResources*` volume attributes. Each volume's memory comes from the Mountpoint Runner's memory request and `mountpointRunner.memoryLimitStrategy`, and with the default `equalSplit`, a `--memory-target` in a PV's `mountOptions` is ignored too. See [MEMORY.md](MEMORY.md).
@@ -70,6 +70,8 @@ Then check that each node runs one `s3-csi-node` Pod and one `s3-csi-mountpoint-
 kubectl rollout status daemonset s3-csi-node -n kube-system
 kubectl get pods -n kube-system -l app=s3-csi-mountpoint-runner -o wide
 ```
+
+While `s3-csi-node` rolls out, one node at a time by default, a new Pod that uses an S3 volume on a node that still runs the v2 `s3-csi-node` stays in `ContainerCreating`, with a `FailedMount` event that says `Failed to find corresponding MountpointS3PodAttachment custom resource`, because the v3 controller doesn't create Mountpoint Pods. The Pod mounts at kubelet's next retry after its node's `s3-csi-node` Pod is replaced, within about two minutes. On a large cluster, upgrade when few new Pods start.
 
 If a Mountpoint Runner Pod doesn't become ready, fix its values and upgrade again, then delete that Pod so that it's recreated with the new values, as the Mountpoint Runner uses the `OnDelete` update strategy.
 

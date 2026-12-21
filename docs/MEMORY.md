@@ -17,7 +17,7 @@ How each process gets its `--memory-target` is set by the `memoryLimitStrategy` 
 
 Whichever strategy you use:
 
-* **The budget is a per-node reservation.** `requests.memory` is requested on every node as soon as the driver is installed, whether or not any S3 volume is mounted. The 4Gi default is roughly 28% of the allocatable memory of a 16 GiB node.
+* **The budget is a per-node reservation.** `requests.memory` is requested on every node as soon as the driver is installed, whether or not any S3 volume is mounted. The 4Gi default is roughly 28% of the allocatable memory of a 16 GiB node. On a node without that much free room, the scheduler preempts lower-priority Pods to make room for the Mountpoint Runner, because it is `system-node-critical`.
 * **The budget is per volume, not per workload Pod.** Workload Pods on the same node that use the same volume share its Mountpoint process, and therefore its budget.
 
 **Keep the targets within `requests.memory`.** The request is all the scheduler reserves for the Mountpoint Runner, so any memory used beyond it comes out of what was scheduled for other Pods. The Mountpoint Runner is `system-node-critical`, so under node memory pressure the kubelet never evicts it; it evicts your workload Pods instead.
