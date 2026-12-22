@@ -85,7 +85,7 @@ The Mountpoint Runner DaemonSet is new in v3, so this first upgrade starts every
 ### After you upgrade
 
 - **Running Pods keep their v1 or v2 mounts** until they're recreated, and the driver keeps refreshing their credentials. New Pods, and recreated ones, use v3 mounts.
-- **The controller cleans up after v2.** Once no Pod uses a v2 Mountpoint Pod, the controller has it unmounted and deletes it, within a few minutes.
+- **The controller cleans up after v2.** Once no Pod uses a v2 Mountpoint Pod, the controller has it unmounted and deletes it, within a few minutes. A finished Pod (Succeeded or Failed), such as a Job's, doesn't count as using it, so you don't need to delete finished Pods by hand.
 - **Once no v2 Mountpoint Pods are left,** you can set `supportLegacyPodMounts: false`. The chart then deploys no controller. To check:
 
   ```bash

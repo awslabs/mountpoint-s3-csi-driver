@@ -181,6 +181,20 @@ func TestDrainStaleAttachmentCleaner(t *testing.T) {
 				t.Fatalf("expected new attachment to be kept, got %v", got.Spec.MountpointS3PodAttachments)
 			}
 		})
+
+		t.Run("keeps attachment that is too new even if workload pod has Succeeded", func(t *testing.T) {
+			workload := newWorkloadPod()
+			workload.Status.Phase = corev1.PodSucceeded
+			mpPod := newMountpointPod("mp-1", corev1.PodRunning)
+			s3pa := s3paWith("s3pa-1", mpPod.Name, 30*time.Second, string(workload.UID))
+
+			c, cleaner := newDrainCleaner(t, workload, mpPod, s3pa)
+			assert.NoError(t, cleaner.RunCleanup(ctx))
+
+			got := &crdv2.MountpointS3PodAttachment{}
+			assert.NoError(t, c.Get(ctx, client.ObjectKey{Name: s3pa.Name}, got))
+			assert.Equals(t, 1, len(got.Spec.MountpointS3PodAttachments[mpPod.Name]))
+		})
 	})
 
 	t.Run("Succeeded Mountpoint Pod cleanup", func(t *testing.T) {
