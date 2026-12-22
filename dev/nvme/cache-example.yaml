@@ -1,0 +1,54 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: s3-nvme-cache-pv
+spec:
+  capacity:
+    storage: 1200Gi # Ignored, required
+  accessModes:
+    - ReadWriteMany
+  storageClassName: "" # Required for static provisioning
+  claimRef:
+    namespace: default
+    name: s3-nvme-cache-pvc
+  mountOptions:
+    - region eu-north-1
+  csi:
+    driver: s3.csi.aws.com
+    volumeHandle: s3-nvme-cache-volume # Must be unique
+    volumeAttributes:
+      bucketName: amzn-s3-demo-bucket
+      cache: enabled
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: s3-nvme-cache-pvc
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: "" # Required for static provisioning
+  resources:
+    requests:
+      storage: 1200Gi # Ignored, required
+  volumeName: s3-nvme-cache-pv
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: s3-nvme-cache-app
+spec:
+  nodeSelector:
+    s3.csi.aws.com/local-nvme: "true"
+  containers:
+    - name: app
+      image: public.ecr.aws/amazonlinux/amazonlinux:2023
+      # The second read comes from the cache.
+      command: ["/bin/sh", "-c", "for f in /data/*; do [ -f \"$f\" ] && break; done; for i in 1 2; do head -c 16M \"$f\" > /dev/null; done; sleep infinity"]
+      volumeMounts:
+        - name: s3
+          mountPath: /data
+  volumes:
+    - name: s3
+      persistentVolumeClaim:
+        claimName: s3-nvme-cache-pvc
