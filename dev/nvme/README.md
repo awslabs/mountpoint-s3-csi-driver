@@ -8,8 +8,10 @@ Run the commands from the repository root, with `kubectl` on `mp-dev-cluster`.
 
 Both offer the disk as StorageClass `nvme-ssd` on nodes labelled `s3.csi.aws.com/local-nvme=true`, so steps 2 to 4 are the same.
 
-- [Local Volume Static Provisioner](local-volume-static-provisioner/): what CACHING.md documents for customers. Use it today.
-- [EC2 instance store CSI driver](https://docs.aws.amazon.com/eks/latest/userguide/lis-csi.html): an EKS add-on that provisions the disk on demand. Its setup is coming in a follow-up.
+- [Local Volume Static Provisioner](local-volume-static-provisioner/): what CACHING.md documents for customers; pick it to match that setup.
+- [EC2 instance store CSI driver](https://docs.aws.amazon.com/eks/latest/userguide/lis-csi.html): an EKS add-on that provisions the disk on demand, set up in [instance-store-csi/](instance-store-csi/), with nothing to apply by hand. It does not support m5d, so its node is an m8id.large.
+
+Run step 5 for one before setting up the other: both create StorageClass `nvme-ssd`.
 
 ## 1. Add an NVMe node
 
@@ -22,6 +24,14 @@ until kubectl get pv | grep nvme-ssd; do sleep 5; done
 ```
 
 If no PV appears, see `kubectl -n kube-system logs ds/local-static-provisioner`.
+
+Or with the EC2 instance store CSI driver:
+
+```bash
+eksctl create nodegroup -f dev/nvme/instance-store-csi/cluster.yaml
+eksctl create addon -f dev/nvme/instance-store-csi/cluster.yaml
+kubectl get storageclass nvme-ssd
+```
 
 ## 2. Deploy the driver
 
@@ -45,7 +55,7 @@ kubectl -n kube-system logs "$RUNNER" | grep cache.limitStrategy
 kubectl -n kube-system exec "$RUNNER" -- ls -ln /cache
 ```
 
-The PVC is `Bound` to a `local-pv-*`, and `/cache` holds one directory for the mount.
+The PVC is `Bound` (to a `local-pv-*` with the Local Volume Static Provisioner), and `/cache` holds one directory for the mount.
 
 ## 4. Run the cache e2e tests
 
@@ -59,6 +69,8 @@ Use `-ginkgo.focus='daemonset-cache.*NVMe instance store'` for the NVMe case onl
 
 ## 5. Clean up
 
+With the Local Volume Static Provisioner:
+
 ```bash
 kubectl delete -f dev/nvme/cache-example.yaml --ignore-not-found
 ./dev/mp-dev.sh deploy-helm-chart
@@ -67,4 +79,14 @@ eksctl delete nodegroup -f dev/nvme/local-volume-static-provisioner/nodegroup.ya
 # The provisioner leaves the PVs of removed nodes behind.
 kubectl get pv -o jsonpath='{range .items[?(@.spec.storageClassName=="nvme-ssd")]}{.metadata.name} {.spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions[0].values[0]}{"\n"}{end}' |
     while read -r pv node; do kubectl get node "$node" >/dev/null 2>&1 || kubectl delete pv "$pv"; done
+```
+
+Or with the EC2 instance store CSI driver, whose PVs are deleted only while its plugin runs:
+
+```bash
+kubectl delete -f dev/nvme/cache-example.yaml --ignore-not-found
+./dev/mp-dev.sh deploy-helm-chart
+while kubectl get pv | grep -q nvme-ssd; do sleep 5; done
+eksctl delete addon --cluster mp-dev-cluster --region eu-north-1 --name aws-ec2-local-instance-store-csi-driver
+eksctl delete nodegroup -f dev/nvme/instance-store-csi/cluster.yaml --approve --wait
 ```

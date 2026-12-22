@@ -1,0 +1,45 @@
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: mp-dev-cluster
+  region: eu-north-1
+
+managedNodeGroups:
+  - name: ng-nvme-instance-store
+    # The cheapest instance-store type the add-on supports.
+    instanceType: m8id.large
+    desiredCapacity: 1
+    taints:
+      - key: s3.csi.aws.com/agent-not-ready
+        effect: NoExecute
+    amiFamily: AmazonLinux2023
+    labels:
+      s3.csi.aws.com/local-nvme: "true"
+    iam:
+      attachPolicyARNs:
+        - arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy
+        - arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy
+        # For the e2e tests:
+        - arn:aws:iam::aws:policy/AmazonS3FullAccess
+      attachPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action:
+              - "s3express:*"
+            Resource: "*"
+
+addons:
+  - name: aws-ec2-local-instance-store-csi-driver
+    # It wipes the instance-store disks it finds, so it stays on this nodegroup.
+    # Tolerates the startup taint, which stays until this add-on binds the Mountpoint Runner's cache PVC.
+    configurationValues: |-
+      {
+        "nodeSelector": {"eks.amazonaws.com/nodegroup": "ng-nvme-instance-store"},
+        "tolerations": [{"key": "s3.csi.aws.com/agent-not-ready", "operator": "Exists"}],
+        "storageClass": {"name": "nvme-ssd"}
+      }
