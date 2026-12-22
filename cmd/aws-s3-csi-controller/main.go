@@ -54,9 +54,10 @@ func main() {
 	logf.SetLogger(zap.New())
 
 	log := logf.Log.WithName(csicontroller.Name)
+	csicontroller.SetMemoryLimit(log)
 	conf := config.GetConfigOrDie()
 
-	mgrOpts := manager.Options{Scheme: scheme}
+	mgrOpts := manager.Options{Scheme: scheme, Cache: csicontroller.CacheOptions()}
 	csicontroller.ConfigureLeaderElection(&mgrOpts)
 
 	mgr, err := manager.New(conf, mgrOpts)

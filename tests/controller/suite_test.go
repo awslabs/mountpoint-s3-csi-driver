@@ -72,7 +72,7 @@ var _ = BeforeSuite(func() {
 	crdv2.AddToScheme(scheme.Scheme)
 	testEnv, cfg, k8sClient = createClient()
 
-	k8sManager, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: scheme.Scheme})
+	k8sManager, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: scheme.Scheme, Cache: csicontroller.CacheOptions()})
 	Expect(err).ToNot(HaveOccurred())
 
 	if err := crdv2.SetupManagerIndices(k8sManager); err != nil {
