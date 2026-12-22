@@ -1,13 +1,14 @@
 version: "2"
 linters:
-  disable:
-    # TODO: enable govet and staticcheck.
-    - govet
-    - staticcheck
   settings:
     errcheck:
       exclude-functions:
         - (io.ReadCloser).Close
+    staticcheck:
+      # Ginkgo and Gomega's documentation dot-imports them; staticcheck already allows that in _test.go files.
+      dot-import-whitelist:
+        - github.com/onsi/ginkgo/v2
+        - github.com/onsi/gomega
   exclusions:
     rules:
       - linters:

@@ -327,16 +327,15 @@ func runManager(parent context.Context, mgr manager.Manager) (context.CancelFunc
 	return cancel, done
 }
 
-func runCleaner(parent context.Context, reconciler *csicontroller.Reconciler) <-chan struct{} {
+func runCleaner(ctx context.Context, reconciler *csicontroller.Reconciler) <-chan struct{} {
 	GinkgoHelper()
 	cleaner := csicontroller.NewStaleAttachmentCleaner(reconciler, csicontroller.WithCleanupInterval(1*time.Second))
 
-	cleanerCtx, _ := context.WithCancel(parent)
 	done := make(chan struct{})
 	go func() {
 		defer GinkgoRecover()
 		defer close(done)
-		Expect(cleaner.Start(cleanerCtx)).To(Succeed())
+		Expect(cleaner.Start(ctx)).To(Succeed())
 	}()
 	return done
 }
