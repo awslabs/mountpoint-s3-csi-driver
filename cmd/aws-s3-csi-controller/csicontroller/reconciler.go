@@ -497,7 +497,7 @@ func (r *Reconciler) recoverFromDuplicateS3PodAttachments(ctx context.Context, d
 	for _, s3pa := range noMountpointPods {
 		s3paLog := log.WithValues("s3pa", s3pa.Name)
 		if err := r.deleteS3PodAttachment(ctx, s3pa, reconcilerReasonDuplicate, s3paLog); err != nil {
-			return nil, fmt.Errorf("Failed to delete MountpointS3PodAttachment %q (%s): %w", s3pa.Name, reconcilerReasonDuplicate, err)
+			return nil, fmt.Errorf("failed to delete MountpointS3PodAttachment %q (%s): %w", s3pa.Name, reconcilerReasonDuplicate, err)
 		}
 	}
 
@@ -943,7 +943,7 @@ func (r *Reconciler) getBoundPVForPodClaim(
 	err := r.Get(ctx, types.NamespacedName{Namespace: pod.Namespace, Name: claim.ClaimName}, pvc)
 	if err != nil {
 		log.Error(err, "Failed to get PVC for Pod")
-		return nil, nil, fmt.Errorf("Failed to get PVC for Pod: %w", err)
+		return nil, nil, fmt.Errorf("failed to get PVC for Pod: %w", err)
 	}
 
 	if pvc.Status.Phase != corev1.ClaimBound || pvc.Spec.VolumeName == "" {
@@ -957,7 +957,7 @@ func (r *Reconciler) getBoundPVForPodClaim(
 		if r.isHeadroomForMountpointPodsFeatureEnabled() {
 			shouldWait, checkErr := r.shouldWaitForUnboundPVC(ctx, pvc)
 			if checkErr != nil {
-				return nil, nil, fmt.Errorf("Failed to determine whether to wait for unbound PVC: %w", checkErr)
+				return nil, nil, fmt.Errorf("failed to determine whether to wait for unbound PVC: %w", checkErr)
 			}
 			if !shouldWait {
 				log.V(debugLevel).Info("Not waiting for unbound PVC - it either isn't backed by the S3 CSI Driver, " +
@@ -973,12 +973,12 @@ func (r *Reconciler) getBoundPVForPodClaim(
 	err = r.Get(ctx, types.NamespacedName{Name: pvc.Spec.VolumeName}, pv)
 	if err != nil {
 		log.Error(err, "Failed to get PV bound to PVC", "volumeName", pvc.Spec.VolumeName)
-		return nil, nil, fmt.Errorf("Failed to get PV bound to PVC: %w", err)
+		return nil, nil, fmt.Errorf("failed to get PV bound to PVC: %w", err)
 	}
 
 	if pv.Spec.ClaimRef == nil || pv.Spec.ClaimRef.Name != pvc.Name {
 		log.Info("Found the PV but its `ClaimRef` is not bound to the PVC", "volumeName", pvc.Spec.VolumeName)
-		return nil, nil, errors.New("The PV has a different `ClaimRef` than the PVC")
+		return nil, nil, errors.New("the PV has a different `ClaimRef` than the PVC")
 	}
 
 	return pvc, pv, nil
@@ -1042,7 +1042,7 @@ func (r *Reconciler) findIRSAServiceAccountRole(ctx context.Context, pod *corev1
 	sa := &corev1.ServiceAccount{}
 	err := r.Get(ctx, types.NamespacedName{Namespace: pod.Namespace, Name: getServiceAccountName(pod)}, sa)
 	if err != nil {
-		return "", fmt.Errorf("Failed to find workload pod's service account %s: %w", getServiceAccountName(pod), err)
+		return "", fmt.Errorf("failed to find workload pod's service account %s: %w", getServiceAccountName(pod), err)
 	}
 
 	if sa.Annotations == nil {
@@ -1095,12 +1095,7 @@ func (r *Reconciler) ungateHeadroomSchedulingGateForWorkloadPod(ctx context.Cont
 
 // createHeadroomPodForMountpointPod creates a Headroom Pod if not exists for a Mountpoint Pod for given `workloadPod` and `pv`.
 func (r *Reconciler) createHeadroomPodForMountpointPod(ctx context.Context, workloadPod *corev1.Pod, pv *corev1.PersistentVolume, log logr.Logger) error {
-	hrPod, err := r.getHeadroomPodForMountpointPod(ctx, workloadPod, pv)
-	if err != nil && !apierrors.IsNotFound(err) {
-		return err
-	}
-
-	hrPod, err = r.mountpointPodCreator.HeadroomPod(workloadPod, pv)
+	hrPod, err := r.mountpointPodCreator.HeadroomPod(workloadPod, pv)
 	if err != nil {
 		log.Error(err, "Failed to create Headroom Pod Spec")
 		return err

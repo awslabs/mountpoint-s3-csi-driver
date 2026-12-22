@@ -55,7 +55,7 @@ func waitDriverIsUp(endpoint string) {
 	dialOptions := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 	}
-	conn, err := grpc.Dial(endpoint, dialOptions...)
+	conn, err := grpc.NewClient(endpoint, dialOptions...)
 	Expect(err).NotTo(HaveOccurred())
 	defer conn.Close()
 	client := csi.NewIdentityClient(conn)

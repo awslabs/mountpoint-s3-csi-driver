@@ -106,14 +106,14 @@ func NewPodMounter(
 func (pm *PodMounter) Mount(ctx context.Context, bucketName string, target string, credentialCtx credentialprovider.ProvideContext, args mountpoint.Args, fsGroup string, userEnv envprovider.Environment) error {
 	volumeName, err := pm.volumeNameFromTargetPath(target)
 	if err != nil {
-		return fmt.Errorf("Failed to extract volume name from %q: %w", target, err)
+		return fmt.Errorf("failed to extract volume name from %q: %w", target, err)
 	}
 
 	isTargetMountPoint, err := pm.IsMountPoint(target)
 	if err != nil {
 		err = pm.verifyOrSetupMountTarget(target, err)
 		if err != nil {
-			return fmt.Errorf("Failed to verify target path can be used as a mount point %q: %w", target, err)
+			return fmt.Errorf("failed to verify target path can be used as a mount point %q: %w", target, err)
 		}
 	}
 
@@ -126,7 +126,7 @@ func (pm *PodMounter) Mount(ctx context.Context, bucketName string, target strin
 		_, _, err := pm.credProvider.Provide(ctx, credentialCtx)
 		if err != nil {
 			klog.Errorf("Failed to provide SystemD credentials for %q: %v", target, err)
-			return fmt.Errorf("Failed to provide SystemD credentials: %w", err)
+			return fmt.Errorf("failed to provide SystemD credentials: %w", err)
 		}
 
 		return nil
@@ -135,13 +135,13 @@ func (pm *PodMounter) Mount(ctx context.Context, bucketName string, target strin
 	s3PodAttachment, mpPodName, err := pm.getS3PodAttachmentWithRetry(ctx, volumeName, credentialCtx, fsGroup)
 	if err != nil {
 		klog.Errorf("Failed to find corresponding MountpointS3PodAttachment custom resource for %q: %v. %s", target, err, pm.helpMessageForGettingControllerLogs())
-		return fmt.Errorf("Failed to find corresponding MountpointS3PodAttachment custom resource: %w. %s", err, pm.helpMessageForGettingControllerLogs())
+		return fmt.Errorf("failed to find corresponding MountpointS3PodAttachment custom resource: %w. %s", err, pm.helpMessageForGettingControllerLogs())
 	}
 
 	pod, podPath, err := pm.waitForMountpointPod(ctx, mpPodName)
 	if err != nil {
 		klog.Errorf("Failed to wait for Mountpoint Pod %q to be ready for %q: %v. %s", mpPodName, target, err, pm.helpMessageForGettingMountpointPodStatus(err, mpPodName))
-		return fmt.Errorf("Failed to wait for Mountpoint Pod %q to be ready: %w. %s", mpPodName, err, pm.helpMessageForGettingMountpointPodStatus(err, mpPodName))
+		return fmt.Errorf("failed to wait for Mountpoint Pod %q to be ready: %w. %s", mpPodName, err, pm.helpMessageForGettingMountpointPodStatus(err, mpPodName))
 	}
 	unlockMountpointPod := lockMountpointPod(mpPodName)
 	defer unlockMountpointPod()
@@ -151,7 +151,7 @@ func (pm *PodMounter) Mount(ctx context.Context, bucketName string, target strin
 	if err != nil {
 		err = pm.verifyOrSetupMountTarget(source, err)
 		if err != nil {
-			return fmt.Errorf("Failed to verify source path can be used as a mount point %q: %w", source, err)
+			return fmt.Errorf("failed to verify source path can be used as a mount point %q: %w", source, err)
 		}
 	}
 
@@ -160,13 +160,13 @@ func (pm *PodMounter) Mount(ctx context.Context, bucketName string, target strin
 	credEnv, authenticationSource, err := pm.provideCredentials(ctx, podPath, string(pod.UID), s3PodAttachment.Spec.WorkloadServiceAccountIAMRoleARN, credentialCtx)
 	if err != nil {
 		klog.Errorf("Failed to provide credentials for %q: %v. %s", source, err, pm.helpMessageForGettingMountpointLogs(pod))
-		return fmt.Errorf("Failed to provide credentials for %q: %w. %s", source, err, pm.helpMessageForGettingMountpointLogs(pod))
+		return fmt.Errorf("failed to provide credentials for %q: %w. %s", source, err, pm.helpMessageForGettingMountpointLogs(pod))
 	}
 
 	if !isSourceMountPoint {
 		err = pm.mountS3AtSource(ctx, source, pod, podPath, bucketName, credEnv, userEnv, authenticationSource, args)
 		if err != nil {
-			return fmt.Errorf("Failed to mount at source %q: %w. %s", source, err, pm.helpMessageForGettingMountpointLogs(pod))
+			return fmt.Errorf("failed to mount at source %q: %w. %s", source, err, pm.helpMessageForGettingMountpointLogs(pod))
 		}
 	}
 
@@ -178,7 +178,7 @@ func (pm *PodMounter) Mount(ctx context.Context, bucketName string, target strin
 	err = pm.bindMountSyscallWithDefault(source, target)
 	if err != nil {
 		klog.Errorf("Failed to bind mount %q to target %q: %v", source, target, err)
-		return fmt.Errorf("Failed to bind mount %q to target %q: %w", source, target, err)
+		return fmt.Errorf("failed to bind mount %q to target %q: %w", source, target, err)
 	}
 
 	klog.V(4).Infof("Created bind mount to target %s from Mountpoint Pod %s at %s", target, pod.Name, source)
@@ -234,7 +234,7 @@ func (pm *PodMounter) mountS3AtSource(ctx context.Context, source string, mpPod 
 	fuseDeviceFD, err := pm.mountSyscallWithDefault(source, args)
 	if err != nil {
 		klog.Errorf("Failed to mount %s: %v", source, err)
-		return fmt.Errorf("Failed to mount %s: %w", source, err)
+		return fmt.Errorf("failed to mount %s: %w", source, err)
 	}
 
 	// The receiving Mountpoint Pod may run an older image than this node: nodes can be upgraded before the controller.
@@ -285,13 +285,13 @@ func (pm *PodMounter) mountS3AtSource(ctx context.Context, source string, mpPod 
 	})
 	if err != nil {
 		klog.Errorf("Failed to send mount option to Mountpoint Pod %s for %s: %v. %s", mpPod.Name, source, err, pm.helpMessageForGettingMountpointLogs(mpPod))
-		return fmt.Errorf("Failed to send mount options to Mountpoint Pod %s for %s: %w. %s", mpPod.Name, source, err, pm.helpMessageForGettingMountpointLogs(mpPod))
+		return fmt.Errorf("failed to send mount options to Mountpoint Pod %s for %s: %w. %s", mpPod.Name, source, err, pm.helpMessageForGettingMountpointLogs(mpPod))
 	}
 
 	err = pm.waitForMount(ctx, source, mpPod.Name, podMountErrorPath)
 	if err != nil {
 		klog.Errorf("Failed to wait for Mountpoint Pod %s to be ready for %s: %v. %s", mpPod.Name, source, err, pm.helpMessageForGettingMountpointLogs(mpPod))
-		return fmt.Errorf("Failed to wait for Mountpoint Pod %s to be ready for %s: %w. %s", mpPod.Name, source, err, pm.helpMessageForGettingMountpointLogs(mpPod))
+		return fmt.Errorf("failed to wait for Mountpoint Pod %s to be ready for %s: %w. %s", mpPod.Name, source, err, pm.helpMessageForGettingMountpointLogs(mpPod))
 	}
 
 	// Mountpoint successfully started, so don't unmount the filesystem
@@ -313,7 +313,7 @@ func (pm *PodMounter) Unmount(ctx context.Context, target string, credentialCtx 
 	err := pm.unmountTarget(target)
 	if err != nil {
 		klog.Errorf("Failed to unmount %q: %v", target, err)
-		return fmt.Errorf("Failed to unmount %q: %w", target, err)
+		return fmt.Errorf("failed to unmount %q: %w", target, err)
 	}
 
 	if isSystemDMountpoint {
@@ -396,7 +396,7 @@ func (pm *PodMounter) waitForMount(parentCtx context.Context, target, podName, p
 				return false, nil
 			}
 
-			mountResultCh <- fmt.Errorf("Mountpoint Pod %s failed: %s", podName, res)
+			mountResultCh <- fmt.Errorf("Mountpoint Pod %s failed: %s", podName, res) //nolint:staticcheck // ST1005: "Mountpoint" is a product name.
 			return true, nil
 		})
 	}()
@@ -408,7 +408,7 @@ func (pm *PodMounter) waitForMount(parentCtx context.Context, target, podName, p
 		})
 
 		if err != nil {
-			mountResultCh <- fmt.Errorf("Failed to check if Mountpoint Pod %s mounted: %w", podName, err)
+			mountResultCh <- fmt.Errorf("failed to check if Mountpoint Pod %s mounted: %w", podName, err)
 		} else {
 			mountResultCh <- nil
 		}
@@ -439,7 +439,7 @@ func (pm *PodMounter) verifyOrSetupMountTarget(target string, err error) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		klog.V(5).Infof("Target path does not exists %s, trying to create", target)
 		if err := os.MkdirAll(target, targetDirPerm); err != nil {
-			return fmt.Errorf("Failed to create target directory: %w", err)
+			return fmt.Errorf("failed to create target directory: %w", err)
 		}
 
 		return nil
@@ -447,7 +447,7 @@ func (pm *PodMounter) verifyOrSetupMountTarget(target string, err error) error {
 		klog.V(4).Infof("Target path %q is a corrupted mount. Trying to unmount", target)
 		if unmountErr := pm.unmountTarget(target); unmountErr != nil {
 			klog.V(4).Infof("Failed to unmount target path %q: %v, original failure of stat: %v", target, unmountErr, err)
-			return fmt.Errorf("Failed to unmount target path %q: %w, original failure of stat: %v", target, unmountErr, err)
+			return fmt.Errorf("failed to unmount target path %q: %w, original failure of stat: %v", target, unmountErr, err)
 		}
 
 		return nil
@@ -462,7 +462,7 @@ func (pm *PodMounter) provideCredentials(ctx context.Context, podPath, mpPodUID,
 	credentialCtx credentialprovider.ProvideContext) (envprovider.Environment, credentialprovider.AuthenticationSource, error) {
 	podCredentialsPath, err := pm.ensureCredentialsDirExists(podPath)
 	if err != nil {
-		return nil, "", fmt.Errorf("Failed to create credentials directory: %w", err)
+		return nil, "", fmt.Errorf("failed to create credentials directory: %w", err)
 	}
 
 	credentialCtx.SetAsPodMountpoint()
