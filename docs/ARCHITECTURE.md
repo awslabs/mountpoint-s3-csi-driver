@@ -114,7 +114,7 @@ The Mountpoint Runner logs each Mountpoint process's output, with each line pref
 
 This component is deployed as a Pod in the cluster using the `s3-csi-controller` Deployment. In v3 it never creates Pods: it only cleans up after the Mountpoint Pods v2 left on a cluster upgraded to v3. The Helm chart deploys it only with `supportLegacyPodMounts` set (the default). Every 2 minutes, it:
 
-* Removes workloads that no longer exist from each `MountpointS3PodAttachment`, and marks a Mountpoint Pod with no workloads left so that the node component unmounts it.
+* Removes workloads that no longer exist or have finished from each `MountpointS3PodAttachment`, and marks a Mountpoint Pod with no workloads left so that the node component unmounts it.
 * Deletes `MountpointS3PodAttachment`s with no Mountpoint Pods left, completed Mountpoint Pods, v2 Mountpoint Pods left `Pending`, and leftover Headroom Pods.
 
 With `experimental.reserveHeadroomForMountpointPods` also set, it removes v2's headroom scheduling gate from Pods that still carry it. See [UPGRADING_TO_V3.md](./UPGRADING_TO_V3.md#upgrading-workloads-that-use-v2s-headroom-scheduling-gate).

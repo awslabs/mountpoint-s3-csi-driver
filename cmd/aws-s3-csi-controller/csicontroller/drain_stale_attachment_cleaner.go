@@ -36,7 +36,7 @@ const (
 // workloads terminate — otherwise they would hang indefinitely. The cleaner runs a single periodic
 // sweep that:
 //
-//   - Removes stale workload UIDs (whose pods no longer exist) from each MountpointS3PodAttachment
+//   - Removes stale workload UIDs (whose pods no longer exist or have finished) from each MountpointS3PodAttachment
 //     (S3PA). When a Mountpoint Pod is left with no workloads, it annotates that pod with
 //     `needs-unmount` (so the node unmounts it) and drops it from the S3PA; when an S3PA is left with
 //     no Mountpoint Pods, it deletes the S3PA.
@@ -123,7 +123,7 @@ func (cm *DrainStaleAttachmentCleaner) RunCleanup(ctx context.Context) error {
 //
 // An S3PA maps each Mountpoint Pod to the list of workloads it serves. A workload reference is
 // considered stale when BOTH:
-//   - its workload pod no longer exists in the cluster, and
+//   - its workload pod no longer exists in the cluster, or has finished (Succeeded or Failed), and
 //   - the attachment is older than drainStaleAttachmentThreshold
 //
 // The cleanup then cascades:
@@ -140,9 +140,12 @@ func (cm *DrainStaleAttachmentCleaner) cleanupStaleWorkloads(ctx context.Context
 	for mpPodName, attachments := range s3pa.Spec.MountpointS3PodAttachments {
 		var validAttachments []crdv2.WorkloadAttachment
 		for _, attachment := range attachments {
-			_, exists := existingPods[attachment.WorkloadPodUID]
+			workloadPod, exists := existingPods[attachment.WorkloadPodUID]
+			// A Pod that has finished (phase Succeeded or Failed, e.g. a Job's Pod) still exists in the API,
+			// but the kubelet has already unmounted its volumes, so it no longer uses this attachment.
+			inUse := exists && workloadPod.Status.Phase != corev1.PodSucceeded && workloadPod.Status.Phase != corev1.PodFailed
 			isStale := now.Sub(attachment.AttachmentTime.Time) > drainStaleAttachmentThreshold
-			if exists || !isStale {
+			if inUse || !isStale {
 				validAttachments = append(validAttachments, attachment)
 			} else {
 				modified = true
