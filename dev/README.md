@@ -656,6 +656,7 @@ The end-to-end tests sometimes depends on external tools to be configured, other
   - [IAM OIDC](https://docs.aws.amazon.com/eks/latest/userguide/enable-iam-roles-for-service-accounts.html) – All [IRSA tests](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2.0.0/tests/e2e-kubernetes/testsuites/credentials.go#L421-L450) would be skipped if its not configured. `mp-dev-cluster.yaml` configures OIDC provider by default.
   - [Amazon EKS Pod Identity Agent](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-agent-setup.html) – All [EKS Pod Identity tests](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2.0.0/tests/e2e-kubernetes/testsuites/credentials.go#L452-L481) would be skipped if its not installed. `mp-dev-cluster.yaml` installs EKS Pod Identity agent by default.
   - [Amazon Elastic Block Store (EBS) CSI driver](https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.html) – [Cache tests against EBS](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2.0.0/tests/e2e-kubernetes/testsuites/cache.go#L351-L370) would be skipped if its not installed. `mp-dev-cluster.yaml` won't install EBS CSI Driver by default, but you can uncomment that line in `mp-dev-cluster.yaml` if you want to enabled.
+  - Local NVMe instance store – The NVMe cache tests would be skipped without a node labelled `s3.csi.aws.com/local-nvme=true`. See [nvme/README.md](nvme/README.md).
 
 > [!TIP]
 > You can focus on tests to run specific set of tests by adding `F` into specs, like `Fit`, `FDescribe`, and `FContext`.
