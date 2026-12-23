@@ -1,0 +1,9 @@
+node:
+  nodeSelector:
+    s3.csi.aws.com/local-nvme: "true"
+mountpointRunner:
+  cache:
+    ephemeral:
+      storageClassName: nvme-ssd
+      resourceRequests: 69Gi # m5d.large's 75 GB disk, offered as 69Gi; m8id.large's has room too
+    limitStrategy: equalSplit

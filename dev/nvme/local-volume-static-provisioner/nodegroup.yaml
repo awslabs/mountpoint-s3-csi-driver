@@ -1,0 +1,34 @@
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: mp-dev-cluster
+  region: eu-north-1
+
+managedNodeGroups:
+  - name: ng-nvme
+    # The cheapest instance-store type with room for the 4Gi memory request.
+    instanceType: m5d.large
+    desiredCapacity: 1
+    taints:
+      - key: s3.csi.aws.com/agent-not-ready
+        effect: NoExecute
+    amiFamily: AmazonLinux2023
+    labels:
+      s3.csi.aws.com/local-nvme: "true"
+    iam:
+      attachPolicyARNs:
+        - arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy
+        - arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy
+        # For the e2e tests:
+        - arn:aws:iam::aws:policy/AmazonS3FullAccess
+      attachPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action:
+              - "s3express:*"
+            Resource: "*"

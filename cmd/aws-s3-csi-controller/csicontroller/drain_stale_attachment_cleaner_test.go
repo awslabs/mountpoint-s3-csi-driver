@@ -97,19 +97,73 @@ func TestDrainStaleAttachmentCleaner(t *testing.T) {
 			}
 		})
 
-		t.Run("keeps attachment whose workload pod still exists", func(t *testing.T) {
-			workload := newWorkloadPod()
-			mpPod := newMountpointPod("mp-1", corev1.PodRunning)
-			s3pa := s3paWith("s3pa-1", mpPod.Name, 5*time.Minute, string(workload.UID))
+		for _, phase := range []corev1.PodPhase{corev1.PodSucceeded, corev1.PodFailed} {
+			t.Run("removes attachment whose workload pod has "+string(phase), func(t *testing.T) {
+				workload := newWorkloadPod()
+				workload.Status.Phase = phase
+				mpPod := newMountpointPod("mp-1", corev1.PodRunning)
+				s3pa := s3paWith("s3pa-1", mpPod.Name, 5*time.Minute, string(workload.UID))
 
-			c, cleaner := newDrainCleaner(t, workload, mpPod, s3pa)
+				c, cleaner := newDrainCleaner(t, workload, mpPod, s3pa)
+				assert.NoError(t, cleaner.RunCleanup(ctx))
+
+				got := &corev1.Pod{}
+				assert.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: mountpointNamespace, Name: mpPod.Name}, got))
+				assert.Equals(t, "true", got.Annotations[mppod.AnnotationNeedsUnmount])
+				assertS3PADeleted(t, c, s3pa.Name)
+			})
+		}
+
+		for _, testCase := range []struct {
+			name        string
+			phase       corev1.PodPhase
+			terminating bool
+		}{
+			{name: "keeps attachment whose workload pod is Pending", phase: corev1.PodPending},
+			{name: "keeps attachment whose workload pod is Running", phase: corev1.PodRunning},
+			// A terminating Pod still uses its volume until its containers exit.
+			{name: "keeps attachment whose workload pod is Running and terminating", phase: corev1.PodRunning, terminating: true},
+		} {
+			t.Run(testCase.name, func(t *testing.T) {
+				workload := newWorkloadPod()
+				workload.Status.Phase = testCase.phase
+				if testCase.terminating {
+					workload.DeletionTimestamp = new(metav1.Now())
+					workload.Finalizers = []string{"dummy-finalizer"}
+				}
+				mpPod := newMountpointPod("mp-1", corev1.PodRunning)
+				s3pa := s3paWith("s3pa-1", mpPod.Name, 5*time.Minute, string(workload.UID))
+
+				c, cleaner := newDrainCleaner(t, workload, mpPod, s3pa)
+				assert.NoError(t, cleaner.RunCleanup(ctx))
+
+				got := &crdv2.MountpointS3PodAttachment{}
+				assert.NoError(t, c.Get(ctx, client.ObjectKey{Name: s3pa.Name}, got))
+				assert.Equals(t, 1, len(got.Spec.MountpointS3PodAttachments[mpPod.Name]))
+			})
+		}
+
+		t.Run("keeps a shared Mountpoint Pod while another of its workloads runs", func(t *testing.T) {
+			finished := newWorkloadPod()
+			finished.Status.Phase = corev1.PodSucceeded
+			running := newWorkloadPod()
+			running.Status.Phase = corev1.PodRunning
+			mpPod := newMountpointPod("mp-1", corev1.PodRunning)
+			s3pa := s3paWith("s3pa-1", mpPod.Name, 5*time.Minute, string(finished.UID), string(running.UID))
+
+			c, cleaner := newDrainCleaner(t, finished, running, mpPod, s3pa)
 			assert.NoError(t, cleaner.RunCleanup(ctx))
 
+			gotPod := &corev1.Pod{}
+			assert.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: mountpointNamespace, Name: mpPod.Name}, gotPod))
+			assert.Equals(t, "", gotPod.Annotations[mppod.AnnotationNeedsUnmount])
 			got := &crdv2.MountpointS3PodAttachment{}
 			assert.NoError(t, c.Get(ctx, client.ObjectKey{Name: s3pa.Name}, got))
-			if len(got.Spec.MountpointS3PodAttachments[mpPod.Name]) != 1 {
-				t.Fatalf("expected attachment to be kept, got %v", got.Spec.MountpointS3PodAttachments)
+			var uids []string
+			for _, attachment := range got.Spec.MountpointS3PodAttachments[mpPod.Name] {
+				uids = append(uids, attachment.WorkloadPodUID)
 			}
+			assert.Equals(t, []string{string(running.UID)}, uids)
 		})
 
 		t.Run("keeps attachment that is too new even if workload pod is missing", func(t *testing.T) {
@@ -126,6 +180,20 @@ func TestDrainStaleAttachmentCleaner(t *testing.T) {
 			if len(got.Spec.MountpointS3PodAttachments[mpPod.Name]) != 1 {
 				t.Fatalf("expected new attachment to be kept, got %v", got.Spec.MountpointS3PodAttachments)
 			}
+		})
+
+		t.Run("keeps attachment that is too new even if workload pod has Succeeded", func(t *testing.T) {
+			workload := newWorkloadPod()
+			workload.Status.Phase = corev1.PodSucceeded
+			mpPod := newMountpointPod("mp-1", corev1.PodRunning)
+			s3pa := s3paWith("s3pa-1", mpPod.Name, 30*time.Second, string(workload.UID))
+
+			c, cleaner := newDrainCleaner(t, workload, mpPod, s3pa)
+			assert.NoError(t, cleaner.RunCleanup(ctx))
+
+			got := &crdv2.MountpointS3PodAttachment{}
+			assert.NoError(t, c.Get(ctx, client.ObjectKey{Name: s3pa.Name}, got))
+			assert.Equals(t, 1, len(got.Spec.MountpointS3PodAttachments[mpPod.Name]))
 		})
 	})
 
