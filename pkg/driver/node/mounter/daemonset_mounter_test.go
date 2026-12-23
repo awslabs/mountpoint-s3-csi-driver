@@ -697,6 +697,40 @@ func TestDaemonsetMounter(t *testing.T) {
 			// The mount is gone, so its UID is available to the next one.
 			assert.Equals(t, false, testCtx.dm.UIDInUseForTesting(uid))
 		})
+
+		t.Run("Keeps the UID and meta of a last consumer whose source fails to unmount", func(t *testing.T) {
+			testCtx := setupDM(t)
+			uid := testCtx.mountAndServe(testCtx.podUID, nil).Uid
+			sourcePath := mounter.SourceMountPath(testCtx.kubeletPath, testCtx.volumeID)
+			testCtx.mount.UnmountFunc = func(path string) error {
+				if path == sourcePath {
+					return syscall.EBUSY
+				}
+				return nil
+			}
+			// rmdir of a busy mount point fails, but the fake's source is a plain directory: a file in it makes rmdir fail too.
+			inUse := filepath.Join(sourcePath, "in-use")
+			assert.NoError(t, os.WriteFile(inUse, nil, 0o600))
+
+			assert.NoError(t, testCtx.dm.Unmount(testCtx.ctx, testCtx.targetPath(testCtx.podUID),
+				credentialprovider.CleanupContext{PodID: testCtx.podUID, VolumeID: testCtx.volumeID}))
+			// The source's Mountpoint may still be running as this UID, so no new mount may get it.
+			assert.Equals(t, true, testCtx.dm.UIDInUseForTesting(uid))
+			_, err := os.Stat(mounter.MetaFileName(testCtx.kubeletPath, testCtx.volumeID))
+			assert.NoError(t, err)
+
+			testCtx.dm.CleanupOrphans() // still busy
+			assert.Equals(t, true, testCtx.dm.UIDInUseForTesting(uid))
+			_, err = os.Stat(mounter.MetaFileName(testCtx.kubeletPath, testCtx.volumeID))
+			assert.NoError(t, err)
+
+			testCtx.mount.UnmountFunc = nil
+			assert.NoError(t, os.Remove(inUse))
+			testCtx.dm.CleanupOrphans()
+			assert.Equals(t, false, testCtx.isMounted(sourcePath))
+			assert.Equals(t, false, testCtx.dm.UIDInUseForTesting(uid))
+			assert.FileNotExists(t, mounter.MetaFileName(testCtx.kubeletPath, testCtx.volumeID))
+		})
 	})
 
 	t.Run("Comm dir lifecycle", func(t *testing.T) {
