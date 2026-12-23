@@ -114,7 +114,7 @@ graph LR;
     style P stroke:#0000ff,fill:#ccccff,color:#0000ff
 ```
 
-#### Service Account configuration for EKS Clusters
+#### Service Account configuration for IRSA
 
 EKS allows using Kubernetes service accounts to authenticate requests to S3 using [IAM Roles for Service Accounts (IRSA)](https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html).
 This is supported for both [driver-level identity](#driver-level-credentials-with-irsa) and [pod-level identity](#pod-level-credentials).

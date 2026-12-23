@@ -146,7 +146,7 @@ spec:
 
 See [`memory_target_per_volume.yaml`](../examples/kubernetes/static_provisioning/memory_target_per_volume.yaml) for the complete example.
 
-### Sizing the Mountpoint Runner memory request
+### Sizing the Mountpoint Runner memory request under `none`
 
 With `none`, the driver passes each PV's `--memory-target` through unchanged. It is your responsibility to ensure that the targets of the volumes mounted on a node fit within the Mountpoint Runner's `requests.memory`.
 

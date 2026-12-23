@@ -136,11 +136,11 @@ To upgrade to a newer v3 release, roll back, or change the configuration, see [U
 > [!WARNING]
 > Uninstalling removes the Mountpoint Runner Pods, which ends every S3 mount in the cluster. Stop the workloads that use S3 volumes first.
 
-### Amazon EKS managed add-on
+### Removing the Amazon EKS managed add-on
 
 Follow [Remove the Mountpoint for Amazon S3 Amazon EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/removing-s3-csi-eks-add-on.html) in the Amazon EKS User Guide.
 
-### Helm
+### Uninstalling with Helm
 
 ```bash
 helm uninstall aws-mountpoint-s3-csi-driver --namespace kube-system
