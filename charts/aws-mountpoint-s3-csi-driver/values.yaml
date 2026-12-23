@@ -76,7 +76,7 @@ sidecars:
   nodeDriverRegistrar:
     image:
       repository: public.ecr.aws/csi-components/csi-node-driver-registrar
-      tag: v2.18.0-eksbuild.6
+      tag: v2.18.1-eksbuild.1
       pullPolicy: IfNotPresent
     env:
       - name: KUBE_NODE_NAME
@@ -92,7 +92,7 @@ sidecars:
   livenessProbe:
     image:
       repository: public.ecr.aws/csi-components/livenessprobe
-      tag: v2.20.0-eksbuild.6
+      tag: v2.20.1-eksbuild.1
       pullPolicy: IfNotPresent
     volumeMounts:
       - mountPath: /csi
