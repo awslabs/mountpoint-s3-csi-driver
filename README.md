@@ -1,5 +1,16 @@
 # Mountpoint for Amazon S3 CSI Driver
 
+> [!NOTE]
+> This is the documentation for **v3** of the Mountpoint for Amazon S3 CSI Driver. Each earlier major version keeps its documentation on its own branch:
+>
+> | Major version | Where Mountpoint runs | Documentation |
+> |---|---|---|
+> | v3 | A Mountpoint Runner Pod on each node, which runs every Mountpoint process on that node | This branch |
+> | v2 | A Mountpoint Pod for each volume | [`v2` branch](https://github.com/awslabs/mountpoint-s3-csi-driver/tree/v2) |
+> | v1 | A systemd service on the host | [`v1` branch](https://github.com/awslabs/mountpoint-s3-csi-driver/tree/v1) |
+>
+> To find the version you run, check the image tag of the CSI node, `kubectl get daemonset s3-csi-node -n kube-system -o jsonpath='{.spec.template.spec.containers[0].image}'`, or the add-on version in the Amazon EKS console. To move to v3, see [Upgrading to v3](docs/UPGRADING_TO_V3.md).
+
 ## Overview
 The Mountpoint for Amazon S3 Container Storage Interface (CSI) Driver allows your Kubernetes applications to access Amazon S3 objects through a file system interface. Built on [Mountpoint for Amazon S3](https://github.com/awslabs/mountpoint-s3), the Mountpoint CSI driver presents an Amazon S3 bucket as a storage volume accessible by containers in your Kubernetes cluster. The Mountpoint CSI driver implements the [CSI](https://github.com/container-storage-interface/spec/blob/master/spec.md) specification for container orchestrators (CO) to manage storage volumes.
 
