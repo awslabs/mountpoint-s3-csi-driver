@@ -1393,6 +1393,14 @@ var _ = Describe("Mountpoint Controller", func() {
 			waitForObjectToDisappear(hrPod.Pod)
 		})
 
+		It("should ungate a Workload Pod without PVC volumes", func() {
+			pod := createPod(
+				withVolume("scratch", corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}),
+				withSchedulingGates(mppod.SchedulingGateReserveHeadroomForMountpointPod),
+			)
+			pod.waitUntilSchedulingUngated()
+		})
+
 		It("should not ungate pod when any S3 PVC is unbound", func() {
 			vol1 := createVolume()
 			vol1.bind()
