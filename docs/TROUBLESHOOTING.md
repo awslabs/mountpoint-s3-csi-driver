@@ -116,7 +116,7 @@ The failure is usually transient: kubelet retries starting the container, and by
 There are some possible workarounds:
 - Upgrade your cluster to Kubernetes v1.37.0 or later.
 - Make sure the `subPath` directory exists before the Pods start, for example by uploading a marker object such as `some-prefix/.keep` to your bucket. Mountpoint [infers directories from the `/` separator in your object keys](https://github.com/awslabs/mountpoint-s3/blob/main/doc/SEMANTICS.md#directories), and kubelet only creates the `subPath` directory if it doesn't exist.
-- Use the `prefix` mount option of Mountpoint instead of Kubernetes `subPath`. With this option, [only objects in your bucket that begin with the given prefix will be visible with Mountpoint](https://github.com/awslabs/mountpoint-s3/blob/main/doc/CONFIGURATION.md#mounting-a-bucket-prefix), so kubelet doesn't need to create a directory. The prefix must end with `/`, and you need a separate PersistentVolume, with a unique `volumeHandle`, for each prefix. Pods using different PersistentVolumes don't share a Mountpoint process, so each PersistentVolume used on a node runs its own Mountpoint process there and takes one of the node's [`maxVolumesPerNode`](CONFIGURATION.md#limit-s3-volumes-per-node-maxvolumespernode) slots:
+- Use the `prefix` mount option of Mountpoint instead of Kubernetes `subPath`. With this option, [only objects in your bucket that begin with the given prefix will be visible with Mountpoint](https://github.com/awslabs/mountpoint-s3/blob/main/doc/CONFIGURATION.md#mounting-a-bucket-prefix), so kubelet doesn't need to create a directory. The prefix must end with `/`, and you need a separate PersistentVolume, with a unique `volumeHandle`, for each prefix. Pods using different PersistentVolumes don't share a Mountpoint process, so each PersistentVolume used on a node runs its own Mountpoint process there and takes one of the node's [`maxVolumesPerNode`](MOUNTPOINT_RUNNER_CONFIG.md#limit-s3-volumes-per-node-maxvolumespernode) slots:
   ```yaml
   apiVersion: v1
   kind: PersistentVolume
@@ -178,6 +178,22 @@ With [`preventPodSchedulingIfMissing`](./CONFIGURATION.md#prevent-scheduling-on-
 ## V3 (Mountpoint Runner Pods)
 
 A pair is one CSI node and one Mountpoint Runner DaemonSet, which run on the same nodes: `s3-csi-node` and `s3-csi-mountpoint-runner` from the top-level `node` and `mountpointRunner` values, and `s3-csi-node-<name>` and `s3-csi-mountpoint-runner-<name>` for each `additionalDaemonSets` entry. See [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md).
+
+### `helm install` or `helm upgrade` fails with "execution error"
+
+The chart checks your values before it changes anything in the cluster. The error names the value and what it needs:
+
+```
+Error: INSTALLATION FAILED: execution error at (aws-mountpoint-s3-csi-driver/templates/mountpoint-runner-daemonset.yaml:81:4): mountpointRunner: memoryLimitStrategy must be one of [equalSplit none], got "foo". ...
+```
+
+If the error says "cannot be installed directly from GitHub", install from the Helm repository or the EKS add-on: see [Installation](INSTALL.md#installation).
+
+Otherwise, fix the value and run the command again. For what each value does, see:
+
+- `additionalDaemonSets`, `node.nodeSelector` and `node.affinity`: [MIXED_FLEET_CONFIG.md](MIXED_FLEET_CONFIG.md)
+- `cache`: [CACHING.md](CACHING.md)
+- `maxVolumesPerNode`, `memoryLimitStrategy` and `resources`: [MOUNTPOINT_RUNNER_CONFIG.md](MOUNTPOINT_RUNNER_CONFIG.md)
 
 ### My node runs more than one `s3-csi-node` Pod
 

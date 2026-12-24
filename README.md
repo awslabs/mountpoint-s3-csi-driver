@@ -112,7 +112,7 @@ The following table provides the support status for various distros with regards
 
 * [Driver Installation](docs/INSTALL.md)
 * [Configuring volumes and credentials](docs/CONFIGURATION.md)
-* [Configuring Mountpoint memory](docs/MEMORY.md)
+* [Configuring the Mountpoint Runner: volumes per node, memory and CPU](docs/MOUNTPOINT_RUNNER_CONFIG.md)
 * [Node autoscaling (Karpenter, Cluster Autoscaler)](docs/AUTOSCALING.md)
 * [Troubleshooting](docs/TROUBLESHOOTING.md)
 * [Kubernetes Static Provisioning Example](/examples/kubernetes/static_provisioning)

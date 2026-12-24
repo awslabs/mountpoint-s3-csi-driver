@@ -72,9 +72,9 @@ Each Mountpoint process runs as its own non-root user, with no supplementary gro
 
 The Mountpoint Runner divides its resources between volumes:
 
-* **Memory** – With `memoryLimitStrategy: equalSplit` (the default), each Mountpoint process gets an equal share of the Mountpoint Runner's memory request as its `--memory-target`. See [MEMORY.md](./MEMORY.md).
+* **Memory** – With `memoryLimitStrategy: equalSplit` (the default), each Mountpoint process gets an equal share of the Mountpoint Runner's memory request as its `--memory-target`. See [MOUNTPOINT_RUNNER_CONFIG.md](./MOUNTPOINT_RUNNER_CONFIG.md).
 * **Cache** – With a cache configured, each Mountpoint process whose PV enables the cache (`cache: enabled`) gets its own directory on the node's cache volume, and with `cache.limitStrategy: equalSplit` an equal share of it as its `--max-cache-size`. See [CACHING.md](./CACHING.md).
-* **Volumes** – The Mountpoint Runner refuses to start more Mountpoint processes than `maxVolumesPerNode` (default 4). See [Limit S3 volumes per node](./CONFIGURATION.md#limit-s3-volumes-per-node-maxvolumespernode).
+* **Volumes** – The Mountpoint Runner refuses to start more Mountpoint processes than `maxVolumesPerNode` (default 4). See [Limit S3 volumes per node](./MOUNTPOINT_RUNNER_CONFIG.md#limit-s3-volumes-per-node-maxvolumespernode).
 
 The Mountpoint Runner uses the `OnDelete` update strategy, because replacing it ends every mount on its node. So a `helm upgrade` replaces the node component but leaves each Mountpoint Runner on its previous version and settings. The node component logs a warning when it finds the Mountpoint Runner on an older image, but other Mountpoint Runner setting changes are silent until the Mountpoint Runner Pod is replaced. See [UPGRADING.md](./UPGRADING.md). To give different nodes different Mountpoint Runner settings, see [MIXED_FLEET_CONFIG.md](./MIXED_FLEET_CONFIG.md).
 

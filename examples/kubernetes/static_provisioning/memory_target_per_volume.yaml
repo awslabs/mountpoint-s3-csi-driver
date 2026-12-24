@@ -21,7 +21,7 @@
 # needs more than the sum of the two targets. To add a volume, set its memory-target, add that target
 # to the request, and raise maxVolumesPerNode.
 #
-# See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/MEMORY.md#setting---memory-target-per-volume
+# See https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/MOUNTPOINT_RUNNER_CONFIG.md#setting---memory-target-per-volume
 apiVersion: v1
 kind: PersistentVolume
 metadata:

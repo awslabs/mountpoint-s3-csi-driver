@@ -3,7 +3,7 @@
 Each node runs one Mountpoint Runner, whose memory and CPU requests (`mountpointRunner.resources`) autoscalers count as DaemonSet overhead when they size new nodes. For every autoscaler:
 
 - Give new nodes the [node startup taint](CONFIGURATION.md#configure-node-startup-taint), as shown below.
-- Use instance types whose allocatable memory fits the Mountpoint Runner's request plus your workloads. On a node where the Mountpoint Runner doesn't fit, it stays `Pending` and the driver never removes the startup taint, so the node takes no workloads. See [MEMORY.md](MEMORY.md#sizing-the-mountpoint-runner-memory-request).
+- Use instance types whose allocatable memory fits the Mountpoint Runner's request plus your workloads. On a node where the Mountpoint Runner doesn't fit, it stays `Pending` and the driver never removes the startup taint, so the node takes no workloads. See [MOUNTPOINT_RUNNER_CONFIG.md](MOUNTPOINT_RUNNER_CONFIG.md#sizing-the-mountpoint-runner-memory-request).
 
 ## Karpenter
 

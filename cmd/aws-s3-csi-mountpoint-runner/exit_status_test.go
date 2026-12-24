@@ -59,9 +59,9 @@ func TestErrorFile_SIGKILL_ReportsSignalAndOOMHint(t *testing.T) {
 			for _, want := range tc.want {
 				assert.Contains(t, msg, want)
 			}
-			// The chart sets no memory limit, so the hint must not tell users to raise one (docs/MEMORY.md).
+			// The chart sets no memory limit, so the hint must not tell users to raise one (docs/MOUNTPOINT_RUNNER_CONFIG.md).
 			assertNotContains(t, msg, "resources.limits.memory")
-			assert.Contains(t, msg, "see docs/MEMORY.md")
+			assert.Contains(t, msg, "see docs/MOUNTPOINT_RUNNER_CONFIG.md")
 		})
 	}
 }

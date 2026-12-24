@@ -59,4 +59,4 @@ To run workloads with different settings on the same node at the same time, give
 
 * **Each PersistentVolume needs a unique `volumeHandle`.** Kubernetes identifies a volume on a node by its `volumeHandle`. If two PersistentVolumes with the same `volumeHandle` are used on the same node, the second fails to mount with an error saying the `volumeHandle` is already used on the node by another PersistentVolume.
 * **A shared volume counts once against the node's volume limit.** `maxVolumesPerNode` limits distinct PersistentVolumes per node, so a second Pod using a volume that's already mounted on the node doesn't use another slot.
-* **Pods sharing a process share its resources.** The memory target is per volume, not per Pod, and every Mountpoint process on the node shares the Mountpoint Runner's CPU. See [Memory Configuration](MEMORY.md).
+* **Pods sharing a process share its resources.** The memory target is per volume, not per Pod, and every Mountpoint process on the node shares the Mountpoint Runner's CPU. See [Mountpoint Runner Configuration](MOUNTPOINT_RUNNER_CONFIG.md).
