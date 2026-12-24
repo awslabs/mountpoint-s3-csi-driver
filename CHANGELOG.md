@@ -1,6 +1,7 @@
 # Unreleased
 
 ### Notable changes
+* Limit the CSI driver's service account to removing the `s3.csi.aws.com/agent-not-ready` taint from the Node its pod runs on, with a ValidatingAdmissionPolicy. Set `node.validatingAdmissionPolicy.enabled=false` to not install it.
 
 * Support Mountpoint [version 1.26.0](https://github.com/awslabs/mountpoint-s3/releases/tag/mountpoint-s3-1.26.0)
   * Mountpoint is now built and packaged on AL2023, but still uses glibc 2.17. ([#2045](https://github.com/awslabs/mountpoint-s3/pull/2045))
