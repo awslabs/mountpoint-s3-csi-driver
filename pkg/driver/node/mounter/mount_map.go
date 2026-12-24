@@ -59,7 +59,7 @@ func (existing *MountParams) ValidateCompatibility(incoming *MountParams) error 
 	// SA, role ARN, and namespace only matter for pod-level authentication. When auth source is "driver",
 	// credentials come from the CSI driver's own service account — the workload pod's namespace and SA are irrelevant.
 	// This matches V2 PodMounter behavior (see buildFieldFilters in
-	// cmd/aws-s3-csi-controller/csicontroller/reconciler.go at v2.9.2).
+	// https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2/cmd/aws-s3-csi-controller/csicontroller/reconciler.go).
 	if existing.AuthenticationSource == "pod" {
 		if existing.PodNamespace != incoming.PodNamespace {
 			return fmt.Errorf("podNamespace mismatch: existing=%q, incoming=%q",
