@@ -240,7 +240,7 @@ func (t *s3CSIDrainOnlyDaemonsetTestSuite) DefineTests(driver storageframework.T
 // update of that pod (adding the needs-unmount annotation) to be rejected by SCC, so the S3PA was
 // never emptied and the test timed out. To avoid pinning an out-of-range UID, we leave RunAsUser
 // nil on OpenShift and let SCC assign it — mirroring how production Mountpoint Pods handle it (see
-// pkg/cluster/cluster.go MountpointPodUserID at v2.9.2).
+// MountpointPodUserID in https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2/pkg/cluster/cluster.go).
 func mountpointPodSecurityContext() *v1.PodSecurityContext {
 	sc := &v1.PodSecurityContext{
 		RunAsNonRoot:   ptr.To(true),

@@ -1396,7 +1396,8 @@ func (dm *DaemonsetMounter) findV2S3PodAttachment(ctx context.Context, pvName st
 		return nil, "", nil
 	}
 
-	// Same filters as V2's getS3PodAttachmentWithRetry, in pkg/driver/node/mounter/pod_mounter.go at v2.9.2.
+	// Same filters as V2's getS3PodAttachmentWithRetry, in
+	// https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2/pkg/driver/node/mounter/pod_mounter.go.
 	// FieldMountOptions is intentionally excluded (mutable); the workload pod UID match below disambiguates.
 	// Note: FieldPersistentVolumeName is the PV name (from the target path), while FieldVolumeID
 	// is the CSI volume handle (credentialCtx.VolumeID) — these are distinct.
