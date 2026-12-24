@@ -1,6 +1,6 @@
 module github.com/awslabs/mountpoint-s3-csi-driver/tests/e2e-kubernetes
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/Masterminds/semver/v3 v3.5.0
