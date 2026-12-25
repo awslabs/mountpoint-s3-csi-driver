@@ -210,7 +210,7 @@ func (u *PodUnmounter) unmountAndRemoveMountpointSource(source string) (bool, er
 
 	// Now we know there is no Mountpoint at `source`, and it should be a regular directory.
 	// Let's remove it
-	if err := os.Remove(source); err != nil {
+	if err := os.Remove(source); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return isMountpoint, fmt.Errorf("failed to remove source directory of orphan Mountpoint %q: %w", source, err)
 	}
 
@@ -255,6 +255,10 @@ func (u *PodUnmounter) waitUntilMountpointIsUnused(source string) error {
 	err := wait.PollUntilContextCancel(ctx, waitUntilMountpointIsUnusedInterval, true, func(ctx context.Context) (done bool, err error) {
 		references, err := u.mount.FindReferencesToMountpoint(source)
 		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				// Source no longer exists, so there cannot be any references to it.
+				return true, nil
+			}
 			return false, err
 		}
 
@@ -280,6 +284,10 @@ func (u *PodUnmounter) waitUntilMountpointIsUnmounted(source string) error {
 	return wait.PollUntilContextCancel(ctx, waitUntilMountpointIsUnmountedInterval, true, func(ctx context.Context) (done bool, err error) {
 		isMountpoint, err := u.mount.CheckMountpoint(source)
 		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				// Source no longer exists, so it is not mounted anymore.
+				return true, nil
+			}
 			return false, err
 		}
 
