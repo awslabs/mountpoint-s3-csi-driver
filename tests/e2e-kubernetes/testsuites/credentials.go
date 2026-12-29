@@ -1374,7 +1374,7 @@ func restorePodIdentityAssociation(ctx context.Context, f *framework.Framework, 
 	framework.Logf("Restoring Pod Identity Association for ServiceAccount %s with role %s", sa.Name, roleArn)
 	createPodIdentityAssociation(ctx, f, sa, roleArn)
 
-	framework.Gomega().Eventually(ctx, framework.HandleRetry(func(ctx context.Context) (bool, error) {
+	gomega.Eventually(ctx, framework.HandleRetry(func(ctx context.Context) (bool, error) {
 		ds, err := client.AppsV1().DaemonSets(csiDriverDaemonSetNamespace).Get(ctx, csiDriverDaemonSetName, metav1.GetOptions{})
 		if err != nil {
 			return false, err
