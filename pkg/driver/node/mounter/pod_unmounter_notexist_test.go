@@ -24,15 +24,6 @@ func (f *removingFakeMounter) Unmount(target string) error {
 	return f.FakeMounter.Unmount(target)
 }
 
-// notExistRefsMounter returns fs.ErrNotExist when listing mount references.
-type notExistRefsMounter struct {
-	mount.Interface
-}
-
-func (notExistRefsMounter) GetMountRefs(string) ([]string, error) {
-	return nil, &os.PathError{Op: "GetMountRefs", Path: "source", Err: fs.ErrNotExist}
-}
-
 func TestUnmountAndRemoveMountpointSourceToleratesMissingSource(t *testing.T) {
 	source := filepath.Join(t.TempDir(), "source")
 	if err := os.MkdirAll(source, 0o750); err != nil {
@@ -77,11 +68,10 @@ func TestWaitUntilMountpointIsUnmountedToleratesMissingSource(t *testing.T) {
 }
 
 func TestWaitUntilMountpointIsUnusedToleratesMissingSource(t *testing.T) {
-	u := NewPodUnmounter("node", mpmounter.NewWithMount(notExistRefsMounter{}), nil, nil)
+	// mount-utils GetMountRefs returns no references and no error for a missing path.
+	u := NewPodUnmounter("node", mpmounter.NewWithMount(mount.NewFakeMounter(nil)), nil, nil)
 
 	if err := u.waitUntilMountpointIsUnused("/missing"); err != nil {
 		t.Fatalf("expected missing source to have no references, got: %v", err)
 	}
 }
-
-var _ mount.Interface = notExistRefsMounter{}

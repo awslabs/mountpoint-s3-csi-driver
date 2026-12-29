@@ -255,10 +255,6 @@ func (u *PodUnmounter) waitUntilMountpointIsUnused(source string) error {
 	err := wait.PollUntilContextCancel(ctx, waitUntilMountpointIsUnusedInterval, true, func(ctx context.Context) (done bool, err error) {
 		references, err := u.mount.FindReferencesToMountpoint(source)
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				// Source no longer exists, so there cannot be any references to it.
-				return true, nil
-			}
 			return false, err
 		}
 
