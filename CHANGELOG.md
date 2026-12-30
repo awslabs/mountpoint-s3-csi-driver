@@ -23,7 +23,7 @@ v3 runs every Mountpoint process on a node in one Mountpoint Runner Pod, `s3-csi
 
 **Security and networking** ([details](./docs/UPGRADING_TO_V3.md#security-and-networking))
 * The Mountpoint Runner runs as root, and Mountpoint connects to S3 from its Pods. ([#957](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/957), [#968](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/968), [#988](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/988))
-* A self-managed node service account needs a new permission. ([#797](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/797))
+* If you set `node.serviceAccount.create: false`, give the `s3-csi-node` service account `list` on Pods in the driver's namespace, or new mounts fail. ([#797](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/797))
 
 **Upgrading from v2** ([details](./docs/UPGRADING_TO_V3.md#if-youre-upgrading-from-v2))
 * The headroom feature, the Mountpoint Pod and Headroom Pod Helm values, and the `mount-s3-critical` PriorityClass are removed. ([#1060](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1060), [#1117](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1117), [#1119](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1119), [#1166](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1166))
@@ -59,8 +59,6 @@ v3 runs every Mountpoint process on a node in one Mountpoint Runner Pod, `s3-csi
 
 ### Other changes
 
-* Mount errors name the cause and the fix, control characters in logs and errors are escaped, and a volume attribute or mount option with a line break is rejected. ([#1063](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1063), [#1091](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1091))
-* The node server rejects target paths that kubelet wouldn't generate, and an unmount whose volume ID doesn't match the mount. `node.kubeletPath` can end with `/`. ([#1158](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1158))
 * On a node where the Mountpoint Runner can't run, for example for lack of memory during an upgrade, v1 and v2 mounts keep being unmounted and having their credentials refreshed. New mounts on that node fail with `no usable Mountpoint Runner Pod on node <node> yet, so it can't mount new S3 volumes`. ([#1039](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1039))
 * If two `s3-csi-node` Pods run on one node, for example from a second Helm release, only one serves the node and the other waits. ([#1069](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1069))
 * On Kubernetes 1.33 and later, the CSIDriver sets `nodeAllocatableUpdatePeriodSeconds: 10`, so where the `MutableCSINodeAllocatableCount` feature gate is on, kubelet re-reads the node's volume limit every 10 seconds. ([#1039](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1039))
@@ -69,6 +67,8 @@ v3 runs every Mountpoint process on a node in one Mountpoint Runner Pod, `s3-csi
 * The Mountpoint Runner Pods use the top-level `imagePullSecrets`. ([#1111](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1111))
 * The Mountpoint Runner Pods run on the same nodes as the node Pods: they use `node.nodeSelector`, `node.affinity`, `node.tolerations` and `node.tolerateAllTaints`, and have no scheduling settings of their own. ([#945](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/945), [#969](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/969))
 * New Helm values: `podAnnotations` for every driver Pod, `node.podAnnotations`, `controller.podAnnotations`, `controller.nodeSelector`, `controller.affinity`, `mountpointRunner.podAnnotations` and `mountpointRunner.podLabels`. ([#1060](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1060))
+* Mount errors name the cause and the fix, control characters in logs and errors are escaped, and a volume attribute or mount option with a line break is rejected. ([#1063](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1063), [#1091](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1091))
+* The node server rejects target paths that kubelet wouldn't generate, and an unmount whose volume ID doesn't match the mount. `node.kubeletPath` can end with `/`. ([#1158](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1158))
 * Updated docs for v3: [ARCHITECTURE.md](./docs/ARCHITECTURE.md), [INSTALL.md](./docs/INSTALL.md), [CONFIGURATION.md](./docs/CONFIGURATION.md), [CACHING.md](./docs/CACHING.md), [LOGGING.md](./docs/LOGGING.md), [METRICS.md](./docs/METRICS.md), [TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md). ([#1130](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1130), [#1137](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1137), [#1139](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1139), [#1154](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1154), [#1168](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1168))
 
 # v2.10.0
