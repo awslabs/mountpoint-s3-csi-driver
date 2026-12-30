@@ -40,7 +40,6 @@ These breaking changes apply whether you upgrade from v1 or v2. Check each one a
 - **Mountpoint connects to S3 from the Mountpoint Runner Pods,** labelled `app=s3-csi-mountpoint-runner`, in the driver's namespace, instead of from the node (v1) or from Mountpoint Pods in `mount-s3` (v2). If you limit which Pods can reach the network, with NetworkPolicies or security groups for Pods, allow these Pods to reach S3, and your metrics endpoint if you send Mountpoint metrics. See [METRICS.md](METRICS.md).
 - **If you manage the `s3-csi-node` service account yourself** (`node.serviceAccount.create: false`), give it the permissions in the chart's [`templates/serviceaccount-csi-node.yaml`](../charts/aws-mountpoint-s3-csi-driver/templates/serviceaccount-csi-node.yaml). From v2, the new one is `list` on Pods in the driver's namespace, which `s3-csi-node` uses to find the Mountpoint Runner Pod on its node. Without it, new mounts fail.
 - **Kustomize isn't available for v3.** Install with Helm or the EKS add-on.
-- **Rolling back to v2 or v1 ends the v3 mounts.** See [Rolling back to v2 or v1](#rolling-back-to-v2-or-v1).
 
 ### If you're upgrading from v2
 
