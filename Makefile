@@ -14,7 +14,7 @@
 SHELL = /bin/bash
 
 # MP CSI Driver version
-VERSION=2.7.0
+VERSION=2.10.0
 
 PKG=github.com/awslabs/mountpoint-s3-csi-driver
 GIT_COMMIT?=$(shell git rev-parse HEAD)
@@ -23,7 +23,9 @@ BUILD_DATE?=$(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
 LDFLAGS?="-X ${PKG}/pkg/driver/version.driverVersion=${VERSION} -X ${PKG}/pkg/driver/version.gitCommit=${GIT_COMMIT} -X ${PKG}/pkg/driver/version.buildDate=${BUILD_DATE}"
 
 GO111MODULE=on
-GOPROXY=direct
+# Use the public Go module proxy, and fetch modules directly from their source on any proxy error
+# (e.g. where proxy.golang.org is unreachable).
+GOPROXY?=https://proxy.golang.org|direct
 GOPATH=$(shell go env GOPATH)
 GOOS=$(shell go env GOOS)
 GOBIN=$(GOPATH)/bin
@@ -118,7 +120,7 @@ image: .image-$(TAG)-$(OS)-$(ARCH)-$(OSVERSION)
 			--target=$(OS)-$(OSVERSION) \
 			--output=type=$(OUTPUT_TYPE) \
 			-t=$(IMAGE):$(TAG)-$(OS)-$(ARCH)-$(OSVERSION) \
-			--build-arg=GOPROXY=$(GOPROXY) \
+			--build-arg=GOPROXY="$(GOPROXY)" \
 			--build-arg=VERSION=$(VERSION) \
 			--provenance=false \
 			.; \
@@ -135,7 +137,7 @@ login_registry:
 
 .PHONY: download_go_deps
 download_go_deps:
-	go mod download || (echo "go mod download failed, retrying (1/2)..." && sleep 5 && go mod download) || (echo "go mod download failed, retrying (2/2)..." && sleep 10 && go mod download)
+	./hack/retry.sh go mod download
 
 .PHONY: bin
 bin:
@@ -157,7 +159,7 @@ test:
 	go test -v ./tests/sanity/... -ginkgo.skip="ControllerGetCapabilities" -ginkgo.skip="ValidateVolumeCapabilities" -ginkgo.skip="should remove target path"
 	# Run unit tests in e2e-kubernetes (image override, parsing, etc.) without requiring a cluster.
 	# TestE2E is the Ginkgo e2e suite entry point which requires a live cluster, so we skip it.
-	cd tests/e2e-kubernetes && go test -v -skip TestE2E ./...
+	cd tests/e2e-kubernetes && ../../hack/retry.sh go mod download && go test -v -skip TestE2E ./...
 
 .PHONY: cover
 cover:
@@ -170,7 +172,7 @@ fmt:
 
 # Run controller tests with envtest.
 .PHONY: e2e-controller
-e2e-controller: envtest
+e2e-controller: download_go_deps envtest
 	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(TOOLS_BIN) -p path)" go test ./tests/controller/... -ginkgo.v -test.v
 
 .PHONY: e2e
@@ -180,6 +182,18 @@ e2e: e2e-controller
 	EXIT_CODE=$$?; \
 	popd; \
 	exit $$EXIT_CODE
+
+# Keep in sync with the golangci-lint-action version in .github/workflows/unit-tests.yaml.
+GOLANGCI_LINT_VERSION = v2.15.0
+GOLANGCI_LINT = $(CURDIR)/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)/golangci-lint
+
+$(GOLANGCI_LINT):
+	curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/$(GOLANGCI_LINT_VERSION)/install.sh | sh -s -- -b $(@D) $(GOLANGCI_LINT_VERSION)
+
+.PHONY: lint
+lint: $(GOLANGCI_LINT) download_go_deps
+	$(GOLANGCI_LINT) run ./...
+	cd tests/e2e-kubernetes && ../../hack/retry.sh go mod download && $(GOLANGCI_LINT) run ./...
 
 .PHONY: check_style
 check_style:

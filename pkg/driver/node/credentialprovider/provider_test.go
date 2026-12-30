@@ -11,7 +11,6 @@ import (
 	"time"
 
 	v1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/awslabs/mountpoint-s3-csi-driver/pkg/driver/node/credentialprovider"
@@ -486,8 +485,8 @@ func TestProvidingPodLevelCredentials(t *testing.T) {
 			"UNSTABLE_MOUNTPOINT_CACHE_KEY": testPodNamespace + "/" + testPodServiceAccount,
 
 			// Disable long-term credentials
-			"AWS_CONFIG_FILE":             "/test-env/disable-config",
-			"AWS_SHARED_CREDENTIALS_FILE": "/test-env/disable-credentials",
+			"AWS_CONFIG_FILE":             "/dev/null",
+			"AWS_SHARED_CREDENTIALS_FILE": "/dev/null",
 
 			// Disable EC2 credentials
 			"AWS_EC2_METADATA_DISABLED": "true",
@@ -689,8 +688,8 @@ func TestDetectingRegionToUseForPodLevelCredentials(t *testing.T) {
 			"AWS_ROLE_ARN":                  testRoleARN,
 			"AWS_WEB_IDENTITY_TOKEN_FILE":   filepath.Join(testEnvPath, testSystemDPodLevelServiceAccountToken),
 			"UNSTABLE_MOUNTPOINT_CACHE_KEY": testPodNamespace + "/" + testPodServiceAccount,
-			"AWS_CONFIG_FILE":               "/test-env/disable-config",
-			"AWS_SHARED_CREDENTIALS_FILE":   "/test-env/disable-credentials",
+			"AWS_CONFIG_FILE":               "/dev/null",
+			"AWS_SHARED_CREDENTIALS_FILE":   "/dev/null",
 			"AWS_EC2_METADATA_DISABLED":     "true",
 			"AWS_REGION":                    "us-east-2",
 			"AWS_DEFAULT_REGION":            "us-east-2",
@@ -707,8 +706,8 @@ func TestDetectingRegionToUseForPodLevelCredentials(t *testing.T) {
 			"AWS_ROLE_ARN":                  testRoleARN,
 			"AWS_WEB_IDENTITY_TOKEN_FILE":   filepath.Join(testEnvPath, testSystemDPodLevelServiceAccountToken),
 			"UNSTABLE_MOUNTPOINT_CACHE_KEY": testPodNamespace + "/" + testPodServiceAccount,
-			"AWS_CONFIG_FILE":               "/test-env/disable-config",
-			"AWS_SHARED_CREDENTIALS_FILE":   "/test-env/disable-credentials",
+			"AWS_CONFIG_FILE":               "/dev/null",
+			"AWS_SHARED_CREDENTIALS_FILE":   "/dev/null",
 			"AWS_EC2_METADATA_DISABLED":     "true",
 			"AWS_REGION":                    "eu-west-1",
 			"AWS_DEFAULT_REGION":            "eu-west-1",
@@ -725,8 +724,8 @@ func TestDetectingRegionToUseForPodLevelCredentials(t *testing.T) {
 			"AWS_ROLE_ARN":                  testRoleARN,
 			"AWS_WEB_IDENTITY_TOKEN_FILE":   filepath.Join(testEnvPath, testSystemDPodLevelServiceAccountToken),
 			"UNSTABLE_MOUNTPOINT_CACHE_KEY": testPodNamespace + "/" + testPodServiceAccount,
-			"AWS_CONFIG_FILE":               "/test-env/disable-config",
-			"AWS_SHARED_CREDENTIALS_FILE":   "/test-env/disable-credentials",
+			"AWS_CONFIG_FILE":               "/dev/null",
+			"AWS_SHARED_CREDENTIALS_FILE":   "/dev/null",
 			"AWS_EC2_METADATA_DISABLED":     "true",
 			"AWS_REGION":                    "eu-north-1",
 			"AWS_DEFAULT_REGION":            "eu-north-1",
@@ -744,8 +743,8 @@ func TestDetectingRegionToUseForPodLevelCredentials(t *testing.T) {
 			"AWS_ROLE_ARN":                  testRoleARN,
 			"AWS_WEB_IDENTITY_TOKEN_FILE":   filepath.Join(testEnvPath, testSystemDPodLevelServiceAccountToken),
 			"UNSTABLE_MOUNTPOINT_CACHE_KEY": testPodNamespace + "/" + testPodServiceAccount,
-			"AWS_CONFIG_FILE":               "/test-env/disable-config",
-			"AWS_SHARED_CREDENTIALS_FILE":   "/test-env/disable-credentials",
+			"AWS_CONFIG_FILE":               "/dev/null",
+			"AWS_SHARED_CREDENTIALS_FILE":   "/dev/null",
 			"AWS_EC2_METADATA_DISABLED":     "true",
 			"AWS_REGION":                    "eu-west-1",
 			"AWS_DEFAULT_REGION":            "eu-north-1",
@@ -763,8 +762,8 @@ func TestDetectingRegionToUseForPodLevelCredentials(t *testing.T) {
 			"AWS_ROLE_ARN":                  testRoleARN,
 			"AWS_WEB_IDENTITY_TOKEN_FILE":   filepath.Join(testEnvPath, testSystemDPodLevelServiceAccountToken),
 			"UNSTABLE_MOUNTPOINT_CACHE_KEY": testPodNamespace + "/" + testPodServiceAccount,
-			"AWS_CONFIG_FILE":               "/test-env/disable-config",
-			"AWS_SHARED_CREDENTIALS_FILE":   "/test-env/disable-credentials",
+			"AWS_CONFIG_FILE":               "/dev/null",
+			"AWS_SHARED_CREDENTIALS_FILE":   "/dev/null",
 			"AWS_EC2_METADATA_DISABLED":     "true",
 			"AWS_REGION":                    "us-west-1",
 			"AWS_DEFAULT_REGION":            "us-west-1",
@@ -783,8 +782,8 @@ func TestDetectingRegionToUseForPodLevelCredentials(t *testing.T) {
 			"AWS_ROLE_ARN":                  testRoleARN,
 			"AWS_WEB_IDENTITY_TOKEN_FILE":   filepath.Join(testEnvPath, testSystemDPodLevelServiceAccountToken),
 			"UNSTABLE_MOUNTPOINT_CACHE_KEY": testPodNamespace + "/" + testPodServiceAccount,
-			"AWS_CONFIG_FILE":               "/test-env/disable-config",
-			"AWS_SHARED_CREDENTIALS_FILE":   "/test-env/disable-credentials",
+			"AWS_CONFIG_FILE":               "/dev/null",
+			"AWS_SHARED_CREDENTIALS_FILE":   "/dev/null",
 			"AWS_EC2_METADATA_DISABLED":     "true",
 			"AWS_REGION":                    "us-west-1",
 			"AWS_DEFAULT_REGION":            "eu-north-1",
@@ -802,8 +801,8 @@ func TestDetectingRegionToUseForPodLevelCredentials(t *testing.T) {
 			"AWS_ROLE_ARN":                  testRoleARN,
 			"AWS_WEB_IDENTITY_TOKEN_FILE":   filepath.Join(testEnvPath, testSystemDPodLevelServiceAccountToken),
 			"UNSTABLE_MOUNTPOINT_CACHE_KEY": testPodNamespace + "/" + testPodServiceAccount,
-			"AWS_CONFIG_FILE":               "/test-env/disable-config",
-			"AWS_SHARED_CREDENTIALS_FILE":   "/test-env/disable-credentials",
+			"AWS_CONFIG_FILE":               "/dev/null",
+			"AWS_SHARED_CREDENTIALS_FILE":   "/dev/null",
 			"AWS_EC2_METADATA_DISABLED":     "true",
 			"AWS_REGION":                    "ap-south-1",
 			"AWS_DEFAULT_REGION":            "ap-south-1",
@@ -822,8 +821,8 @@ func TestDetectingRegionToUseForPodLevelCredentials(t *testing.T) {
 			"AWS_ROLE_ARN":                  testRoleARN,
 			"AWS_WEB_IDENTITY_TOKEN_FILE":   filepath.Join(testEnvPath, testSystemDPodLevelServiceAccountToken),
 			"UNSTABLE_MOUNTPOINT_CACHE_KEY": testPodNamespace + "/" + testPodServiceAccount,
-			"AWS_CONFIG_FILE":               "/test-env/disable-config",
-			"AWS_SHARED_CREDENTIALS_FILE":   "/test-env/disable-credentials",
+			"AWS_CONFIG_FILE":               "/dev/null",
+			"AWS_SHARED_CREDENTIALS_FILE":   "/dev/null",
 			"AWS_EC2_METADATA_DISABLED":     "true",
 			"AWS_REGION":                    "ap-south-1",
 			"AWS_DEFAULT_REGION":            "eu-north-1",
@@ -874,8 +873,8 @@ func TestProvidingPodLevelCredentialsForDifferentPods(t *testing.T) {
 		"AWS_ROLE_ARN":                  "arn:aws:iam::123456789012:role/Test1",
 		"AWS_WEB_IDENTITY_TOKEN_FILE":   filepath.Join(testEnvPath, "pod1-"+testVolumeID+".token"),
 		"UNSTABLE_MOUNTPOINT_CACHE_KEY": testPodNamespace + "/test-sa-1",
-		"AWS_CONFIG_FILE":               "/test-env/disable-config",
-		"AWS_SHARED_CREDENTIALS_FILE":   "/test-env/disable-credentials",
+		"AWS_CONFIG_FILE":               "/dev/null",
+		"AWS_SHARED_CREDENTIALS_FILE":   "/dev/null",
 		"AWS_EC2_METADATA_DISABLED":     "true",
 		"AWS_REGION":                    testIMDSRegion,
 		"AWS_DEFAULT_REGION":            testIMDSRegion,
@@ -892,8 +891,8 @@ func TestProvidingPodLevelCredentialsForDifferentPods(t *testing.T) {
 		"AWS_ROLE_ARN":                  "arn:aws:iam::123456789012:role/Test2",
 		"AWS_WEB_IDENTITY_TOKEN_FILE":   filepath.Join(testEnvPath, "pod2-"+testVolumeID+".token"),
 		"UNSTABLE_MOUNTPOINT_CACHE_KEY": testPodNamespace + "/test-sa-2",
-		"AWS_CONFIG_FILE":               "/test-env/disable-config",
-		"AWS_SHARED_CREDENTIALS_FILE":   "/test-env/disable-credentials",
+		"AWS_CONFIG_FILE":               "/dev/null",
+		"AWS_SHARED_CREDENTIALS_FILE":   "/dev/null",
 		"AWS_EC2_METADATA_DISABLED":     "true",
 		"AWS_REGION":                    testIMDSRegion,
 		"AWS_DEFAULT_REGION":            testIMDSRegion,
@@ -937,8 +936,8 @@ func TestProvidingPodLevelCredentialsWithSlashInIDs(t *testing.T) {
 			"AWS_ROLE_ARN":                  testRoleARN,
 			"AWS_WEB_IDENTITY_TOKEN_FILE":   filepath.Join(testEnvPath, testPodID+"-vol~1.token"),
 			"UNSTABLE_MOUNTPOINT_CACHE_KEY": testPodNamespace + "/" + testPodServiceAccount,
-			"AWS_CONFIG_FILE":               "/test-env/disable-config",
-			"AWS_SHARED_CREDENTIALS_FILE":   "/test-env/disable-credentials",
+			"AWS_CONFIG_FILE":               "/dev/null",
+			"AWS_SHARED_CREDENTIALS_FILE":   "/dev/null",
 			"AWS_EC2_METADATA_DISABLED":     "true",
 			"AWS_REGION":                    testIMDSRegion,
 			"AWS_DEFAULT_REGION":            testIMDSRegion,
@@ -960,8 +959,8 @@ func TestProvidingPodLevelCredentialsWithSlashInIDs(t *testing.T) {
 			"AWS_ROLE_ARN":                  testRoleARN,
 			"AWS_WEB_IDENTITY_TOKEN_FILE":   filepath.Join(testEnvPath, "pod~123-"+testVolumeID+".token"),
 			"UNSTABLE_MOUNTPOINT_CACHE_KEY": testPodNamespace + "/" + testPodServiceAccount,
-			"AWS_CONFIG_FILE":               "/test-env/disable-config",
-			"AWS_SHARED_CREDENTIALS_FILE":   "/test-env/disable-credentials",
+			"AWS_CONFIG_FILE":               "/dev/null",
+			"AWS_SHARED_CREDENTIALS_FILE":   "/dev/null",
 			"AWS_EC2_METADATA_DISABLED":     "true",
 			"AWS_REGION":                    testIMDSRegion,
 			"AWS_DEFAULT_REGION":            testIMDSRegion,
@@ -1215,7 +1214,7 @@ func TestCleanup(t *testing.T) {
 			t.Fatal("Expected error when MountKind is not specified, but got nil")
 		}
 
-		expectedErrMsg := "MountKind must be specified on credential CleanupContext struct."
+		expectedErrMsg := "MountKind must be specified on credential CleanupContext struct"
 		if err.Error() != expectedErrMsg {
 			t.Errorf("Expected error message %q, but got %q", expectedErrMsg, err.Error())
 		}
@@ -1241,7 +1240,7 @@ func TestProvideValidations(t *testing.T) {
 			t.Fatal("Expected error when MountKind is not specified, but got nil")
 		}
 
-		expectedErrMsg := "MountKind must be specified on credential ProvideContext struct."
+		expectedErrMsg := "MountKind must be specified on credential ProvideContext struct"
 		if err.Error() != expectedErrMsg {
 			t.Errorf("Expected error message %q, but got %q", expectedErrMsg, err.Error())
 		}
@@ -1385,9 +1384,8 @@ func serviceAccountTokens(t *testing.T, tokens tokens) string {
 }
 
 func serviceAccount(name, namespace string, annotations map[string]string) *v1.ServiceAccount {
-	return &v1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
+	return &v1.ServiceAccount{
 		Name:        name,
 		Namespace:   namespace,
-		Annotations: annotations,
-	}}
+		Annotations: annotations}
 }

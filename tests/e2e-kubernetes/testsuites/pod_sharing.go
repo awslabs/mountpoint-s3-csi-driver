@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -187,9 +188,11 @@ func (t *s3CSIPodSharingTestSuite) DefineTests(driver storageframework.TestDrive
 			framework.ExpectNoError(err)
 			ginkgo.DeferCleanup(idConfig.Cleanup)
 
+			// Set the STS region explicitly, as the other pod-level IRSA tests do. Region
+			// auto-detection is covered by its own test in the credentials test suite.
 			resource := createVolumeResourceWithMountOptions(contextWithVolumeAttributes(ctx, map[string]string{
 				"authenticationSource": "pod",
-			}), l.config, pattern, nil)
+			}), l.config, pattern, []string{fmt.Sprintf("region %s", DefaultRegion)})
 			l.resources = append(l.resources, resource)
 
 			targetNode, pods := createPodsInTheSameNode(ctx, f, 2, resource, func(index int, pod *v1.Pod) {
@@ -220,9 +223,11 @@ func (t *s3CSIPodSharingTestSuite) DefineTests(driver storageframework.TestDrive
 			ginkgo.DeferCleanup(idConfig2.Cleanup)
 
 			saNames := []string{idConfig1.ServiceAccount.Name, idConfig2.ServiceAccount.Name}
+			// Set the STS region explicitly, as the other pod-level IRSA tests do. Region
+			// auto-detection is covered by its own test in the credentials test suite.
 			resource := createVolumeResourceWithMountOptions(contextWithVolumeAttributes(ctx, map[string]string{
 				"authenticationSource": "pod",
-			}), l.config, pattern, nil)
+			}), l.config, pattern, []string{fmt.Sprintf("region %s", DefaultRegion)})
 			l.resources = append(l.resources, resource)
 
 			_, pods := createPodsInTheSameNode(ctx, f, 2, resource, func(index int, pod *v1.Pod) {
@@ -455,7 +460,8 @@ func verifyPodsShareMountpointPod(ctx context.Context, f *framework.Framework, p
 	var s3paNames []string
 	var mountpointPodNames []string
 	var s3paList *crdv2.MountpointS3PodAttachmentList
-	framework.Gomega().Eventually(ctx, framework.HandleRetry(func(ctx context.Context) (bool, error) {
+	gomega.Eventually(ctx, func(ctx context.Context) (bool, error) {
+		s3paNames, mountpointPodNames = nil, nil
 		list, err := f.DynamicClient.Resource(s3paGVR).List(ctx, metav1.ListOptions{})
 		if err != nil {
 			return false, err
@@ -486,7 +492,7 @@ func verifyPodsShareMountpointPod(ctx context.Context, f *framework.Framework, p
 		}
 
 		return false, err
-	})).WithTimeout(defaultTimeout).WithPolling(defaultInterval).Should(gomega.BeTrue())
+	}).WithTimeout(defaultTimeout).WithPolling(defaultInterval).Should(gomega.BeTrue())
 
 	return s3paNames, mountpointPodNames
 }
@@ -495,7 +501,8 @@ func verifyPodsHaveDifferentMountpointPods(ctx context.Context, f *framework.Fra
 	var s3paNames []string
 	var mountpointPodNames []string
 	var s3paList *crdv2.MountpointS3PodAttachmentList
-	framework.Gomega().Eventually(ctx, framework.HandleRetry(func(ctx context.Context) (bool, error) {
+	gomega.Eventually(ctx, func(ctx context.Context) (bool, error) {
+		s3paNames = nil
 		list, err := f.DynamicClient.Resource(s3paGVR).List(ctx, metav1.ListOptions{})
 		if err != nil {
 			return false, fmt.Errorf("failed to list S3PodAttachments: %w", err)
@@ -517,7 +524,7 @@ func verifyPodsHaveDifferentMountpointPods(ctx context.Context, f *framework.Fra
 		}
 
 		return matchCount == len(pods), nil
-	})).WithTimeout(defaultTimeout).WithPolling(defaultInterval).Should(gomega.BeTrue())
+	}).WithTimeout(defaultTimeout).WithPolling(defaultInterval).Should(gomega.BeTrue())
 
 	podToMountpointPod := make(map[string]string)
 	for _, s3pa := range s3paList.Items {
@@ -533,16 +540,16 @@ func verifyPodsHaveDifferentMountpointPods(ctx context.Context, f *framework.Fra
 		podUID := string(pod.UID)
 		mpPodName, exists := podToMountpointPod[podUID]
 
-		framework.Gomega().Expect(exists).To(gomega.BeTrue())
+		gomega.Expect(exists).To(gomega.BeTrue())
 
 		_, alreadySeen := seenMountpointPods[mpPodName]
-		framework.Gomega().Expect(alreadySeen).To(gomega.BeFalse())
+		gomega.Expect(alreadySeen).To(gomega.BeFalse())
 
 		seenMountpointPods[mpPodName] = true
 		mountpointPodNames = append(mountpointPodNames, mpPodName)
 	}
 
-	framework.Gomega().Expect(len(seenMountpointPods)).To(gomega.Equal(len(pods)))
+	gomega.Expect(len(seenMountpointPods)).To(gomega.Equal(len(pods)))
 
 	return s3paNames, mountpointPodNames
 }
@@ -671,8 +678,8 @@ func setupPodLevelIdentity(ctx context.Context, f *framework.Framework, oidcProv
 	config.Cleanup = func(ctx context.Context) error {
 		var errs []error
 		// Execute cleanup functions in reverse order
-		for i := len(cleanupFuncs) - 1; i >= 0; i-- {
-			if err := cleanupFuncs[i](ctx); err != nil {
+		for _, cleanupFunc := range slices.Backward(cleanupFuncs) {
+			if err := cleanupFunc(ctx); err != nil {
 				errs = append(errs, err)
 			}
 		}

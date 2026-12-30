@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Masterminds/semver/v3"
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 	"helm.sh/helm/v3/pkg/action"
@@ -88,7 +89,7 @@ func (r *tokenExpirationPostRenderer) Run(renderedManifests *bytes.Buffer) (*byt
 
 	// We parse each YAML object from Helm manifests, handling EOF and skipping empty objects
 	for {
-		var obj map[string]interface{}
+		var obj map[string]any
 		if err := decoder.Decode(&obj); err != nil {
 			if err == io.EOF {
 				break
@@ -104,22 +105,22 @@ func (r *tokenExpirationPostRenderer) Run(renderedManifests *bytes.Buffer) (*byt
 
 		// Patch CSIDriver token expiration
 		if kind == "CSIDriver" {
-			spec := obj["spec"].(map[string]interface{})
-			tokenRequests := spec["tokenRequests"].([]interface{})
+			spec := obj["spec"].(map[string]any)
+			tokenRequests := spec["tokenRequests"].([]any)
 			// Loop handles variable array length
 			for i := range tokenRequests {
-				tr := tokenRequests[i].(map[string]interface{})
+				tr := tokenRequests[i].(map[string]any)
 				tr["expirationSeconds"] = r.expirationSeconds
 			}
 		}
 
 		// Patch ServiceAccount token expiration annotation
 		if kind == "ServiceAccount" {
-			metadata := obj["metadata"].(map[string]interface{})
+			metadata := obj["metadata"].(map[string]any)
 			if name, _ := metadata["name"].(string); name == "s3-csi-driver-sa" {
-				annotations, ok := metadata["annotations"].(map[string]interface{})
+				annotations, ok := metadata["annotations"].(map[string]any)
 				if !ok {
-					annotations = make(map[string]interface{})
+					annotations = make(map[string]any)
 					metadata["annotations"] = annotations
 				}
 				annotations["eks.amazonaws.com/token-expiration"] = fmt.Sprintf("%d", r.expirationSeconds)
@@ -261,9 +262,8 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		return []*v1.Pod{pliFullAccessPod}, []*v1.Pod{dliReadOnlyAccessPod, pliReadOnlyAccessPod}
 	}
 
-	// writeAndVerifyTestFile writes a test file and verifies it can be read
-	writeAndVerifyTestFile := func(ctx context.Context, pods []*v1.Pod) (testFile string, testWriteSize int, seed int64) {
-		seed = time.Now().UTC().UnixNano()
+	// writeAndVerifyTestFile writes a test file with content derived from seed and verifies it can be read.
+	writeAndVerifyTestFile := func(ctx context.Context, pods []*v1.Pod, seed int64) (testFile string, testWriteSize int) {
 		testWriteSize = 1024
 		testFile = filepath.Join(e2epod.VolumeMountPath1, "test.txt")
 		for _, pod := range pods {
@@ -333,14 +333,17 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		fullAccessPodsSetA, readOnlyAccessPodsSetA := createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA)
 		fullAccessPodsSetB, readOnlyAccessPodsSetB := createTestWorkloads(ctx, pliFullAccessSA, pliReadOnlyAccessSA)
 
+		// One seed for all sets: monitoring verifies every pod against a single seed.
+		seed := time.Now().UTC().UnixNano()
+
 		// Test Set A workloads
 		framework.Logf("Testing Set A workloads...")
-		testFile, testWriteSize, seed := writeAndVerifyTestFile(ctx, fullAccessPodsSetA)
+		testFile, testWriteSize := writeAndVerifyTestFile(ctx, fullAccessPodsSetA, seed)
 		verifyReadOnlyAccess(ctx, readOnlyAccessPodsSetA, testFile, testWriteSize, seed)
 
 		// Test Set B workloads
 		framework.Logf("Testing Set B workloads...")
-		testFile, testWriteSize, seed = writeAndVerifyTestFile(ctx, fullAccessPodsSetB)
+		testFile, testWriteSize = writeAndVerifyTestFile(ctx, fullAccessPodsSetB, seed)
 		verifyReadOnlyAccess(ctx, readOnlyAccessPodsSetB, testFile, testWriteSize, seed)
 
 		// Upgrade to the new version with token expiration patching
@@ -358,12 +361,12 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 
 		// Test Set C workloads
 		framework.Logf("Testing Set C workloads...")
-		testFile, testWriteSize, seed = writeAndVerifyTestFile(ctx, fullAccessPodsSetC)
+		testFile, testWriteSize = writeAndVerifyTestFile(ctx, fullAccessPodsSetC, seed)
 		verifyReadOnlyAccess(ctx, readOnlyAccessPodsSetC, testFile, testWriteSize, seed)
 
 		// Test Set D workloads
 		framework.Logf("Testing Set D workloads...")
-		testFile, testWriteSize, seed = writeAndVerifyTestFile(ctx, fullAccessPodsSetD)
+		testFile, testWriteSize = writeAndVerifyTestFile(ctx, fullAccessPodsSetD, seed)
 		verifyReadOnlyAccess(ctx, readOnlyAccessPodsSetD, testFile, testWriteSize, seed)
 
 		// Ensure the workloads are still healthy
@@ -376,7 +379,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		// Terminate Set B + Set C (test termination after upgrade)
 		framework.Logf("Terminating Set B and Set C workloads to test termination after upgrade...")
 		for _, pod := range slices.Concat(fullAccessPodsSetB, readOnlyAccessPodsSetB, fullAccessPodsSetC, readOnlyAccessPodsSetC) {
-			e2epod.DeletePodWithWait(ctx, f.ClientSet, pod)
+			framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod))
 		}
 		framework.Logf("Set B and Set C terminated successfully. Set A and Set D remain running.")
 
@@ -403,7 +406,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 
 			// Test Set E workloads
 			framework.Logf("Testing Set E workloads...")
-			testFile, testWriteSize, seed = writeAndVerifyTestFile(ctx, fullAccessPodsSetE)
+			testFile, testWriteSize = writeAndVerifyTestFile(ctx, fullAccessPodsSetE, seed)
 			verifyReadOnlyAccess(ctx, readOnlyAccessPodsSetE, testFile, testWriteSize, seed)
 
 			// Monitor Set A + D + E for 150 minutes after rollback
@@ -417,7 +420,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 			// Terminate Set A + D + E (test termination after rollback)
 			framework.Logf("Terminating Set A, Set D, and Set E workloads to test termination after rollback...")
 			for _, pod := range slices.Concat(fullAccessPodsSetA, readOnlyAccessPodsSetA, fullAccessPodsSetD, readOnlyAccessPodsSetD, fullAccessPodsSetE, readOnlyAccessPodsSetE) {
-				e2epod.DeletePodWithWait(ctx, f.ClientSet, pod)
+				framework.ExpectNoError(e2epod.DeletePodWithWait(ctx, f.ClientSet, pod))
 			}
 			framework.Logf("Set A, Set D, and Set E terminated successfully")
 		}()
@@ -469,6 +472,7 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 // without image overrides so the chart's default image would be used.
 func buildHelmValuesBase() map[string]any {
 	return map[string]any{
+		"unsupportedDevInstall": true,
 		"node": map[string]any{
 			"podInfoOnMountCompat": map[string]any{
 				"enable": "true",
@@ -508,11 +512,17 @@ func getLatestReleasedVersion(settings *cli.EnvSettings, cfg *action.Configurati
 		return chartVersion
 	}
 
-	// Chart version not published, find latest version less than current
-	var olderVersions []string
+	// Chart version not published, find latest version less than current.
+	// Compare as semver: as strings, "2.9.2" > "2.10.0".
+	current, err := semver.StrictNewVersion(chartVersion)
+	framework.ExpectNoError(err, "parsing chart version %q", chartVersion)
+
+	var olderVersions []*semver.Version
 	for _, v := range allVersions {
-		if v < chartVersion {
-			olderVersions = append(olderVersions, v)
+		parsed, err := semver.StrictNewVersion(v)
+		framework.ExpectNoError(err, "parsing published version %q", v)
+		if parsed.LessThan(current) {
+			olderVersions = append(olderVersions, parsed)
 		}
 	}
 
@@ -520,9 +530,9 @@ func getLatestReleasedVersion(settings *cli.EnvSettings, cfg *action.Configurati
 		Fail(fmt.Sprintf("No published releases found older than %s", chartVersion))
 	}
 
-	slices.SortFunc(olderVersions, func(a, b string) int { return strings.Compare(b, a) })
-	framework.Logf("Using latest published release older than %s: v%s", chartVersion, olderVersions[0])
-	return olderVersions[0]
+	latest := slices.MaxFunc(olderVersions, func(a, b *semver.Version) int { return a.Compare(b) })
+	framework.Logf("Using latest published release older than %s: v%s", chartVersion, latest)
+	return latest.String()
 }
 
 // getAllPublishedVersions fetches and parses all published versions from the Helm repository.
@@ -622,6 +632,7 @@ func installCSIDriver(cfg *action.Configuration, version string, chartPath strin
 }
 
 // monitorWorkloadsForDuration monitors workload health for a specified duration, checking every minute and logging progress.
+// TODO: track the seed per set so each set can write distinct content, which would also catch a pod reading another set's volume.
 func monitorWorkloadsForDuration(
 	ctx context.Context,
 	fullAccessPods []*v1.Pod,

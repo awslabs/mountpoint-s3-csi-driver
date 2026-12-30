@@ -123,9 +123,7 @@ func createVolumeResource(ctx context.Context, config *storageframework.PerTestC
 	normalizedOptions.Set(mountpoint.ArgDebugCRT, mountpoint.ArgNoValue)
 
 	pv := &v1.PersistentVolume{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: pvName,
-		},
+		Name: pvName,
 		Spec: v1.PersistentVolumeSpec{
 			PersistentVolumeSource: *pvSource,
 			StorageClassName:       "", // for static provisioning
@@ -142,10 +140,8 @@ func createVolumeResource(ctx context.Context, config *storageframework.PerTestC
 		},
 	}
 	pvc := &v1.PersistentVolumeClaim{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      pvcName,
-			Namespace: f.Namespace.Name,
-		},
+		Name:      pvcName,
+		Namespace: f.Namespace.Name,
 		Spec: v1.PersistentVolumeClaimSpec{
 			StorageClassName: new(""), // for static provisioning
 			VolumeName:       pvName,
@@ -285,6 +281,31 @@ func deletePodIdentityAssociations(ctx context.Context, sa *v1.ServiceAccount) {
 	}
 }
 
+// podIdentityAssociationRoleARN returns the role ARN of the Pod Identity Association of given Service Account,
+// or an empty string if it has none.
+func podIdentityAssociationRoleARN(ctx context.Context, sa *v1.ServiceAccount) string {
+	eksClient := eks.NewFromConfig(awsConfig(ctx))
+
+	listOutput, listErr := eksClient.ListPodIdentityAssociations(ctx, &eks.ListPodIdentityAssociationsInput{
+		ClusterName:    &ClusterName,
+		Namespace:      &sa.Namespace,
+		ServiceAccount: &sa.Name,
+	})
+	framework.ExpectNoError(listErr)
+
+	if len(listOutput.Associations) == 0 {
+		return ""
+	}
+
+	// A Service Account can only have one association, and the summary does not include the role.
+	describeOutput, describeErr := eksClient.DescribePodIdentityAssociation(ctx, &eks.DescribePodIdentityAssociationInput{
+		ClusterName:   &ClusterName,
+		AssociationId: listOutput.Associations[0].AssociationId,
+	})
+	framework.ExpectNoError(describeErr)
+	return *describeOutput.Association.RoleArn
+}
+
 func csiDriverPod(ctx context.Context, f *framework.Framework) *v1.Pod {
 	ds := csiDriverDaemonSet(ctx, f)
 	client := f.ClientSet.CoreV1().Pods(csiDriverDaemonSetNamespace)
@@ -322,7 +343,7 @@ func createServiceAccount(ctx context.Context, f *framework.Framework) (*v1.Serv
 	framework.Logf("Creating ServiceAccount")
 
 	client := f.ClientSet.CoreV1().ServiceAccounts(f.Namespace.Name)
-	sa, err := client.Create(ctx, &v1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{GenerateName: f.BaseName + "-sa-"}}, metav1.CreateOptions{})
+	sa, err := client.Create(ctx, &v1.ServiceAccount{GenerateName: f.BaseName + "-sa-"}, metav1.CreateOptions{})
 	framework.ExpectNoError(err)
 
 	framework.ExpectNoError(waitForKubernetesObject(ctx, framework.GetObject(client.Get, sa.Name, metav1.GetOptions{})))

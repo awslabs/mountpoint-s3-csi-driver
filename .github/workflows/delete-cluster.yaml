@@ -4,7 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: "Github Environment"
+        description: "GitHub Environment whose clusters to delete"
+        required: true
+        type: choice
+        options:
+          - us-east-1-untrusted
+          - trusted
 
 concurrency:
   group: e2e-cluster-${{ inputs.environment }}
@@ -26,7 +31,7 @@ jobs:
       # Failing fast causes some resources created during the test to leak,
       # so we disable it to ensure all resources created during test are properly cleaned up.
       fail-fast: false
-      matrix: ${{ fromJson(needs.build_matrix.outputs.matrix) }}
+      matrix: ${{ fromJson(needs.build_matrix.outputs.delete_matrix) }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     permissions:
@@ -35,6 +40,7 @@ jobs:
     env:
       AWS_REGION: "${{ vars.AWS_REGION }}"
       CLUSTER_TYPE: "${{ matrix.cluster-type }}"
+      CLUSTER_PROFILE: "${{ matrix.cluster-profile }}"
       ARCH: "${{ matrix.arch }}"
       AMI_FAMILY: "${{ matrix.family }}"
       # envtest doesn't support all versions, here K8S_VERSION is a full version like 1.28.13,

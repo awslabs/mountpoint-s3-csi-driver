@@ -139,9 +139,9 @@ func (t *s3CSICacheTestSuite) DefineTests(driver storageframework.TestDriver, pa
 	type localCacheKind string
 	const (
 		localCacheUnspecified  localCacheKind = ""
-		localCacheMountOptions                = "localCacheMountOptions"
-		localCacheEmptyDir                    = "localCacheEmptyDir"
-		localCacheEBSEphemeral                = "localCacheEBSEphemeral"
+		localCacheMountOptions localCacheKind = "localCacheMountOptions"
+		localCacheEmptyDir     localCacheKind = "localCacheEmptyDir"
+		localCacheEBSEphemeral localCacheKind = "localCacheEBSEphemeral"
 	)
 
 	type cacheTestConfig struct {
@@ -307,7 +307,7 @@ func (t *s3CSICacheTestSuite) DefineTests(driver storageframework.TestDriver, pa
 
 				// Now remove the file from S3 and wipe out Express cache
 				deleteObjectFromS3(ctx, bucketName, "first")
-				s3client.New().WipeoutBucket(ctx, expressCacheBucketName)
+				framework.ExpectNoError(s3client.New().WipeoutBucket(ctx, expressCacheBucketName))
 
 				// Reading should still work
 				for range 3 {
@@ -398,9 +398,7 @@ func createEBSCacheSC(ctx context.Context, f *framework.Framework) string {
 	scName := f.UniqueName + "-sc"
 
 	sc := &storagev1.StorageClass{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: scName,
-		},
+		Name:              scName,
 		Provisioner:       "ebs.csi.aws.com",
 		VolumeBindingMode: ptr.To(storagev1.VolumeBindingWaitForFirstConsumer),
 		ReclaimPolicy:     ptr.To(v1.PersistentVolumeReclaimDelete),

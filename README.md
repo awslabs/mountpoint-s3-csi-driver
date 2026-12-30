@@ -28,21 +28,25 @@ The S3 CSI Driver is distributed through the following supported channels:
 - **Helm repository** — `helm repo add aws-mountpoint-s3-csi-driver https://awslabs.github.io/mountpoint-s3-csi-driver`
 
 > [!WARNING]
-> Installing directly from a GitHub branch (`main`, `release-X.Y`, or any other) is not supported. Charts in the GitHub repository may reference unreleased images or contain in-progress changes that are incompatible with published binaries.
-> **After September 1, 2026, charts on the main branch will no longer be installable.** Please migrate to the Helm repository or EKS Addon installation method before this date.
+> Installing directly from a GitHub branch (`main`, `release-X.Y`, or any other) is not supported. Charts in the GitHub repository may reference unreleased images or contain in-progress changes that are incompatible with published binaries. Please migrate to the Helm repository or EKS Addon installation methods.
 
 See [Driver Installation](docs/INSTALL.md) for detailed instructions.
 
 ## Container Images
 | Driver Version | [ECR Public](https://gallery.ecr.aws/mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver) Image |
 |----------------|---------------------------------------------------------------------------------------------------|
-| v2.7.0         | public.ecr.aws/mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver:v2.7.0                       |
+| v2.10.0        | public.ecr.aws/mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver:v2.10.0                      |
 
 <details>
 <summary>Previous Images</summary>
 
 | Driver Version | [ECR Public](https://gallery.ecr.aws/mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver) Image |
 |----------------|---------------------------------------------------------------------------------------------------|
+| v2.9.2         | public.ecr.aws/mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver:v2.9.2                       |
+| v2.9.1         | public.ecr.aws/mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver:v2.9.1                       |
+| v2.9.0         | public.ecr.aws/mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver:v2.9.0                       |
+| v2.8.0         | public.ecr.aws/mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver:v2.8.0                       |
+| v2.7.0         | public.ecr.aws/mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver:v2.7.0                       |
 | v2.6.0         | public.ecr.aws/mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver:v2.6.0                       |
 | v2.5.0         | public.ecr.aws/mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver:v2.5.0                       |
 | v2.4.1         | public.ecr.aws/mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver:v2.4.1                       |
@@ -96,7 +100,7 @@ This policy is non-binding and subject to change.
 
 ## Compatibility
 
-The Mountpoint for S3 CSI Driver is compatible with Kubernetes versions v1.31+ and implements the CSI Specification v1.9.0. The driver supports **x86-64** and **arm64** architectures.
+The Mountpoint for S3 CSI Driver is compatible with Kubernetes versions v1.32+ and implements the CSI Specification v1.9.0. The driver supports **x86-64** and **arm64** architectures.
 
 ## Distros Support Matrix
 
@@ -105,11 +109,12 @@ The following table provides the support status for various distros with regards
 | Distro               | Stable     | Removed | Currently Supported EKS Versions |
 |----------------------|-----------:|--------:|----------------------------------|
 | Amazon Linux 2       |      1.0.0 |   2.8.0 | —                                |
-| Amazon Linux 2023    |      1.0.0 |       — | 1.31 – 1.36                      |
+| Amazon Linux 2023    |      1.0.0 |       — | 1.32 – 1.37                      |
 | Ubuntu 20.04         |      1.0.0 |   2.5.0 | —                                |
 | Ubuntu 22.04         |      1.0.0 |   2.8.0 | —                                |
-| Ubuntu 24.04         |      2.0.0 |       — | 1.33 – 1.36                      |
-| Bottlerocket >1.19.2 |      1.4.0 |       — | 1.31 – 1.36                      |
+| Ubuntu 24.04         |      2.0.0 |       — | 1.32 – 1.37                      |
+| Ubuntu 26.04         |     2.10.0 |       — | 1.35 – 1.37                      |
+| Bottlerocket >1.19.2 |      1.4.0 |       — | 1.32 – 1.37                      |
 
 ## Documentation
 

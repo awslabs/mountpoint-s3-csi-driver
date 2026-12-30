@@ -18,7 +18,7 @@ image:
   repository: public.ecr.aws/mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver
   pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.
-  tag: "v2.7.0"
+  tag: "v2.10.0"
 
 node:
   kubeletPath: /var/lib/kubelet
@@ -36,6 +36,10 @@ node:
     # see https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/CONFIGURATION.md#aws-credentials for more details.
     # annotations:
     # "eks.amazonaws.com/role-arn": ""
+  # Limits the CSI driver's service account to removing the s3.csi.aws.com/agent-not-ready taint from the Node its
+  # pod runs on.
+  validatingAdmissionPolicy:
+    enabled: true
   podLabels: {}
   nodeSelector: {}
   resources:
@@ -58,12 +62,25 @@ node:
                 values:
                   - fargate
                   - hybrid
+  # Update strategy of the node DaemonSet, rendered as is. The default replaces the node Pods one
+  # node at a time.
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+
+# Set to true to keep Pods that use S3 volumes off nodes where the CSI Driver isn't registered, so they
+# wait in Pending instead of getting stuck in ContainerCreating. Takes effect on Kubernetes 1.37 and
+# later. If you use Cluster Autoscaler, check the requirements first, or it may stop scaling up for
+# these Pods:
+# https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/CONFIGURATION.md#prevent-scheduling-on-nodes-without-the-driver
+preventPodSchedulingIfMissing: false
 
 sidecars:
   nodeDriverRegistrar:
     image:
       repository: public.ecr.aws/csi-components/csi-node-driver-registrar
-      tag: v2.17.0-eksbuild.3
+      tag: v2.18.1-eksbuild.1
       pullPolicy: IfNotPresent
     env:
       - name: KUBE_NODE_NAME
@@ -79,7 +96,7 @@ sidecars:
   livenessProbe:
     image:
       repository: public.ecr.aws/csi-components/livenessprobe
-      tag: v2.19.0-eksbuild.3
+      tag: v2.20.1-eksbuild.1
       pullPolicy: IfNotPresent
     volumeMounts:
       - mountPath: /csi
@@ -97,6 +114,8 @@ controller:
     # Specifies whether a service account should be created
     create: true
     name: s3-csi-driver-controller-sa
+  # Only one controller is active at once, even with higher `replicaCount`s.
+  replicaCount: 1
 
 mountpointPod:
   namespace: mount-s3

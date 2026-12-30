@@ -95,18 +95,30 @@ See [Reserving a PersistentVolume](https://kubernetes.io/docs/concepts/storage/p
 ## AWS Credentials
 
 The driver requires IAM permissions to access your Amazon S3 bucket.
+
+The tag-based policy in [`docs/iam/cluster-tag-policy.json`](./iam/cluster-tag-policy.json), used with EKS Pod
+Identity, provides the best isolation and is the recommended policy.
+That policy only allows the driver access to buckets tagged for the driver's own cluster, so the workloads of one cluster cannot reach
+another cluster's buckets in the same account. See [Cluster tag isolation](./CLUSTER_TAG_ISOLATION.md).
+
+When a workload needs specific buckets, for example a bucket that several clusters share, you can create a custom
+policy that names those buckets and attach it to the same role. See
+[Mountpoint's suggested IAM permission policy](https://github.com/awslabs/mountpoint-s3/blob/main/doc/CONFIGURATION.md#iam-permissions)
+for an example. IAM policies are additive: a role with both policies can access its cluster's tagged buckets and the
+buckets the custom policy names.
+
+If your driver's role uses the AWS managed policy `AmazonS3FullAccess`, which allows every bucket in the account,
+see [Existing clusters](./CLUSTER_TAG_ISOLATION.md#existing-clusters) to migrate off it.
+
+For more details on creating a policy and an IAM role, review
+["Creating an IAM policy"](https://docs.aws.amazon.com/eks/latest/userguide/s3-csi.html#s3-create-iam-policy) and
+["Creating an IAM role"](https://docs.aws.amazon.com/eks/latest/userguide/s3-csi.html#s3-create-iam-role) from the
+EKS User Guide.
+
 If a volume fails with an AWS credential or `AccessDenied` error, follow the
 [AWS credential troubleshooting guide](./TROUBLESHOOTING.md#im-getting-aws-credential-or-accessdenied-errors)
 to identify the selected identity, inspect the relevant logs, and validate the
 configured credential mechanism.
-
-We recommend using [Mountpoint's suggested IAM permission policy](https://github.com/awslabs/mountpoint-s3/blob/main/doc/CONFIGURATION.md#iam-permissions).
-Alternatively, you can use the AWS managed policy AmazonS3FullAccess, available at ARN
-`arn:aws:iam::aws:policy/AmazonS3FullAccess`, but this managed policy grants more permissions than needed for the
-Mountpoint CSI driver. For more details on creating a policy and an IAM role, review
-["Creating an IAM policy"](https://docs.aws.amazon.com/eks/latest/userguide/s3-csi.html#s3-create-iam-policy) and
-["Creating an IAM role"](https://docs.aws.amazon.com/eks/latest/userguide/s3-csi.html#s3-create-iam-role) from the
-EKS User Guide.
 
 The Mountpoint CSI Driver can be configured to ingest credentials via two approaches: globally for the entire
 Kubernetes cluster, or using credentials assigned to pods.
@@ -467,13 +479,25 @@ csi:
 Alternatively, the CSI Driver will detect the `--region` argument specified in the Mountpoint options.
 
 ## Configure driver toleration settings
-Toleration of all taints for the node daemon is set to `true` by default. If you don't want to deploy the driver on all nodes, add
-policies to `Value.node.tolerations` to configure customized toleration for nodes.
+Toleration of all taints for the node daemon is set to `true` by default. If you don't want to deploy the driver on all tainted nodes, set `node.tolerateAllTaints` to `false` and add policies to `node.tolerations` for the taints it should tolerate. `node.defaultTolerations`, on by default, also tolerates `CriticalAddonsOnly`, the startup taint and any `NoExecute` taint for 300 seconds.
 
 ## Configure node startup taint
 There are potential race conditions on node startup (especially when a node is first joining the cluster) where pods/processes that rely on the Mountpoint CSI Driver can act on a node before the Mountpoint CSI Driver is able to startup up and become fully ready. To combat this, the Mountpoint CSI Driver contains a feature to automatically remove a taint from the node on startup. Users can taint their nodes when they join the cluster and/or on startup, to prevent other pods from running and/or being scheduled on the node prior to the Mountpoint CSI Driver becoming ready.
 
 This feature is activated by default, and cluster administrators should use the taint `s3.csi.aws.com/agent-not-ready:NoExecute` (any effect will work, but `NoExecute` is recommended). For example, EKS Managed Node Groups [support automatically tainting nodes](https://docs.aws.amazon.com/eks/latest/userguide/node-taints-managed-node-groups.html).
+
+A ValidatingAdmissionPolicy, `s3-csi-driver-node`, limits the CSI driver's service account to removing the `s3.csi.aws.com/agent-not-ready` taint from the Node its pod runs on. Set `node.validatingAdmissionPolicy.enabled=false` to not install it.
+
+## Prevent scheduling on nodes without the driver
+On Kubernetes 1.37 and later, the Kubernetes scheduler can keep Pods that use S3 volumes off nodes where the Mountpoint CSI Driver isn't registered, such as nodes that `node.affinity` or `node.nodeSelector` exclude. Otherwise, these Pods can be scheduled on such nodes and get stuck in `ContainerCreating`. To enable it, set `preventPodSchedulingIfMissing` to `true`.
+
+The chart then sets [`preventPodSchedulingIfMissing`](https://kubernetes.io/docs/concepts/storage/storage-limits/) on the `s3.csi.aws.com` CSIDriver object. If the driver isn't registered on any suitable node, the Pod stays `Pending` with `s3.csi.aws.com CSI driver is not installed on the node`.
+
+Keep using the [startup taint](#configure-node-startup-taint) with it. The scheduler doesn't retry a waiting Pod when the driver registers ([kubernetes/kubernetes#144009](https://github.com/kubernetes/kubernetes/issues/144009)). The driver removes the taint only after it registers, and removing the taint makes the scheduler retry the Pod right away.
+
+The field relies on the `VolumeLimitScaling` feature gate, which is enabled by default from Kubernetes 1.37.
+
+If you use Cluster Autoscaler, only enable this when Cluster Autoscaler runs with `--enable-csi-node-aware-scheduling=true`, the default from Cluster Autoscaler 1.37. Node groups that scale from zero also need the `k8s.io/cluster-autoscaler/node-template/csi-driver` tag on the Auto Scaling group or EKS managed node group, with `s3.csi.aws.com` in its comma-separated value. Without the tag, Cluster Autoscaler doesn't scale those node groups up for Pods that use S3 volumes. See the [Cluster Autoscaler AWS documentation](https://github.com/kubernetes/autoscaler/blob/master/cluster-autoscaler/cloudprovider/aws/README.md) for details. Karpenter doesn't use the field, so it needs no extra configuration.
 
 ## Cross-account bucket access
 Mountpoint's CSI driver supports cross-account bucket access.

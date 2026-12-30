@@ -247,6 +247,17 @@ func TestParsingMountpointArgs(t *testing.T) {
 				"--region=us-west-2",
 			},
 		},
+		{
+			name: "with empty options",
+			input: []string{
+				"",
+				"   ",
+				"allow-delete",
+			},
+			want: []string{
+				"--allow-delete",
+			},
+		},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

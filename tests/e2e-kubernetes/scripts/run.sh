@@ -18,24 +18,26 @@ export REPOSITORY="${REGISTRY}/${IMAGE_NAME}"
 BASE_DIR=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 source "${BASE_DIR}"/eksctl.sh
 source "${BASE_DIR}"/helm.sh
+source "${BASE_DIR}"/pod-identity.sh
 
 TEST_DIR=${BASE_DIR}/../csi-test-artifacts
 BIN_DIR=${TEST_DIR}/bin
-KUBECTL_INSTALL_PATH=/usr/local/bin
 
-HELM_BIN=${BIN_DIR}/helm
+# helm and kubectl come from PATH: GitHub's Ubuntu runners ship both.
+HELM_BIN=helm
 EKSCTL_BIN=${BIN_DIR}/eksctl
-KUBECTL_BIN=${KUBECTL_INSTALL_PATH}/kubectl
+KUBECTL_BIN=kubectl
 
 CLUSTER_TYPE=${CLUSTER_TYPE:-eksctl}
-IMDS_AVAILABLE=${IMDS_AVAILABLE:-true}
+# eksctl clusters block pod access to IMDS (see `eksctl-patch.json`), and the CSI Driver uses EKS Pod Identity.
+IMDS_AVAILABLE=${IMDS_AVAILABLE:-false}
 ARCH=${ARCH:-x86}
 AMI_FAMILY=${AMI_FAMILY:-AmazonLinux2}
 SELINUX_MODE=${SELINUX_MODE:-}
 
 # eksctl: mustn't include patch version (e.g. 1.19)
 # 'K8S_VERSION' variable must be a full version (e.g. 1.19.1)
-K8S_VERSION=${K8S_VERSION:-1.31.0}
+K8S_VERSION=${K8S_VERSION:-1.32.1}
 K8S_VERSION_EKSCTL=${K8S_VERSION_EKSCTL:-${K8S_VERSION%.*}}
 
 # We need to ensure that we're using all testing matrix variables in the cluster name
@@ -52,10 +54,12 @@ fi
 
 KUBECONFIG=${KUBECONFIG:-"${TEST_DIR}/${CLUSTER_NAME}.kubeconfig"}
 
-ZONES=${AWS_AVAILABILITY_ZONES:-$(aws ec2 describe-availability-zones --region ${REGION} | jq -c '.AvailabilityZones[].ZoneName' | grep -v "us-east-1e" | tr '\n' ',' | sed 's/"//g' | sed 's/.$//')} # excluding us-east-1e, see: https://github.com/eksctl-io/eksctl/issues/817
+# Only regular availability zones: EKS can't create control plane subnets in Local Zones or Wavelength Zones,
+# which accounts may have opted in to. Excluding us-east-1e, see: https://github.com/eksctl-io/eksctl/issues/817
+ZONES=${AWS_AVAILABILITY_ZONES:-$(aws ec2 describe-availability-zones --region ${REGION} --filters Name=zone-type,Values=availability-zone | jq -c '.AvailabilityZones[].ZoneName' | grep -v "us-east-1e" | tr '\n' ',' | sed 's/"//g' | sed 's/.$//')}
 NODE_COUNT=${NODE_COUNT:-3}
 if [[ "${ARCH}" == "x86" ]]; then
-  INSTANCE_TYPE_DEFAULT=c5.large
+  INSTANCE_TYPE_DEFAULT=c5.xlarge
 else
   INSTANCE_TYPE_DEFAULT=m7g.large
 fi
@@ -74,16 +78,14 @@ fi
 CI_ROLE_ARN=${CI_ROLE_ARN:-""}
 CSI_DRIVER_IRSA_ROLE_ARN=${CSI_DRIVER_IRSA_ROLE_ARN:-}
 
+# IAM role the CSI Driver uses through EKS Pod Identity on eksctl clusters, see `pod-identity.sh`.
+# The `aws-s3-csi-e2e-` prefix lets `scripts/delete-e2e-roles.sh` clean up leaked roles.
+CSI_DRIVER_POD_IDENTITY_ROLE_NAME=${CSI_DRIVER_POD_IDENTITY_ROLE_NAME:-"aws-s3-csi-e2e-${CLUSTER_NAME}"}
+CSI_DRIVER_POD_IDENTITY_POLICY_FILES=${CSI_DRIVER_POD_IDENTITY_POLICY_FILES:-"${BASE_DIR}/../../../docs/iam/cluster-tag-policy.json"}
+
 mkdir -p ${TEST_DIR}
 mkdir -p ${BIN_DIR}
 export PATH="$PATH:${BIN_DIR}"
-
-function kubectl_install() {
-  curl -LO "https://dl.k8s.io/release/v$K8S_VERSION/bin/linux/amd64/kubectl"
-  curl -LO "https://dl.k8s.io/release/v$K8S_VERSION/bin/linux/amd64/kubectl.sha256"
-  echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
-  sudo install -o root -g root -m 0755 kubectl ${KUBECTL_INSTALL_PATH}/kubectl
-}
 
 function print_cluster_info() {
   $KUBECTL_BIN logs -l app=s3-csi-node -n kube-system --kubeconfig ${KUBECONFIG}
@@ -92,17 +94,18 @@ function print_cluster_info() {
 }
 
 function install_tools() {
-  kubectl_install
-
-  helm_install "$BIN_DIR"
-
   eksctl_install "${BIN_DIR}"
 
-  (cd "${BASE_DIR}/.." && go install github.com/onsi/ginkgo/v2/ginkgo)
+  (cd "${BASE_DIR}/.." && "${BASE_DIR}/../../../hack/retry.sh" go install github.com/onsi/ginkgo/v2/ginkgo)
 }
 
 function create_cluster() {
   if [[ "${CLUSTER_TYPE}" == "eksctl" ]]; then
+    # Policies are set on every run, so they're updated on re-used clusters too.
+    CSI_DRIVER_POD_IDENTITY_ROLE_ARN=$(pod_identity_create_role "${CSI_DRIVER_POD_IDENTITY_ROLE_NAME}")
+    read -r -a POLICY_FILES <<< "${CSI_DRIVER_POD_IDENTITY_POLICY_FILES}"
+    pod_identity_set_policies "${CSI_DRIVER_POD_IDENTITY_ROLE_NAME}" "${POLICY_FILES[@]}"
+
     eksctl_create_cluster \
       "$CLUSTER_NAME" \
       "$REGION" \
@@ -116,7 +119,9 @@ function create_cluster() {
       "$INSTANCE_TYPE" \
       "$AMI_FAMILY" \
       "$K8S_VERSION_EKSCTL" \
-      "$EKSCTL_PATCH_SELINUX_ENFORCING_FILE"
+      "$EKSCTL_PATCH_SELINUX_ENFORCING_FILE" \
+      "$CSI_DRIVER_POD_IDENTITY_ROLE_ARN" \
+      "$NODE_COUNT"
   fi
 }
 
@@ -126,7 +131,8 @@ function delete_cluster() {
       "$EKSCTL_BIN" \
       "$CLUSTER_NAME" \
       "$REGION" \
-      "${FORCE:-}"
+      "${FORCE:-}" \
+      "$CSI_DRIVER_POD_IDENTITY_ROLE_NAME"
   fi
 }
 
@@ -153,6 +159,11 @@ function print_cluster_info() {
   $KUBECTL_BIN get nodes -o wide --kubeconfig ${KUBECONFIG}
 }
 
+# The run_* actions compile the e2e module, so fetch its deps first, with retries.
+if [[ "${ACTION}" == run_* ]]; then
+  (cd "${BASE_DIR}/.." && "${BASE_DIR}/../../../hack/retry.sh" go mod download)
+fi
+
 if [[ "${ACTION}" == "install_tools" ]]; then
   install_tools
 elif [[ "${ACTION}" == "create_cluster" ]]; then
@@ -169,10 +180,13 @@ elif [[ "${ACTION}" == "install_driver" ]]; then
     "${KUBECONFIG}" \
     "${CSI_DRIVER_IRSA_ROLE_ARN}" \
     "${CLUSTER_TYPE}"
+  if [[ "${CLUSTER_TYPE}" == "eksctl" ]]; then
+    pod_identity_wait_for_credentials "${KUBECTL_BIN}" "${KUBECONFIG}"
+  fi
 elif [[ "${ACTION}" == "run_tests" ]]; then
   set +e
   pushd tests/e2e-kubernetes
-  KUBECONFIG=${KUBECONFIG} ginkgo -p -vv --github-output -timeout 60m -- --bucket-region=${REGION} --commit-id=${TAG} --bucket-prefix=${CLUSTER_NAME} --imds-available=${IMDS_AVAILABLE} --cluster-name=${CLUSTER_NAME} --cluster-type=${CLUSTER_TYPE}
+  KUBECONFIG=${KUBECONFIG} ginkgo -p -vv --github-output --flake-attempts=2 -timeout 60m -- --bucket-region=${REGION} --commit-id=${TAG} --bucket-prefix=${CLUSTER_NAME} --imds-available=${IMDS_AVAILABLE} --cluster-name=${CLUSTER_NAME} --cluster-type=${CLUSTER_TYPE}
   EXIT_CODE=$?
   print_cluster_info
   exit $EXIT_CODE

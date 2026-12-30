@@ -6,11 +6,11 @@ import (
 )
 
 func mount(_ Target, _ MountOptions) (int, error) {
-	return 0, errors.New("Only supported on Linux")
+	return 0, errors.New("only supported on Linux")
 }
 
 func bindMount(_, _ Target) error {
-	return errors.New("Only supported on Linux")
+	return errors.New("only supported on Linux")
 }
 
 func statx(path string) error {

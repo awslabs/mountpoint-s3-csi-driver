@@ -30,10 +30,11 @@ credential mechanisms to inspect:
 For more details about each mechanism and their load order, see
 [AWS Credentials](./CONFIGURATION.md#aws-credentials).
 
-### Check which credential provider was selected
+### Check which credentials are available to Mountpoint
 
-Credential selection happens in the CSI node component. Its default log level
-includes the relevant `credentialprovider` messages:
+At the default log level, the CSI node logs the providers it passes to
+Mountpoint. You may see more than one provider. Use the Mountpoint logs
+below to check which one it actually used.
 
 ```bash
 kubectl logs -n kube-system -c s3-plugin -l app=s3-csi-node \
@@ -135,10 +136,13 @@ detection available or set the `stsRegion` volume attribute explicitly. See
   tokens, or `InvalidIdentityToken` indicate that no usable identity was
   obtained. Check the selected credential mechanism, service account, OIDC or
   Pod Identity association, token injection, and IMDS access.
-- `AccessDenied` means an identity was obtained but is not authorized for the
-  request. Check the IAM role policy, S3 bucket or access point policy, bucket
-  region, and whether the policy covers both the bucket and object ARNs needed
-  by the configured operation.
+- If AWS STS denies `AssumeRoleWithWebIdentity`, check the role's trust
+  policy and the service account as described above.
+- If Amazon S3 returns `AccessDenied`, check the denied action and resource
+  against the IAM role policy and the bucket or access point policy. If you
+  use the driver's tag-based policy, check the
+  [cluster tag isolation troubleshooting table](./CLUSTER_TAG_ISOLATION.md#what-each-mismatch-does)
+  for the required credentials, bucket tags, region and ABAC settings.
 
 When opening an issue, include the CSI Driver version, the redacted
 PersistentVolume and service account manifests, the selected
@@ -234,6 +238,43 @@ There are some possible workarounds:
 
 There is also [a feature request on Mountpoint](https://github.com/awslabs/mountpoint-s3/issues/1055) to improve this behaviour, and if the provided workarounds wouldn't work for you, we'd recommend adding +1 (via 👍 emoji on the original post) to help us to track interest on this feature.
 
+## My Pods using `subPath` fail with `CreateContainerConfigError` and "failed to create subPath directory"
+
+_This issue only affects Kubernetes versions before v1.37.0._
+
+When multiple Pods that [share a single Mountpoint instance](./MOUNTPOINT_POD_SHARING.md) use the same `subPath`, are started on the same node at the same time, and the `subPath` directory doesn't exist yet, some of the containers may fail to start. The container's status shows `CreateContainerConfigError`, and the Pod has an event like:
+
+```
+Warning  Failed  ...  kubelet  Error: failed to create subPath directory for volumeMount "data" of container "app"
+```
+
+On Kubernetes v1.31 to v1.35, the kubelet logs on the node also show the underlying `file exists` error (on v1.36, this log line doesn't include the error):
+
+```
+"Failed to create subPath directory for volumeMount of the container" err="cannot create directory /var/lib/kubelet/pods/<pod-uid>/volumes/kubernetes.io~csi/<pv-name>/mount/<sub-path>: file exists" containerName="app" volumeMountName="data"
+```
+
+This is caused by a [kubelet race condition](https://github.com/kubernetes/kubernetes/issues/94198) during concurrent `subPath` directory creation: kubelet checks whether the directory exists, and then fails if another Pod created it in the meantime. It is more likely with the CSI Driver v2, because Pods that share a Mountpoint instance see each other's directories. The race is [fixed](https://github.com/kubernetes/kubernetes/pull/134540) in Kubernetes v1.37.0.
+
+The failure is usually transient: kubelet retries starting the container, and by then the directory usually exists, so kubelet doesn't try to create it. However, Pod startup is delayed until the retry succeeds.
+
+There are some possible workarounds:
+- Upgrade your cluster to Kubernetes v1.37.0 or later.
+- Make sure the `subPath` directory exists before the Pods start, for example by uploading a marker object such as `some-prefix/.keep` to your bucket. Mountpoint [infers directories from the `/` separator in your object keys](https://github.com/awslabs/mountpoint-s3/blob/main/doc/SEMANTICS.md#directories), and kubelet only creates the `subPath` directory if it doesn't exist.
+- Use the `prefix` mount option of Mountpoint instead of Kubernetes `subPath`. With this option, [only objects in your bucket that begin with the given prefix will be visible with Mountpoint](https://github.com/awslabs/mountpoint-s3/blob/main/doc/CONFIGURATION.md#mounting-a-bucket-prefix), so kubelet doesn't need to create a directory. The prefix must end with `/`, and you need a separate PersistentVolume, with a unique `volumeHandle`, for each prefix. Pods using different PersistentVolumes don't share a Mountpoint instance, so this can increase the number of Mountpoint Pods on your nodes:
+  ```yaml
+  apiVersion: v1
+  kind: PersistentVolume
+  metadata:
+    name: s3-pv
+  spec:
+    # ...
+    mountOptions:
+      # ...
+      - prefix some-prefix/ # <-
+  ```
+  Then remove `subPath` from the `volumeMounts` of your Pods.
+
 ## I'm using an S3 Outposts bucket and am getting 'The bucket does not exist' errors
 
 When using S3 Outposts, it is required to include the full ARN for your Outpost bucket in the `bucketName` field.
@@ -261,6 +302,20 @@ The S3 CSI driver includes a feature to prevent this race condition by using nod
 
 For EKS managed node groups, add the taint to your node group configuration (more details in [this documentation](https://docs.aws.amazon.com/eks/latest/userguide/node-taints-managed-node-groups.html)). For self-managed nodes, [apply the taint using kubectl](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_taint/) when nodes join the cluster.
 
+On Kubernetes 1.37 and later, if the error occurs on nodes the CSI Driver doesn't run on, you can [keep Pods that use S3 volumes off those nodes](./CONFIGURATION.md#prevent-scheduling-on-nodes-without-the-driver).
+
+## My Pod is stuck at `Pending` with "s3.csi.aws.com CSI driver is not installed on the node"
+
+With [`preventPodSchedulingIfMissing`](./CONFIGURATION.md#prevent-scheduling-on-nodes-without-the-driver) enabled, the scheduler only places Pods that use S3 volumes on nodes where the CSI Driver has registered. If the Pod stays `Pending`:
+
+- Check that the CSI Driver is running and registered on the nodes you expect:
+  ```bash
+  $ kubectl get pods -n kube-system -l app=s3-csi-node -o wide
+  $ kubectl get csinode <node-name> -o jsonpath='{.spec.drivers[*].name}'
+  ```
+  The driver doesn't run on nodes that `node.affinity` or `node.nodeSelector` exclude, or on nodes with taints it doesn't tolerate.
+- If the Pod is waiting for Cluster Autoscaler to add a node, check that Cluster Autoscaler runs with `--enable-csi-node-aware-scheduling=true`, and that node groups that scale from zero have the `k8s.io/cluster-autoscaler/node-template/csi-driver` tag with `s3.csi.aws.com` in its value.
+
 ## Mountpoint pods are failing with "Failed to receive mount options from /comm/mount.sock"
 
 Mountpoint pods are scheduled immediately when a workload's pod is scheduled.
@@ -285,6 +340,24 @@ This error occurs when workload pods are terminated before the Mountpoint pod th
 - If any workload pod takes longer than 10 minutes to terminate, it may encounter "Transport endpoint is not connected" errors when the Mountpoint pod is force-killed after its grace period expires.
 
 **Recommendation:** Keep workload pod termination grace periods sufficiently low to ensure graceful shutdown completes within the Mountpoint pod's 10-minute window and the grace period specified in the `drain` operation (e.g. via Karpenter NodePool [settings](https://karpenter.sh/docs/concepts/nodepools/#spectemplatespecterminationgraceperiod)).
+
+## My node drain fails with "cannot delete Pods that declare no controller"
+
+`kubectl drain` refuses to evict the Mountpoint pods, failing with:
+
+```
+cannot delete Pods that declare no controller (use --force to override): mount-s3/mp-xxxxx
+```
+
+The Mountpoint pods (`mp-*` in the `mount-s3` namespace) have no owning controller, so `kubectl drain` won't evict them without `--force`. Passing `--force` is safe — the Mountpoint pods keep serving the volume during their grace period so workloads shut down first (see ["Transport endpoint is not connected"](#my-workload-pods-are-getting-transport-endpoint-is-not-connected-errors-during-node-drain) above):
+
+```
+kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --force
+```
+
+[`--delete-emptydir-data`](https://kubernetes.io/docs/reference/generated/kubectl/kubectl-commands#drain) is required because the Mountpoint pods use an [in-memory `emptyDir`](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/e9031e3542fb421ec5a7242a2359a24043b6c6c1/pkg/podmounter/mppod/creator.go#L191-L199) (`/comm`) that `kubectl drain` won't evict otherwise, even with `--force`; `--ignore-daemonsets` is a standard drain flag for the node's DaemonSets, including the driver's `s3-csi-node`.
+
+Note that `--force` does **not** bypass PodDisruptionBudgets. If a workload's PDB does not allow the disruption (for example `maxUnavailable: 0`), the drain stalls with `Cannot evict pod as it would violate the pod's disruption budget.` — that is the PDB protecting your workload. Relax the PDB so the workload can reschedule, rather than deleting its pods to force the drain through.
 
 ## Cluster Autoscaler blocked by Mountpoint pods (prior to v2.5.0)
 

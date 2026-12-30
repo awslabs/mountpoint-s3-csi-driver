@@ -10,7 +10,7 @@ for more details on the architecture of the CSI Driver.
 
 The controller component is responsible for spawning or assigning Mountpoint Pods to your workloads.
 If for some reason the controller fails to perform this operation,
-you might get a `Failed to find corresponding MountpointS3PodAttachment custom resource ...` error in your workload, or your workload might stuck in `ContainerCreating` status.
+you might get a `failed to find corresponding MountpointS3PodAttachment custom resource ...` error in your workload, or your workload might stuck in `ContainerCreating` status.
 
 In that case you can get the logs of the controller component by running:
 

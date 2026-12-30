@@ -1,9 +1,18 @@
 on:
   workflow_call:
+    inputs:
+      regular_tests_only:
+        description: "If true, leaves out the cells running other tests than the regular ones (`tests`)"
+        required: false
+        type: boolean
+        default: false
     outputs:
       matrix:
         description: "Matrix"
         value: ${{ jobs.build_matrix.outputs.matrix }}
+      delete_matrix:
+        description: "Matrix + retired combinations, so we won't have to modify workflow for deleting those clusters"
+        value: ${{ jobs.build_matrix.outputs.delete_matrix }}
 
 permissions:
   contents: read
@@ -13,9 +22,18 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.parse_yaml.outputs.matrix }}
+      delete_matrix: ${{ steps.parse_yaml.outputs.delete_matrix }}
     steps:
       - uses: actions/checkout@v7
       - name: Parse matrix.yaml file
         id: parse_yaml
+        env:
+          REGULAR_TESTS_ONLY: ${{ inputs.regular_tests_only }}
         run: |
-            echo "matrix=$(yq -P -o=json '.matrix' '.github/matrix.yaml' | jq -c)" >> $GITHUB_OUTPUT
+            MATRIX=$(yq -P -o=json '.matrix' '.github/matrix.yaml')
+            if [[ "${REGULAR_TESTS_ONLY}" == "true" ]]; then
+              MATRIX=$(echo "${MATRIX}" | jq '.include |= map(select(has("tests") | not))')
+            fi
+            echo "matrix=$(echo "${MATRIX}" | jq -c)" >> $GITHUB_OUTPUT
+            # Only delete-cluster.yaml uses this: each `retired` entry becomes an extra job alongside matrix combinations
+            echo "delete_matrix=$(yq -o=json '.' '.github/matrix.yaml' | jq -c '.matrix.include += .retired | .matrix')" >> $GITHUB_OUTPUT

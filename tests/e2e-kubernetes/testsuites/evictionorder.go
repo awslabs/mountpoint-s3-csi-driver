@@ -56,7 +56,7 @@ func (t *s3CSIEvictionOrderTestSuite) DefineTests(driver storageframework.TestDr
 		config := driver.PrepareTest(ctx, f)
 		vol := createVolumeResourceWithAccessMode(ctx, config, pattern, v1.ReadWriteMany)
 		defer func(ctx context.Context, vol *storageframework.VolumeResource) {
-			vol.CleanupResource(ctx)
+			framework.ExpectNoError(vol.CleanupResource(ctx))
 		}(ctx, vol)
 
 		// Deploy workload pods that do nothing

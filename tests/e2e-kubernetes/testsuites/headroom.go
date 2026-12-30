@@ -106,7 +106,7 @@ func (t *s3CSIHeadroomTestSuite) DefineTests(driver storageframework.TestDriver,
 
 		hrPod := pods.Items[0]
 		framework.Logf("Waiting Headroom Pod %s for pod %s and volume %s to terminate", hrPod.Name, workloadPod.Name, vol.Pv.Name)
-		e2epod.WaitForPodNotFoundInNamespace(ctx, f.ClientSet, hrPod.Name, hrPod.Namespace, 1*time.Minute)
+		framework.ExpectNoError(e2epod.WaitForPodNotFoundInNamespace(ctx, f.ClientSet, hrPod.Name, hrPod.Namespace, 1*time.Minute))
 	}
 
 	checkBasicFileOperations := func(ctx context.Context, pod *v1.Pod, volPath string) {
