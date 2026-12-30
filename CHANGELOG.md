@@ -1,10 +1,19 @@
-# Unreleased
+# v2.11.0
+
+[Documentation](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/v2.11.0/README.md)
 
 ### Notable changes
-* Limit the CSI driver's service account to removing the `s3.csi.aws.com/agent-not-ready` taint from the Node its pod runs on, with a ValidatingAdmissionPolicy. Set `node.validatingAdmissionPolicy.enabled=false` to not install it.
-* Add a tag-based IAM policy for EKS Pod Identity that limits the driver to S3 buckets tagged for its own EKS cluster, recommended as the default. Policies that name specific buckets, for example buckets shared between clusters, can be added alongside it. See [Cluster tag isolation](docs/CLUSTER_TAG_ISOLATION.md).
-
-* Support Mountpoint [version 1.26.0](https://github.com/awslabs/mountpoint-s3/releases/tag/mountpoint-s3-1.26.0)
+* Limit the CSI driver's service account to removing the `s3.csi.aws.com/agent-not-ready` taint from the Node its pod runs on, with a ValidatingAdmissionPolicy. Set `node.validatingAdmissionPolicy.enabled=false` to not install it. ([#1034](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1034))
+* Add a tag-based IAM policy for EKS Pod Identity that limits the driver to S3 buckets tagged for its own EKS cluster, recommended as the default. Policies that name specific buckets, for example buckets shared between clusters, can be added alongside it. See [Cluster tag isolation](docs/CLUSTER_TAG_ISOLATION.md). ([#1031](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1031))
+* Add `node.updateStrategy` to set the update strategy of the node DaemonSet. ([#1161](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1161))
+* Reduce the controller's memory use in large clusters. Its cache drops the `managedFields` of every object and keeps only the metadata of Pods without a PersistentVolumeClaim volume, and when `controller.resources.limits.memory` is set, the Go runtime's soft memory limit is set to 90% of it. ([#1178](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1178), [#1179](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1179), [#1180](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1180))
+* Skip empty entries in a PersistentVolume's `mountOptions`. They were passed to Mountpoint as `--`, ahead of every other option. ([#1151](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1151) by @lbarrosby)
+* Fix errors when a Mountpoint Pod's source directory is already gone while it is being unmounted. ([#1204](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1204) by @Beehtrix)
+* Open `/dev/fuse` with `O_CLOEXEC`, so the `umount` processes the node plugin runs don't inherit it. ([#1135](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1135))
+* Update Go to 1.27.5 ([#1198](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1198))
+* Update golang.org/x/net to 0.65.0 ([#1200](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1200))
+* Update sidecar images to csi-node-driver-registrar:v2.18.1-eksbuild.1 and livenessprobe:v2.20.1-eksbuild.1 ([#1197](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1197))
+* Support Mountpoint [version 1.26.0](https://github.com/awslabs/mountpoint-s3/releases/tag/mountpoint-s3-1.26.0) ([#1199](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1199))
   * Mountpoint is now built and packaged on AL2023, but still uses glibc 2.17. ([#2045](https://github.com/awslabs/mountpoint-s3/pull/2045))
   * Fix the file state after a failed upload. With `--incremental-upload`, a failed `fsync`, or a failed `close` from another process, left the file unusable: later opens, reads, appends and deletes failed. When an upload deferred by a `close` from another process failed, the next `open` failed too, while the writer's `close` reported success. The `open` now sees the file as it was last uploaded. The writer's `close` reports the error. A failed upload of a file in a new directory no longer makes the directory disappear. ([#2071](https://github.com/awslabs/mountpoint-s3/pull/2071))
   * Renaming or deleting a file whose upload was deferred by a `close` from another process, or renaming another file onto it, now completes the upload first instead of failing. ([#2071](https://github.com/awslabs/mountpoint-s3/pull/2071))
