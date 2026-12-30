@@ -1,7 +1,5 @@
 # Unreleased
 
-<!-- TODO before release: link the v3 launch issue here, as v2.0.0 links #504. -->
-
 ### Breaking changes
 
 v3 runs every Mountpoint process on a node in one Mountpoint Runner Pod, `s3-csi-mountpoint-runner`, managed by a DaemonSet, instead of in a Mountpoint Pod per volume, as in v2, or in a `systemd` process on the host, as in v1. v3 mounts create no Mountpoint Pod or `MountpointS3PodAttachment`, so `kubectl get s3pa` and the `mount-s3` namespace only show v2 mounts not yet drained. Read [Upgrading Mountpoint for Amazon S3 CSI Driver to v3](./docs/UPGRADING_TO_V3.md) before you upgrade: it lists every breaking change from v1 and v2, the steps to take for each, and how to roll back. In short:
