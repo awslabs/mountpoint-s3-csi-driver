@@ -59,7 +59,7 @@ v3 runs every Mountpoint process on a node in one Mountpoint Runner Pod, `s3-csi
 
 ### Other changes
 
-* On a node where the Mountpoint Runner can't run, for example for lack of memory during an upgrade, v1 and v2 mounts keep being unmounted and having their credentials refreshed. New mounts on that node fail with `no usable Mountpoint Runner Pod on node <node> yet, so it can't mount new S3 volumes`. ([#1039](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1039))
+* On a node where the Mountpoint Runner can't run, for example for lack of memory during an upgrade, the driver still unmounts v1 and v2 volumes when their Pods are deleted, and still refreshes their credentials. New mounts on that node fail with `no usable Mountpoint Runner Pod on node <node> yet, so it can't mount new S3 volumes`. ([#1039](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1039))
 * If two `s3-csi-node` Pods run on one node, for example from a second Helm release, only one serves the node and the other waits. ([#1069](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1069))
 * On Kubernetes 1.33 and later, the CSIDriver sets `nodeAllocatableUpdatePeriodSeconds: 10`, so where the `MutableCSINodeAllocatableCount` feature gate is on, kubelet re-reads the node's volume limit every 10 seconds. ([#1039](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1039))
 * `node.updateStrategy` now defaults to `maxUnavailable: 10%`, instead of one node at a time, so `s3-csi-node` rolls out faster. ([#1187](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1187))
