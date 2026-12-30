@@ -18,13 +18,13 @@ v3 runs every Mountpoint process on a node in one Mountpoint Runner Pod, `s3-csi
 
 **Installation** ([details](./docs/UPGRADING_TO_V3.md#installation))
 * Don't upgrade with `helm upgrade --reuse-values`. ([#1139](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1139))
-* The headroom feature, the Mountpoint Pod and Headroom Pod Helm values, and the `mount-s3-critical` PriorityClass are removed. ([#1060](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1060), [#1117](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1117), [#1119](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1119), [#1166](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1166))
 * The Mountpoint Runner uses `OnDelete`, so changes reach a node only when its Pod is replaced. ([#1035](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1035), [#1167](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1167))
 * The Mountpoint Runner runs as root, and Mountpoint connects to S3 from its Pods. ([#957](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/957), [#968](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/968), [#988](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/988))
 * A self-managed node service account needs a new permission. ([#797](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/797))
 * Kustomize isn't available for v3. Install with Helm or the EKS add-on.
 
 **Upgrading from v2** ([details](./docs/UPGRADING_TO_V3.md#if-youre-upgrading-from-v2))
+* The headroom feature, the Mountpoint Pod and Headroom Pod Helm values, and the `mount-s3-critical` PriorityClass are removed. ([#1060](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1060), [#1117](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1117), [#1119](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1119), [#1166](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1166))
 * Logs and metrics come from the Mountpoint Runner Pods instead of the Mountpoint Pods in `mount-s3`. ([#1137](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1137))
 * On OpenShift, files are owned by UID and GID 1000 instead of the namespace's assigned UID. ([#968](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/968))
 * New Pods can wait while `s3-csi-node` rolls out. ([#1035](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1035), [#1187](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1187))

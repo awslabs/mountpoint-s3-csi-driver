@@ -12,7 +12,7 @@ To upgrade from one v3 release to another, roll back to an earlier v3 release, o
 
 ### Before you upgrade
 
-v3 has these breaking changes compared to v2. Check each one against your cluster, and make the changes it needs before you upgrade. If you're upgrading from v1, also read [If you're upgrading from v1](#if-youre-upgrading-from-v1).
+These breaking changes apply whether you upgrade from v1 or v2. Check each one against your cluster, and make the changes it needs before you upgrade. Then read the section for the version you're upgrading from: [If you're upgrading from v2](#if-youre-upgrading-from-v2) or [If you're upgrading from v1](#if-youre-upgrading-from-v1).
 
 #### Resources and scheduling
 
@@ -34,8 +34,6 @@ v3 has these breaking changes compared to v2. Check each one against your cluste
 
 #### Installation
 
-- **v2's headroom feature is gone.** If your workloads add v2's headroom scheduling gate, follow [Upgrading workloads that use v2's headroom scheduling gate](#upgrading-workloads-that-use-v2s-headroom-scheduling-gate).
-- **Some Helm values are removed.** v3 has no Mountpoint Pods or Headroom Pods, so it ignores `mountpointPod.priorityClassName`, `mountpointPod.preemptingPriorityClassName`, `mountpointPod.headroomPriorityClassName`, `mountpointPod.podLabels`, `experimental.headroomPodImage` and `experimental.headroomPodLabels`, without an error, and no longer installs the `mount-s3-critical` PriorityClass. Keep `mountpointPod.namespace` if you set it: v3 looks there for v2's Mountpoint Pods. For labels on the Mountpoint Runner Pods, use `mountpointRunner.podLabels`.
 - **Don't upgrade with `helm upgrade --reuse-values`.** It renders the v3 chart on your v1 or v2 values without v3's defaults, so the chart fails on the missing `mountpointRunner` values. Setting only the values its errors name leaves `supportLegacyPodMounts` unset, which turns off support for v2 mounts: the chart deploys no controller, and the driver stops refreshing those mounts' credentials. Pass your values file, as in [Upgrade](#upgrade).
 - **A node's Mountpoint Runner changes only when its Pod is replaced.** Mountpoint Runner settings and new releases reach a node's Mountpoint Runner only when its Pod is replaced, as it uses the `OnDelete` update strategy. Changing the `node` placement values or tolerations, the `additionalDaemonSets` entries, or a node's labels can still delete the Mountpoint Runner Pod on a node at once, which ends every S3 mount on it. See [UPGRADING.md](UPGRADING.md).
 - **The Mountpoint Runner container runs as root.** It has the `SETUID`, `SETGID` and `KILL` capabilities, plus `CHOWN`, `DAC_OVERRIDE` and `FOWNER` when a cache is set, so that it can start each Mountpoint process as its own non-root user. If an admission policy requires non-root containers, add an exception for the `s3-csi-mountpoint-runner` Pods.
@@ -46,6 +44,10 @@ v3 has these breaking changes compared to v2. Check each one against your cluste
 
 ### If you're upgrading from v2
 
+These apply only if you're upgrading from v2.
+
+- **v2's headroom feature is gone.** If your workloads add v2's headroom scheduling gate, follow [Upgrading workloads that use v2's headroom scheduling gate](#upgrading-workloads-that-use-v2s-headroom-scheduling-gate).
+- **Some Helm values are removed.** v3 has no Mountpoint Pods or Headroom Pods, so it ignores `mountpointPod.priorityClassName`, `mountpointPod.preemptingPriorityClassName`, `mountpointPod.headroomPriorityClassName`, `mountpointPod.podLabels`, `experimental.headroomPodImage` and `experimental.headroomPodLabels`, without an error, and no longer installs the `mount-s3-critical` PriorityClass. Keep `mountpointPod.namespace` if you set it: v3 looks there for v2's Mountpoint Pods. For labels on the Mountpoint Runner Pods, use `mountpointRunner.podLabels`.
 - **Logs and metrics move to the Mountpoint Runner.** Every volume on a node logs to that node's Mountpoint Runner Pod instead of its own Mountpoint Pod in `mount-s3`, and every line about a volume contains `[<pv-name>]`. Update log queries and dashboards that select `mount-s3` Pods. All volumes on a node send OTLP metrics from the Mountpoint Runner Pod with no label for the volume, so a collector can't tell them apart; add the `log-metrics` mount option to see one volume's metrics. See [LOGGING.md](LOGGING.md) and [METRICS.md](METRICS.md).
 - **On OpenShift, files are owned by UID and GID 1000.** v2's Mountpoint Pods ran with a UID that OpenShift assigned from the namespace's range, and the files Mountpoint served showed that UID. v3 starts each Mountpoint with `--uid 1000 --gid 1000` unless the PV sets `uid` and `gid`, or the Pod sets `fsGroup`. Set them in the PV's `mountOptions` if a workload relies on the old owner.
 - **New Pods can wait while `s3-csi-node` rolls out.** Keep `node.updateStrategy` at `RollingUpdate`, as described in [Upgrade](#upgrade).
