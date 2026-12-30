@@ -88,6 +88,9 @@ helm upgrade --install aws-mountpoint-s3-csi-driver \
 >    aws-mountpoint-s3-csi-driver/aws-mountpoint-s3-csi-driver
 > ```
 
+> [!NOTE]
+> Restrict the namespace you install the driver into to cluster administrators, because it holds the driver's privileged node Pods, its service accounts and, if you use one, its AWS access key Secret. `kube-system` is normally restricted like this already; a namespace you create is not.
+
 To customize the chart, see [values.yaml configuration](CONFIGURATION.md#valuesyaml-configuration).
 
 <!-- Keeps the old anchor of this section, which the EKS add-on configuration schema and v2 charts link to. -->
