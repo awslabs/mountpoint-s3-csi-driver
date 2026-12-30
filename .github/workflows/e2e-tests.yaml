@@ -42,8 +42,8 @@ jobs:
     name: Build Matrix
     uses: ./.github/workflows/build_matrix.yaml
     with:
-      # Upgrade tests replace the regular ones; the scheduling tests only exist on feature/daemonset-architecture.
-      regular_tests_only: ${{ inputs.run_upgrade_tests || github.base_ref != 'feature/daemonset-architecture' }}
+      # Upgrade tests replace the regular ones; v1 and v2 branches have no scheduling tests.
+      regular_tests_only: ${{ inputs.run_upgrade_tests || startsWith(github.base_ref, 'v1') || startsWith(github.base_ref, 'v2') || startsWith(github.base_ref, 'release-1.') || startsWith(github.base_ref, 'release-2.') }}
       exclude_families: ${{ inputs.exclude_families || '' }}
     permissions:
       contents: read
