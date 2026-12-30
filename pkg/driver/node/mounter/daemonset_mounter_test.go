@@ -355,6 +355,71 @@ func (testCtx *dmTestCtx) mountVolume() mountoptions.Options {
 	return got
 }
 
+// publishTwiceOverlapping publishes target twice the way kubelet retries a publish still waiting for Mountpoint:
+// the retry reaches the volume's lock before the first publish finishes. It returns what each one returned.
+func (testCtx *dmTestCtx) publishTwiceOverlapping(target string) (first, retry error) {
+	t := testCtx.t
+	t.Helper()
+	publish := func(res chan<- error) {
+		res <- testCtx.dm.Mount(testCtx.ctx, testCtx.bucketName, target, testCtx.driverProvideCtx(testCtx.podUID),
+			nil, mountpoint.ParseArgs(nil), "", nil)
+	}
+	reached := func(signal chan<- struct{}) {
+		select {
+		case signal <- struct{}{}:
+		default:
+		}
+	}
+	waitFor := func(signal <-chan struct{}, res <-chan error, publisher string) {
+		t.Helper()
+		select {
+		case <-signal:
+		case err := <-res:
+			t.Fatalf("%s returned early: %v", publisher, err)
+		case <-testCtx.ctx.Done():
+			t.Fatalf("%s did not get there", publisher)
+		}
+	}
+	returned := func(res <-chan error) error {
+		t.Helper()
+		select {
+		case err := <-res:
+			return err
+		case <-testCtx.ctx.Done():
+			t.Fatal("publish did not return")
+			return nil
+		}
+	}
+
+	fuseMounted, retryAtLock := make(chan struct{}, 1), make(chan struct{}, 1)
+	testCtx.mountSyscall = func(tgt string, opts mpmounter.MountOptions) (int, error) {
+		testCtx.mount.Mount("mountpoint-s3", tgt, "fuse", nil)
+		reached(fuseMounted)
+		return syscall.Dup(int(mountertest.OpenDevNull(t).Fd()))
+	}
+	firstRes, retryRes := make(chan error, 1), make(chan error, 1)
+	// Nothing listens on the mount socket until receiveMountOptions, so the first publish waits in
+	// mountoptions.Send (dialWithRetry) while holding the volume's lock.
+	go publish(firstRes)
+	waitFor(fuseMounted, firstRes, "first publish")
+	testCtx.dm.ReplaceBeforeVolumeLockForTesting(func() { reached(retryAtLock) })
+	go publish(retryRes)
+	waitFor(retryAtLock, retryRes, "retry")
+	testCtx.receiveMountOptions()
+	return returned(firstRes), returned(retryRes)
+}
+
+// mountsAt counts the mounts made at path.
+func (testCtx *dmTestCtx) mountsAt(path string) int {
+	mounts := 0
+	for _, action := range testCtx.mount.GetLog() {
+		if action.Action == mountutils.FakeActionMount && action.Target == path {
+			mounts++
+		}
+	}
+	return mounts
+}
+
 func TestDaemonsetMounter(t *testing.T) {
 	t.Run("Mounting", func(t *testing.T) {
 		t.Run("Correctly passes mount options", func(t *testing.T) {
@@ -513,6 +578,51 @@ func TestDaemonsetMounter(t *testing.T) {
 			if mountSyscallCalled {
 				t.Error("mountSyscall should not be called for already-mounted target")
 			}
+		})
+
+		t.Run("Does not duplicate mounts if kubelet retries while the first mount waits for Mountpoint", func(t *testing.T) {
+			testCtx := setupDM(t)
+			target := testCtx.targetPath(testCtx.podUID)
+
+			first, retry := testCtx.publishTwiceOverlapping(target)
+
+			assert.NoError(t, first)
+			assert.NoError(t, retry)
+			assert.Equals(t, 1, testCtx.mountsAt(target))
+			assert.NoError(t, testCtx.dm.Unmount(testCtx.ctx, target, credentialprovider.CleanupContext{PodID: testCtx.podUID, VolumeID: testCtx.volumeID}))
+			testCtx.assertUnmounted(mounter.SourceMountPath(testCtx.kubeletPath, testCtx.volumeID))
+		})
+
+		t.Run("Reports a dead target to a kubelet retry made while the first mount waits for Mountpoint", func(t *testing.T) {
+			testCtx := setupDM(t)
+			target := testCtx.targetPath(testCtx.podUID)
+			// The target reads dead once its directory exists, which only the first publish's bind creates, as when its
+			// Mountpoint exits right after that bind; the source reads healthy, as once another pod's publish has remounted it.
+			testCtx.mount.MountCheckErrors = map[string]error{target: healthPathErr(syscall.ENOTCONN)}
+
+			first, retry := testCtx.publishTwiceOverlapping(target)
+
+			assert.NoError(t, first)
+			assert.Equals(t, codes.Aborted, status.Code(retry))
+			assert.Equals(t, 1, testCtx.mountsAt(target))
+			assert.NoError(t, testCtx.dm.Unmount(testCtx.ctx, target, credentialprovider.CleanupContext{PodID: testCtx.podUID, VolumeID: testCtx.volumeID}))
+			testCtx.assertUnmounted(mounter.SourceMountPath(testCtx.kubeletPath, testCtx.volumeID))
+		})
+
+		t.Run("Counts a target once when it is bound again after losing its bind mount", func(t *testing.T) {
+			testCtx := setupDM(t)
+			target := testCtx.targetPath(testCtx.podUID)
+			testCtx.mountVolume()
+			// The bind mount goes without the driver unmounting it, so the driver still counts the target.
+			assert.NoError(t, testCtx.mount.Unmount(target))
+
+			assert.NoError(t, testCtx.dm.Mount(testCtx.ctx, testCtx.bucketName, target,
+				credentialprovider.ProvideContext{WorkloadPodID: testCtx.podUID, VolumeID: testCtx.volumeID}, nil, mountpoint.ParseArgs(nil), "", nil))
+			assert.Equals(t, true, testCtx.isMounted(target))
+
+			// Counted once, so unpublishing the volume's only target unmounts the source.
+			assert.NoError(t, testCtx.dm.Unmount(testCtx.ctx, target, credentialprovider.CleanupContext{PodID: testCtx.podUID, VolumeID: testCtx.volumeID}))
+			testCtx.assertUnmounted(mounter.SourceMountPath(testCtx.kubeletPath, testCtx.volumeID))
 		})
 
 		t.Run("Credentials cleaned up on mount failure", func(t *testing.T) {
