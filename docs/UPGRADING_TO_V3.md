@@ -32,14 +32,17 @@ These breaking changes apply whether you upgrade from v1 or v2. Check each one a
 - **Volume attributes and mount options can't contain a line break.** A PV with one fails to mount with `Invalid volume attribute` or `Invalid mount option`.
 - **The cache is one volume per node, and there's none by default.** v3 ignores the cache type, size and StorageClass a PV asks for, and uses its node's cache volume, set in `mountpointRunner.cache`. The chart sets no cache by default, so a PV that asks for one fails to mount with `has no cache volume` until you set it, and a cache added later reaches a node only when its Mountpoint Runner Pod is replaced: set it in the values you upgrade with. The cache volume must let root change file ownership, so NFS with `root_squash` and EFS access points don't work. If your PVs cache, follow [Upgrading PVs that use the cache](#upgrading-pvs-that-use-the-cache).
 
-#### Installation
+#### Installation and upgrades
 
 - **Don't upgrade with `helm upgrade --reuse-values`.** It renders the v3 chart on your v1 or v2 values without v3's defaults, so the chart fails on the missing `mountpointRunner` values. Setting only the values its errors name leaves `supportLegacyPodMounts` unset, which turns off support for v2 mounts: the chart deploys no controller, and the driver stops refreshing those mounts' credentials. Pass your values file, as in [Upgrade](#upgrade).
 - **A node's Mountpoint Runner changes only when its Pod is replaced.** Mountpoint Runner settings and new releases reach a node's Mountpoint Runner only when its Pod is replaced, as it uses the `OnDelete` update strategy. Changing the `node` placement values or tolerations, the `additionalDaemonSets` entries, or a node's labels can still delete the Mountpoint Runner Pod on a node at once, which ends every S3 mount on it. See [UPGRADING.md](UPGRADING.md).
+- **Kustomize isn't available for v3.** Install with Helm or the EKS add-on.
+
+#### Security and networking
+
 - **The Mountpoint Runner container runs as root.** It has the `SETUID`, `SETGID` and `KILL` capabilities, plus `CHOWN`, `DAC_OVERRIDE` and `FOWNER` when a cache is set, so that it can start each Mountpoint process as its own non-root user. If an admission policy requires non-root containers, add an exception for the `s3-csi-mountpoint-runner` Pods.
 - **Mountpoint connects to S3 from the Mountpoint Runner Pods,** labelled `app=s3-csi-mountpoint-runner`, in the driver's namespace, instead of from the node (v1) or from Mountpoint Pods in `mount-s3` (v2). If you limit which Pods can reach the network, with NetworkPolicies or security groups for Pods, allow these Pods to reach S3, and your metrics endpoint if you send Mountpoint metrics. See [METRICS.md](METRICS.md).
 - **If you manage the `s3-csi-node` service account yourself** (`node.serviceAccount.create: false`), give it the permissions in the chart's [`templates/serviceaccount-csi-node.yaml`](../charts/aws-mountpoint-s3-csi-driver/templates/serviceaccount-csi-node.yaml). From v2, the new one is `list` on Pods in the driver's namespace, which `s3-csi-node` uses to find the Mountpoint Runner Pod on its node. Without it, new mounts fail.
-- **Kustomize isn't available for v3.** Install with Helm or the EKS add-on.
 
 ### If you're upgrading from v2
 
@@ -93,7 +96,7 @@ helm upgrade aws-mountpoint-s3-csi-driver aws-mountpoint-s3-csi-driver/aws-mount
     --namespace kube-system --values <your-values.yaml>
 ```
 
-or update the EKS add-on to a v3 version, with your configuration: see [Update an Amazon EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/updating-an-add-on.html) in the Amazon EKS User Guide. Don't use `--reuse-values`; see [Installation](#installation).
+or update the EKS add-on to a v3 version, with your configuration: see [Update an Amazon EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/updating-an-add-on.html) in the Amazon EKS User Guide. Don't use `--reuse-values`; see [Installation and upgrades](#installation-and-upgrades).
 
 Then check that each node runs one `s3-csi-node` Pod and one `s3-csi-mountpoint-runner` Pod:
 

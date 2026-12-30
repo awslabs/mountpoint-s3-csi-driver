@@ -16,12 +16,14 @@ v3 runs every Mountpoint process on a node in one Mountpoint Runner Pod, `s3-csi
 * PVs no longer set their Mountpoint's resources or service account. With the default `memoryLimitStrategy: equalSplit`, a PV's `memory-target` is ignored too. ([#952](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/952), [#1127](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1127))
 * The cache is one volume per node, with none by default. ([#987](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/987), [#988](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/988), [#989](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/989), [#1038](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1038))
 
-**Installation** ([details](./docs/UPGRADING_TO_V3.md#installation))
+**Installation and upgrades** ([details](./docs/UPGRADING_TO_V3.md#installation-and-upgrades))
 * Don't upgrade with `helm upgrade --reuse-values`. ([#1139](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1139))
 * The Mountpoint Runner uses `OnDelete`, so changes reach a node only when its Pod is replaced. ([#1035](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1035), [#1167](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1167))
+* Kustomize isn't available for v3. Install with Helm or the EKS add-on.
+
+**Security and networking** ([details](./docs/UPGRADING_TO_V3.md#security-and-networking))
 * The Mountpoint Runner runs as root, and Mountpoint connects to S3 from its Pods. ([#957](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/957), [#968](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/968), [#988](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/988))
 * A self-managed node service account needs a new permission. ([#797](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/797))
-* Kustomize isn't available for v3. Install with Helm or the EKS add-on.
 
 **Upgrading from v2** ([details](./docs/UPGRADING_TO_V3.md#if-youre-upgrading-from-v2))
 * The headroom feature, the Mountpoint Pod and Headroom Pod Helm values, and the `mount-s3-critical` PriorityClass are removed. ([#1060](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1060), [#1117](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1117), [#1119](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1119), [#1166](https://github.com/awslabs/mountpoint-s3-csi-driver/pull/1166))
