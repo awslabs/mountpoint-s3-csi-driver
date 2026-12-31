@@ -278,6 +278,7 @@ func (dm *DaemonsetMounter) SetLegacyV2Caches(s3paCache client.Reader, podWatche
 //     an empty volume and its writes go to the node's root disk, hidden once the new mount lands.
 //     Recovery needs a gap-free target replacement, which isn't available.
 //  2. Acquire per-volume lock via MountMap (serializes concurrent NodePublishVolume for same PV)
+//     - Source mounted but target not mounted at step 1 → check target again: healthy → step 6, dead → step 1
 //  3. If source is mounted, check source health:
 //     - Dead source → mark sourceMounted=false (fall through to step 4). Safe to remount: a pod
 //     already bound to this source would have a dead target too and stopped at step 1.
