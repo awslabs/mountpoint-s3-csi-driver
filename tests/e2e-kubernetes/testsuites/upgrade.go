@@ -22,6 +22,8 @@ import (
 	"helm.sh/helm/v3/pkg/cli"
 	"helm.sh/helm/v3/pkg/repo"
 	v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/errors"
 	yamlutil "k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/kubernetes/test/e2e/framework"
@@ -222,6 +224,25 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		By("Updating CSI Driver's Service Account Role for IRSA")
 		sa := csiDriverServiceAccount(ctx, f)
 
+		// The driver may get its baseline credentials from a Pod Identity association (see `scripts/pod-identity.sh`).
+		// Mountpoint would then get that role's credentials too, so we delete the association to make sure the driver
+		// only has the role we give it here, and restore it once the test is done.
+		podIdentityAssociationDeleted := false
+		if eksPodIdentityAgentDaemonSetForCluster(ctx, f) != nil {
+			if baselineRoleARN := podIdentityAssociationRoleARN(ctx, sa); baselineRoleARN != "" {
+				framework.Logf("Driver's baseline EKS Pod Identity role ARN: %s", baselineRoleARN)
+				client := f.ClientSet
+				// Registered before the deletion, in case the deletion takes effect but reports an error, and before
+				// the IRSA role, so that it runs last.
+				deferCleanup(func(ctx context.Context) error {
+					restorePodIdentityAssociation(ctx, f, client, sa, baselineRoleARN)
+					return nil
+				})
+				deletePodIdentityAssociations(ctx, sa)
+				podIdentityAssociationDeleted = true
+			}
+		}
+
 		role, removeRole := createRole(ctx, f, assumeRoleWithWebIdentityPolicyDocument(ctx, oidcProvider, sa), policyName)
 		deferCleanup(removeRole)
 
@@ -232,6 +253,10 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 
 		// Trigger recreation of our pods to use the new IAM role
 		killCSIDriverPods(ctx, f)
+
+		if podIdentityAssociationDeleted {
+			waitForCSIDriverPodsWithoutEKSPodIdentityCredentials(ctx, f)
+		}
 	}
 
 	assignPolicyToServiceAccount := func(ctx context.Context, sa *v1.ServiceAccount, policyName string) *v1.ServiceAccount {
@@ -748,4 +773,40 @@ func waitForCSIDriverDaemonSetRollout(ctx context.Context, f *framework.Framewor
 	}
 	framework.Logf("%q is ready", csiDriverDaemonSetName)
 	return nil
+}
+
+// waitForCSIDriverPodsWithoutEKSPodIdentityCredentials recreates the CSI Driver pods until all of them are running
+// without EKS Pod Identity credentials. EKS stops injecting the credentials into new pods only once the deletion of the
+// association has taken effect.
+func waitForCSIDriverPodsWithoutEKSPodIdentityCredentials(ctx context.Context, f *framework.Framework) {
+	framework.Logf("Waiting for CSI Driver pods to run without EKS Pod Identity credentials")
+	client := f.ClientSet
+
+	gomega.Eventually(ctx, framework.HandleRetry(func(ctx context.Context) (bool, error) {
+		ds, err := client.AppsV1().DaemonSets(csiDriverDaemonSetNamespace).Get(ctx, csiDriverDaemonSetName, metav1.GetOptions{})
+		if err != nil {
+			return false, err
+		}
+		pods, err := client.CoreV1().Pods(csiDriverDaemonSetNamespace).List(ctx, metav1.ListOptions{
+			LabelSelector: metav1.FormatLabelSelector(ds.Spec.Selector),
+		})
+		if err != nil {
+			return false, err
+		}
+
+		ready := len(pods.Items) > 0 && int32(len(pods.Items)) == ds.Status.DesiredNumberScheduled
+		for _, pod := range pods.Items {
+			if pod.Status.Phase == v1.PodRunning && !hasEKSPodIdentityCredentials(&pod) {
+				continue
+			}
+			ready = false
+			if pod.DeletionTimestamp == nil && hasEKSPodIdentityCredentials(&pod) {
+				framework.Logf("Recreating CSI Driver pod %s to remove its EKS Pod Identity credentials", pod.Name)
+				if err := client.CoreV1().Pods(pod.Namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+					return false, err
+				}
+			}
+		}
+		return ready, nil
+	})).WithTimeout(5 * time.Minute).WithPolling(15 * time.Second).Should(gomega.BeTrue())
 }
