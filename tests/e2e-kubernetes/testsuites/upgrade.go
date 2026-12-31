@@ -222,6 +222,20 @@ func (t *s3CSIUpgradeTestSuite) DefineTests(driver storageframework.TestDriver, 
 		By("Updating CSI Driver's Service Account Role for IRSA")
 		sa := csiDriverServiceAccount(ctx, f)
 
+		if eksPodIdentityAgentDaemonSetForCluster(ctx, f) != nil {
+			// The driver may get its baseline credentials from a Pod Identity association (see `scripts/pod-identity.sh`).
+			// While it exists, EKS gives the driver's pods its credentials instead of the IRSA role below,
+			// so we delete it, and restore it once the test is done.
+			if baselineRoleARN := podIdentityAssociationRoleARN(ctx, sa); baselineRoleARN != "" {
+				framework.Logf("Driver's baseline EKS Pod Identity role ARN: %s", baselineRoleARN)
+				client := f.ClientSet
+				DeferCleanup(func(ctx context.Context) {
+					restorePodIdentityAssociation(ctx, f, client, sa, baselineRoleARN)
+				})
+				deletePodIdentityAssociations(ctx, sa)
+			}
+		}
+
 		role, removeRole := createRole(ctx, f, assumeRoleWithWebIdentityPolicyDocument(ctx, oidcProvider, sa), policyName)
 		deferCleanup(removeRole)
 
