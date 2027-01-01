@@ -1,4 +1,6 @@
 {{/* vim: set filetype=mustache: */}}
+{{- /* Fail messages are shown to users, so keep each one short (under 1,000 characters): the value path, what is
+       wrong, and how to fix it. */}}
 {{/*
 Expand the name of the chart.
 */}}

@@ -1,3 +1,5 @@
+{{- /* Fail messages are shown to users, so keep each one short (under 1,000 characters): the value path, what is
+       wrong, and how to fix it. */}}
 {{- range $pair := (include "aws-mountpoint-s3-csi-driver.daemonsetPairs" . | fromJson).pairs }}
 {{- $runner := $pair.mountpointRunner }}
 {{- $node := $pair.node }}
