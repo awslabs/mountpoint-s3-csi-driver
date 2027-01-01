@@ -147,6 +147,9 @@ type bindMountSyscallFunc func(source, target string) error
 // mountInfoProviderFunc reads the kernel mount table. Injectable for testing.
 type mountInfoProviderFunc func() ([]mountutils.MountInfo, error)
 
+// beforeVolumeLockFunc runs each time Mount is about to take its volume's lock. Injectable for testing.
+type beforeVolumeLockFunc func()
+
 // DaemonsetMounter is a [Mounter] that delegates Mountpoint process management
 // to the Mountpoint Runner DaemonSet running on the same node. It communicates via the
 // Mountpoint Runner Pod's emptyDir volume, accessed through the kubelet pod directory.
@@ -179,6 +182,7 @@ type DaemonsetMounter struct {
 	mountInfoProvider mountInfoProviderFunc
 	chown             chownFunc
 	chmod             chmodFunc
+	beforeVolumeLock  beforeVolumeLockFunc
 
 	// mountMap tracks shared source mounts for process sharing.
 	// Mount/Unmount use reference-counted sharing via this map.
@@ -244,6 +248,11 @@ func (dm *DaemonsetMounter) UIDInUseForTesting(uid uint32) bool {
 	return dm.uidAllocator.InUse(uid)
 }
 
+// ReplaceBeforeVolumeLockForTesting sets fn to run each time Mount is about to take its volume's lock.
+func (dm *DaemonsetMounter) ReplaceBeforeVolumeLockForTesting(fn beforeVolumeLockFunc) {
+	dm.beforeVolumeLock = fn
+}
+
 // SetLegacyV2Caches sets the MountpointS3PodAttachment cache and the Mountpoint Pod watcher used for
 // V2 legacy mount credential refresh. Called at startup only when SUPPORT_LEGACY_POD_MOUNTS is enabled.
 func (dm *DaemonsetMounter) SetLegacyV2Caches(s3paCache client.Reader, podWatcher *watcher.Watcher) {
@@ -269,6 +278,7 @@ func (dm *DaemonsetMounter) SetLegacyV2Caches(s3paCache client.Reader, podWatche
 //     an empty volume and its writes go to the node's root disk, hidden once the new mount lands.
 //     Recovery needs a gap-free target replacement, which isn't available.
 //  2. Acquire per-volume lock via MountMap (serializes concurrent NodePublishVolume for same PV)
+//     - Source mounted but target not mounted at step 1 → check target again: healthy → step 6, dead → step 1
 //  3. If source is mounted, check source health:
 //     - Dead source → mark sourceMounted=false (fall through to step 4). Safe to remount: a pod
 //     already bound to this source would have a dead target too and stopped at step 1.
@@ -280,7 +290,7 @@ func (dm *DaemonsetMounter) SetLegacyV2Caches(s3paCache client.Reader, podWatche
 //  5. Provision credentials, written owned by the entry's UID (under lock to avoid race with
 //     cleanup on failure)
 //  6. If target is already mounted (republish/retry): creds refreshed above, return early
-//  7. If source is mounted (healthy) → bind mount to new target, bump refcount
+//  7. If source is mounted (healthy) → bind mount to target, bump refcount unless Targets already holds it
 //  8. If source not mounted → FUSE mount at source, send the UID to the Mountpoint Runner so it runs
 //     Mountpoint under it, bind mount source → target, set sourceMounted=true and refcount=1
 //
@@ -315,13 +325,7 @@ func (dm *DaemonsetMounter) Mount(ctx context.Context, bucketName string, target
 		return fmt.Errorf("cannot determine health of target %q for volume %s, will retry: %w", target, credentialCtx.VolumeID, targetErr)
 	}
 	if targetState == TargetDead {
-		msg := deadTargetMessage(volumeID, credentialCtx.WorkloadPodID, volumeCtx)
-		if dm.deadTargets.firstReport(target) {
-			// The gRPC interceptor logs the returned error, so there is no separate log line here.
-			return status.Error(codes.Aborted, msg)
-		}
-		klog.Warningf("DaemonsetMounter: %s (target %s)", msg, target)
-		return nil
+		return dm.reportDeadTarget(target, volumeID, credentialCtx.WorkloadPodID, volumeCtx)
 	}
 	dm.deadTargets.forget(target)
 
@@ -390,7 +394,7 @@ func (dm *DaemonsetMounter) Mount(ctx context.Context, bucketName string, target
 	// All paths (republish, share, new mount) go through mountOrShareSource
 	// which holds the per-volume lock and validates compatibility before any
 	// credential writes.
-	return dm.mountOrShareSource(ctx, bucketName, target, volumeID, mountpointRunner, credentialCtx, args, fsGroup, userEnv, targetState == TargetHealthy)
+	return dm.mountOrShareSource(ctx, bucketName, target, volumeID, mountpointRunner, credentialCtx, volumeCtx, args, fsGroup, userEnv, targetState == TargetHealthy)
 }
 
 // deadTargetMessage describes a target whose bind mount still exists but whose Mountpoint has exited,
@@ -431,10 +435,28 @@ func deadTargetMessage(pvName, podUID string, volumeCtx map[string]string) strin
 // mountOrShareSource implements the process sharing Mount flow using MountMap.
 func (dm *DaemonsetMounter) mountOrShareSource(ctx context.Context, bucketName string, target string,
 	volumeID string, mountpointRunner *mountpointRunnerPod, credentialCtx credentialprovider.ProvideContext,
-	args mountpoint.Args, fsGroup string, userEnv envprovider.Environment, targetIsMounted bool) error {
+	volumeCtx map[string]string, args mountpoint.Args, fsGroup string, userEnv envprovider.Environment, targetIsMounted bool) error {
 
 	entry := dm.lockCanonicalEntry(volumeID)
 	defer entry.mu.Unlock()
+
+	// Look again under the lock: a kubelet retry may find the publish it waited for has bound this target, or that
+	// it has died since. Not gated on entry.Targets, which a remount resets; for a new pod it is a cheap stat.
+	if !targetIsMounted && entry.sourceMounted {
+		state, err := dm.CheckTargetState(ctx, target)
+		if err != nil {
+			return fmt.Errorf("cannot determine health of target %q for volume %s, will retry: %w", target, credentialCtx.VolumeID, err)
+		}
+		switch state {
+		case TargetAbsent:
+			// Still not mounted: bind it below.
+		case TargetHealthy:
+			// Already bound: refresh credentials below, bind nothing.
+			targetIsMounted = true
+		case TargetDead:
+			return dm.reportDeadTarget(target, volumeID, credentialCtx.WorkloadPodID, volumeCtx)
+		}
+	}
 
 	// Build mount params for this request — used for validation and stored on first mount.
 	incomingParams := MountParams{
@@ -514,8 +536,11 @@ func (dm *DaemonsetMounter) mountOrShareSource(ctx context.Context, bucketName s
 		if err := dm.BindMount(entry.SourcePath, target); err != nil {
 			return err
 		}
-		entry.RefCount++
-		entry.Targets = append(entry.Targets, target)
+		// Already in Targets if its bind mount went without the driver unmounting it: counted once.
+		if !slices.Contains(entry.Targets, target) {
+			entry.RefCount++
+			entry.Targets = append(entry.Targets, target)
+		}
 		klog.V(4).Infof("DaemonsetMounter: shared existing mount for volume %s → %s (refcount=%d)",
 			volumeID, target, entry.RefCount)
 		return nil
@@ -551,6 +576,9 @@ func (dm *DaemonsetMounter) mountOrShareSource(ctx context.Context, bucketName s
 // deleting the entry between the lookup and the lock: the one we hold would then be orphaned, and
 // anything written through it lost.
 func (dm *DaemonsetMounter) lockCanonicalEntry(volumeID string) *MountEntry {
+	if dm.beforeVolumeLock != nil {
+		dm.beforeVolumeLock()
+	}
 	for {
 		entry, _ := dm.mountMap.GetOrCreate(volumeID)
 		entry.mu.Lock()
@@ -559,6 +587,17 @@ func (dm *DaemonsetMounter) lockCanonicalEntry(volumeID string) *MountEntry {
 		}
 		entry.mu.Unlock()
 	}
+}
+
+// reportDeadTarget returns Aborted the first time target is seen dead, and nil after (see deadTargetMessage).
+func (dm *DaemonsetMounter) reportDeadTarget(target, volumeID, podUID string, volumeCtx map[string]string) error {
+	msg := deadTargetMessage(volumeID, podUID, volumeCtx)
+	if dm.deadTargets.firstReport(target) {
+		// The gRPC interceptor logs the returned error, so there is no separate log line here.
+		return status.Error(codes.Aborted, msg)
+	}
+	klog.Warningf("DaemonsetMounter: %s (target %s)", msg, target)
+	return nil
 }
 
 // podRoleARN returns the IAM role ARN a pod-level mount request is for, "" meaning EKS Pod Identity.
