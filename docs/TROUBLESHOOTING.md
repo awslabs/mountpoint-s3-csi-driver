@@ -184,7 +184,7 @@ A pair is one CSI node and one Mountpoint Runner DaemonSet, which run on the sam
 The chart checks your values before it changes anything in the cluster. The error names the value and what it needs:
 
 ```
-Error: INSTALLATION FAILED: execution error at (aws-mountpoint-s3-csi-driver/templates/mountpoint-runner-daemonset.yaml:81:4): mountpointRunner: memoryLimitStrategy must be one of [equalSplit none], got "foo". ...
+Error: INSTALLATION FAILED: execution error at (aws-mountpoint-s3-csi-driver/templates/mountpoint-runner-daemonset.yaml:83:4): mountpointRunner: memoryLimitStrategy must be one of [equalSplit none], got "foo". ...
 ```
 
 If the error says "cannot be installed directly from GitHub", install from the Helm repository or the EKS add-on: see [Installation](INSTALL.md#installation).
