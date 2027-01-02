@@ -115,6 +115,11 @@ For more details on creating a policy and an IAM role, review
 ["Creating an IAM role"](https://docs.aws.amazon.com/eks/latest/userguide/s3-csi.html#s3-create-iam-role) from the
 EKS User Guide.
 
+If a volume fails with an AWS credential or `AccessDenied` error, follow the
+[AWS credential troubleshooting guide](./TROUBLESHOOTING.md#im-getting-aws-credential-or-accessdenied-errors)
+to identify the selected identity, inspect the relevant logs, and validate the
+configured credential mechanism.
+
 The Mountpoint CSI Driver can be configured to ingest credentials via two approaches: globally for the entire
 Kubernetes cluster, or using credentials assigned to pods.
 
